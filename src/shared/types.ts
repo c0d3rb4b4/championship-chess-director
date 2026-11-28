@@ -195,6 +195,7 @@ export interface RecapSample {
 }
 
 export interface ReplayFrame {
+  boardScore?: string;
   gameId: string;
   ply: number;
   frame: BoardFrame;
@@ -202,6 +203,7 @@ export interface ReplayFrame {
 }
 
 export interface FinishedRecap {
+  boardScore?: string;
   panelWindow?: PanelWindow;
   page: RecapPage;
   white: RecapSide;

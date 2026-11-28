@@ -93,5 +93,7 @@ export class PreviousGame {
     }
   }
 
+  get frames() { return this.cache?.replay.frames; }
+
   stop() { this.lifetime.abort(); }
 }

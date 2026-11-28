@@ -145,7 +145,8 @@ for (const delay of [0, 60_000]) test(`waiting, archived replay and single openi
       await onAll(async view => {
         await expect(view.getByTestId("replay-board")).toHaveAttribute("data-fen", move.after);
         await expect(view.locator(`[data-last-move-square="${move.to}"]`)).toBeVisible();
-        await expect(view.locator(".replay-move")).toContainText(san);
+        await expect(view.locator(".board-evaluation i")).toHaveCount(1);
+          await expect(view.locator(".replay-move")).toContainText(san);
       });
       if (!delay) await stills(`waiting-ply-${index + 1}`);
     }
@@ -215,7 +216,7 @@ for (const delay of [0, 60_000]) test(`waiting, archived replay and single openi
           report();
         }
       });
-      const parent = element.parentElement!;
+      const parent = element.ownerDocument.getElementById("app")!;
       new MutationObserver(() => {
         if (parent.querySelector('[data-state="underway"] [data-testid="actual-board"]')) {
           if (!transitions.paint) requestAnimationFrame(() => requestAnimationFrame(() => {

@@ -37,7 +37,7 @@ export function commonPlies(a: string[], b: string[]): number {
 
 /** Builds the rundown once for the eligible result. Only its cursor advances on ticks. */
 export class Recap {
-  private readonly playback: GameReplay;
+  readonly playback: GameReplay;
   private readonly pages: { page: RecapPage; ms: number }[] = [{ page: "result", ms: resultMs }];
   readonly facts: Omit<FinishedRecap, "page" | "replay">;
 

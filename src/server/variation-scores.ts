@@ -1,9 +1,9 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
-import type { Scene } from "../shared/types.js";
+import type { BoardFrame, Scene } from "../shared/types.js";
 
 export class VariationScores {
-  private instance?: string;
+  private instance?: string | BoardFrame[];
   private process?: ChildProcess;
   private scores: (string | undefined)[] = [];
   stop() {
@@ -17,17 +17,20 @@ export class VariationScores {
       if (this.instance) this.stop();
       return;
     }
-    if (this.instance !== scene.instance) {
+    return this.forFrames(scene.instance, scene.frames, scene.frameIndex ?? 0);
+  }
+  forFrames(instance: string | BoardFrame[], frames: BoardFrame[], index: number) {
+    if (this.instance !== instance) {
       this.stop();
-      this.instance = scene.instance;
+      this.instance = instance;
       const worker = fork(resolve("scripts/variation-scores.cjs"), [], { execArgv: [], stdio: ["ignore","ignore","ignore","ipc"] });
       this.process = worker;
       worker.on("error", () => { /* Missing evaluation leaves the display pending. */ });
       worker.on("message", ({ ply, score }: { ply: number; score?: string }) => {
-        if (worker === this.process) this.scores[ply] = score;
+        if (worker === this.process) this.scores[(index + ply) % frames.length] = score;
       });
-      worker.send(scene.frames.map(frame => frame.fen));
+      worker.send([...frames.slice(index), ...frames.slice(0, index)].map(frame => frame.fen));
     }
-    return this.scores[scene.frameIndex ?? 0];
+    return this.scores[index];
   }
 }

@@ -142,6 +142,7 @@ export class Broadcast {
   }
 
   private activate() {
+    this.replayScores.stop();
     this.feed?.stop();
     this.feed = undefined;
     this.previousGame?.stop();
@@ -295,6 +296,14 @@ export class Broadcast {
       this.previousGame?.stop();
       this.previousGame = undefined;
     }
+    const archiveReplay = waiting?.previous?.replay;
+    const frames = recap ? this.feed?.recap?.playback.frames : archiveReplay && this.previousGame?.frames;
+    if (frames?.length) {
+      const ply = recap ? recap.replay?.ply ?? frames.length - 1 : archiveReplay!.ply;
+      const score = this.replayScores.forFrames(frames, frames, ply);
+      if (recap) recap.boardScore = score;
+      else if (archiveReplay) archiveReplay.boardScore = score;
+    } else this.replayScores.stop();
     const moveAt = this.feed?.moveAtMs;
     const moveAtMs = moveAt !== undefined && now < moveAt + 10000 && !this.feed?.released.interrupted ? moveAt : undefined;
     const panel = live?.panelWindow ?? recap?.panelWindow;
@@ -309,6 +318,7 @@ export class Broadcast {
         Math.ceil((previous.live?.clocks?.whiteMs ?? 0)/1000) === Math.ceil((live?.clocks?.whiteMs ?? 0)/1000) &&
         Math.ceil((previous.live?.clocks?.blackMs ?? 0)/1000) === Math.ceil((live?.clocks?.blackMs ?? 0)/1000) && previous.state === state && previous.game?.scheduledStart === game?.scheduledStart &&
         previous.timeZone === this.catalogue.timeZone && previous.recap?.page === recap?.page &&
+        previous.recap?.boardScore === recap?.boardScore && oldArchive?.replay?.boardScore === archiveReplay?.boardScore &&
         previous.recap?.replay?.ply === recap?.replay?.ply && previous.waiting?.remainingSeconds === waiting?.remainingSeconds &&
         oldArchive?.game.id === archive?.game.id && oldArchive?.result === archive?.result &&
         oldArchive?.replay?.ply === archive?.replay?.ply && oldArchive?.replay?.frame.fen === archive?.replay?.frame.fen)
@@ -320,6 +330,7 @@ export class Broadcast {
     };
   }
 
+  private readonly replayScores = new VariationScores();
   private readonly variationScores = new VariationScores();
 
   tick() {
@@ -446,6 +457,7 @@ export class Broadcast {
   }
 
   stop() {
+    this.replayScores.stop();
     this.variationScores.stop();
     if (this.live) this.store.saveDirection(this.selection.epoch, this.live.state, this.wallNow());
     this.feed?.stop();

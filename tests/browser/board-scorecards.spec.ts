@@ -66,4 +66,8 @@ test("capture board-side player rows and both evaluation bars", { tag: "@review-
   await send(next);
   await expect(stockfish).toHaveAttribute("style", "width:27%");
   await expect(leela).toHaveCount(0);
+  await send(director.advanceTo(2_700_000));
+  await expect(page.locator(".board-evaluation b")).toHaveText("-0.88");
+  await expect(page.locator(".board-evaluation i")).toBeVisible();
+  await page.screenshot({ path: dir + "/demo-exd4-720.png" });
 });
