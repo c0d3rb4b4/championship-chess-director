@@ -47,9 +47,12 @@ export function lastMoveLabel(summary: NonNullable<RealProgramme["summary"]>): s
   return turn === "w" ? `${Number(nextMove) - 1}…${summary.lastSan}` : `${nextMove}.${summary.lastSan}`;
 }
 
-export function pawnEstimate(pawns: number, score: string): string {
+export function whitePawnShare(pawns: number): number {
   // The centre is equal and each half covers five pawns.
-  const whiteShare = 50 + Math.max(-5, Math.min(5, pawns)) * 10;
+  return 50 + Math.max(-5, Math.min(5, pawns)) * 10;
+}
+export function pawnEstimate(pawns: number, score: string): string {
+  const whiteShare = whitePawnShare(pawns);
   return `<div class="pawn-score">
       <div><span>White eval · pawns</span><strong>${e(score)}</strong></div>
       <div class="pawn-bar" aria-hidden="true"><i style="width:${whiteShare}%"></i></div>

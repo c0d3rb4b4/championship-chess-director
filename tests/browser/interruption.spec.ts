@@ -49,6 +49,8 @@ test("two programme viewers receive the played position immediately and highligh
     });
     await expect(candidate.getByRole("cell", { name: score, exact: true })).toBeVisible();
   }
+  await expect(programme.locator(".board-evaluation b")).toHaveText("+0.35");
+  await expect(programme.locator(".board-evaluation i")).toHaveAttribute("style", "height:53.5%");
   await expect(output).toContainText("+0.35");
   const outcomes = programme.locator(".wdl");
   await expect(outcomes.locator(".wdl-values > div")).toHaveText([
@@ -147,6 +149,8 @@ test("two programme viewers receive the played position immediately and highligh
   await expect(programme.locator(".event")).toContainText("Black to move");
   await expect(programme.locator(".last-move strong")).toHaveText("10.d4");
   await expect(outcomes).toHaveCount(0);
+  await expect(programme.locator(".board-evaluation b")).toHaveText("—");
+  await expect(programme.locator(".board-evaluation i")).toHaveCount(0);
   await expect(output).not.toContainText("+0.35");
   await expect(output).not.toContainText("Nf1");
   await programme.screenshot({

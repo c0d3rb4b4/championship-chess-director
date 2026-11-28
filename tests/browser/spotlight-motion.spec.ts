@@ -51,6 +51,9 @@ async function sampleMotion(page: Page, fractions?: number[], holdAt?: number) {
       const actual = board.getBoundingClientRect();
       const black = programme.querySelector('.player[data-side="b"]')!.getBoundingClientRect();
       const white = programme.querySelector('.player[data-side="w"]')!.getBoundingClientRect();
+      const bar = programme.querySelector(".board-evaluation")!.getBoundingClientRect();
+      if (Math.abs(bar.top - actual.top) > .03 || Math.abs(bar.bottom - actual.bottom) > .03 ||
+          Math.abs((actual.left - bar.right) / actual.width - 8 / 768) > .001) throw Error("Evaluation bar detached from actual board");
       const playersAligned = [black, white].every(row =>
         Math.abs(row.left - actual.left) < .02 && Math.abs(row.right - actual.right) < .02) &&
         black.bottom < actual.top && white.top > actual.bottom;

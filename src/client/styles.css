@@ -575,3 +575,19 @@ p {
 .current-think { display: grid; justify-items: center; margin: 14px 0; gap: 3px; }
 .current-think span { font-size: 22px; }
 .current-think strong { font: 700 62px/1 var(--display); font-variant-numeric: tabular-nums; }
+
+.board-frame { position: relative; }
+.board-evaluation {
+  position: absolute; top: 0; bottom: 0; right: calc(100% + 8px); width: 48px;
+  background: repeating-linear-gradient(135deg, #353535 0 5px, #454545 5px 10px);
+  border: 1px solid #686866; color: var(--paper); font-variant-numeric: tabular-nums;
+}
+.board-evaluation:has(i) { background: #20201f; }
+.board-evaluation i { position: absolute; bottom: 0; width: 100%; background: var(--paper); }
+.board-evaluation::after { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px solid #888; }
+.board-evaluation b, .board-eval-source {
+  position: absolute; left: 50%; transform: translateX(-50%); z-index: 1;
+  color: #fff; background: #282827; padding: 2px; font: 700 21px/1 var(--display);
+}
+.board-evaluation b { top: 50%; transform: translate(-50%, -50%); white-space: nowrap; }
+.board-eval-source { top: 4px; font-size: 18px; }
