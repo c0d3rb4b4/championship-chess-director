@@ -31,7 +31,9 @@ function compatibleIdentity(previous: string, next: string) {
     const a = JSON.parse(previous), b = JSON.parse(next);
     const oldBinding = a.pop(), newBinding = b.pop();
     return JSON.stringify(a) === JSON.stringify(b) && oldBinding && newBinding &&
-      Object.keys(oldBinding).every(k => JSON.stringify(oldBinding[k]) === JSON.stringify(newBinding[k]));
+      Object.keys(oldBinding).every(k => k === "leelaFields" && oldBinding[k] && newBinding[k]
+        ? Object.keys(oldBinding[k]).every(field => oldBinding[k][field] === newBinding[k][field])
+        : JSON.stringify(oldBinding[k]) === JSON.stringify(newBinding[k]));
   } catch { return false; }
 }
 

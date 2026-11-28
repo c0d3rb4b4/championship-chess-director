@@ -4,27 +4,32 @@ import { rootKey, variationFrames } from "./fixtures.js";
 import { ordinaryProfile } from "./statistics.js";
 
 export const defaultProfile: LiveProfile = {
-  version: 1, panels: [...ordinaryProfile.map(([id, ms]): [LivePanel, number] => [id, ms]), ["notation", 16_000], ["numbers", 18_000]],
+  version: 2, panels: ordinaryProfile.map(([id, ms]) => [id, ms]),
   settleMs: 12000, provisionalMs: 30000, longThinkMs: 75_000, cooldownMs: 90_000, maxPlies: 8, plyMs: 2000, pressureMs: 300_000,
 };
 
 export function validateProfile(input: unknown): LiveProfile {
-  const p = input as LiveProfile;
+  const old = input as { version?: number; panels?: unknown[] } | null;
+  // Version 1 exports and SQLite checkpoints contain the original seven panel IDs.
+  const legacyIds = ["notation", "outcomes", "search"];
+  const migrate = old?.version === 1 && Array.isArray(old.panels) && old.panels.length === 7 &&
+    legacyIds.every(id => old.panels!.some(row => Array.isArray(row) && row[0] === id));
+  const p = (migrate ? { ...old, version: 2, panels: old.panels!.filter(row => Array.isArray(row) && !legacyIds.includes(row[0])) } : input) as LiveProfile;
   const range = (n: unknown, min: number, max: number) => typeof n === "number" && Number.isSafeInteger(n) && n >= min && n <= max;
-  if (!p || p.version !== 1 || !Array.isArray(p.panels) || p.panels.length !== defaultProfile.panels.length ||
+  if (!p || p.version !== 2 || !Array.isArray(p.panels) || p.panels.length !== defaultProfile.panels.length ||
       !defaultProfile.panels.every(([id]) => p.panels.some(row => Array.isArray(row) && row.length === 2 && row[0] === id && range(row[1], 6000, 120000))) ||
       !range(p.settleMs, 6000, 30000) || !range(p.provisionalMs, p.settleMs, 60000) ||
       !range(p.longThinkMs, 75000, 600000) || !range(p.cooldownMs, 90000, 600000) ||
       !range(p.maxPlies, 2, 8) || !range(p.plyMs, 1000, 4000) || 4000 + p.maxPlies * p.plyMs + 2100 > 24000 ||
       !range(p.pressureMs, 300000, 900000)) throw Error("Invalid cadence, panel order or spotlight budget");
-  return { version: 1, panels: p.panels, settleMs: p.settleMs, provisionalMs: p.provisionalMs, longThinkMs: p.longThinkMs, cooldownMs: p.cooldownMs,
+  return { version: 2, panels: p.panels, settleMs: p.settleMs, provisionalMs: p.provisionalMs, longThinkMs: p.longThinkMs, cooldownMs: p.cooldownMs,
     maxPlies: p.maxPlies, plyMs: p.plyMs, pressureMs: p.pressureMs };
 }
 
 export class LiveDirector {
   state = {
     key: "", rootAt: 0, recent: [] as number[], quietUntil: 0, ply: 0, revision: 0,
-    panel: "notation" as LivePanel, panelSince: 0, panelUntil: 0, emphasizeUntil: 0,
+    panel: "numbers" as LivePanel, panelSince: 0, panelUntil: 0, emphasizeUntil: 0,
     heldAt: 0, automatic: true, pinned: undefined as LivePanel | undefined, held: false,
     spotlight: undefined as { at: number; until: number; scene: Scene } | undefined,
     lastSource: undefined as EngineId | undefined, nextSpot: 0,
@@ -39,6 +44,9 @@ export class LiveDirector {
 
   constructor(private epoch: number, private gameId: string, saved?: Partial<LiveDirector["state"]>) {
     Object.assign(this.state, saved);
+    if (saved?.profile) this.state.profile = validateProfile(saved.profile);
+    if (!this.state.profile.panels.some(([id]) => id === this.state.panel)) this.state.panel = "numbers";
+    if (!this.state.profile.panels.some(([id]) => id === this.state.pinned)) this.state.pinned = undefined;
   }
 
   get featureEligible() { return this.canFeature; }
@@ -88,7 +96,7 @@ export class LiveDirector {
       if (s.recent.length === 3) s.quietUntil = feed.rootAt + 45000;
       this.endSpot(feed.rootAt);
       Object.assign(s, { key: this.key, rootAt: feed.rootAt, ply: position.moves.length, revision: position.revision,
-        pinned: undefined, panel: "notation", panelSince: feed.rootAt, panelUntil: feed.rootAt + 6000,
+        pinned: undefined, panel: "numbers", panelSince: feed.rootAt, panelUntil: feed.rootAt + 6000,
         emphasizeUntil: feed.rootAt + 6000 });
     }
     const clocks = position.clocks && { ...position.clocks };
@@ -100,11 +108,9 @@ export class LiveDirector {
     const low = Math.min(clocks?.whiteMs ?? Infinity, clocks?.blackMs ?? Infinity);
     const minimum = !!clocks && low <= 60000;
     const facts = feed.facts;
-    const panels = new Set<LivePanel>(["notation", "numbers"]);
+    const panels = new Set<LivePanel>(["numbers"]);
     if (Object.keys(analysis).length) panels.add("comparison");
-    if (analysis.leela?.wdl) panels.add("outcomes");
     if (facts.white.timedMoves || facts.black.timedMoves) panels.add("time");
-    if (Object.values(analysis).some(a => a?.work !== undefined)) panels.add("search");
     if (facts.samples.some(row => row.pawns !== undefined || row.wdl) || analysis.sesse?.pawns !== undefined || analysis.leela?.wdl)
       panels.add("history");
     const emphasis = now < s.emphasizeUntil;
@@ -134,9 +140,9 @@ export class LiveDirector {
       return { rootKey: s.key, panel: s.panel, panelWindow: { startMs: spot.at, endMs: spot.until }, scene: { ...spot.scene, frameIndex: Math.min(spot.scene.frames!.length - 1,
         now < spot.at + 2000 ? 0 : 1 + Math.floor((now - spot.at - 2000) / s.profile.plyMs)) }, clocks, facts };
     }
-    const basic = panels.has("comparison") ? "comparison" : "notation";
+    const basic = panels.has("comparison") ? "comparison" : "numbers";
     let panel = s.panel;
-    if (emphasis) panel = "notation";
+    if (emphasis) panel = "numbers";
     else if (minimum || interrupted) panel = basic;
     else if (s.pinned && panels.has(s.pinned)) panel = s.pinned;
     else if (settling && !this.nextPanel) panel = basic;

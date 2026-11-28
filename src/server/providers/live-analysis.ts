@@ -61,7 +61,7 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
     const socket = (transport.openSocket ?? (url => new WebSocket(url)))(leelaUrl);
     const expected = [{ fen: game.binding.startFen, doublePush: undefined, uci: undefined }, ...wirePositions(game)];
     const matched = new Set<number>();
-    let verifiedWdl: LiveAnalysis["wdl"];
+    let verifiedWdl: LiveAnalysis["wdl"], oneMillion: LiveAnalysis["leelaOneMillionWdl"];
     let total: number | undefined, evalId: number | undefined;
     let selectedId: number | undefined;
     let receive: ReturnType<LeelaReplay["subscribe"]> | undefined;
@@ -87,13 +87,16 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
         if (("fen" in row && !providerFenMatches(row.fen, position.fen, position.doublePush)) ||
             (row.ply && row.moveUci !== undefined && row.moveUci !== position.uci)) {
           matched.clear();
-          verifiedWdl = undefined;
+          verifiedWdl = oneMillion = undefined;
           total = undefined;
         } else {
           matched.add(row.ply);
           if (row.ply === game.moves.length && binding.leelaFields?.rootWdl &&
               ["scoreW", "scoreD", "scoreB"].some(k => k in row))
             verifiedWdl = outcomes({ values: [row.scoreW, row.scoreD, row.scoreB], scale: 1000, perspective: "white", scope: "root" }, false);
+          if (row.ply === game.moves.length && binding.leelaFields?.oneMillionWdl &&
+              ["scoreW1m", "scoreD1m", "scoreB1m"].some(k => k in row))
+            oneMillion = outcomes({ values: [row.scoreW1m, row.scoreD1m, row.scoreB1m], scale: 1000, perspective: "white", scope: "root" }, false);
         }
       }
       if (evalId !== update?.evalId) total = undefined;
@@ -106,8 +109,9 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
       const best = candidates.reduce<typeof candidates[number] | undefined>((a, b) =>
         !a || (b.nodes ?? -1) > (a.nodes ?? -1) ? b : a, undefined);
       const fullHistory = game.moves.every((_, index) => matched.has(index + 1));
-      const value: LiveAnalysis | null = best || verifiedWdl ? { line: best?.pv ?? [] } : null;
+      const value: LiveAnalysis | null = best || verifiedWdl || oneMillion ? { line: best?.pv ?? [] } : null;
       if (value && fullHistory) value.historyVerified = true;
+      if (value && oneMillion) value.leelaOneMillionWdl = oneMillion;
       if (value && verifiedWdl) value.wdl = verifiedWdl;
       if (value && best) {
         if (candidates.length > 1) value.candidates = [best, ...candidates.filter(c => c !== best)].slice(0, 3).map(c => ({ moves: c.pv }));

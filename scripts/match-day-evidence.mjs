@@ -36,6 +36,8 @@ for (const [label, stem] of [
   ["Countdown with previous replay", "g4/waiting-ply-2"],
   ["Countdown without predecessor", "g4/game-1-no-predecessor"],
   ["Released move border and panel timer", "unattended/move-cue"],
+  ["Time used", "unattended/time"],
+  ["Live evaluation history", "unattended/history"],
   ["Unattended comparison", "unattended/comparison"],
   ["Unattended game in numbers", "unattended/numbers"],
   ["Settled live variation", "unattended/spotlight"],
@@ -69,7 +71,7 @@ for (const [label, folder] of [["Opening", "g4"], ["Final move and result", "g5/
 for (const seconds of [0, 60]) {
   const file = `unattended/interrupt-D${seconds}.json`;
   const rows = JSON.parse(readFileSync(join(directory,file),"utf8"));
-  if (new Set(rows.map(r => r.label)).size !== 11) throw Error("Incomplete live interrupt matrix");
+  if (rows.length !== 8 || !["emphasis","comparison","time","history","numbers","entrance","PV step","exit"].every(label => rows.some(r => r.label === label))) throw Error("Incomplete live interrupt matrix");
   for (const row of rows) {
     if (row.paints.length !== 3 || row.paints.some(ms => !(ms >= 0 && ms < 500))) throw Error("Late live move");
     report.push(`| [${row.label}](${file}) | ${seconds} s | ${row.paints.join(" | ")} |`);

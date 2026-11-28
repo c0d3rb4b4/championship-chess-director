@@ -22,6 +22,7 @@ export interface Candidate {
   moves: string[];
 }
 export interface EngineView {
+  leelaOneMillionWdl?: [number, number, number];
   id: EngineId;
   source: string;
   name: string;
@@ -78,6 +79,7 @@ export interface ProgrammeSnapshot {
   engines: EngineView[];
   scene: Scene;
   panel: Panel;
+  numbers?: Record<"white" | "black", GameNumbers>;
   moveTimes: MoveTime[];
   history: HistoryRow[];
   ticker: string;
@@ -95,7 +97,7 @@ export interface OperatorSnapshot {
   providerContract: string;
 }
 
-export type Panel = "comparison" | "outcomes" | "time" | "search" | "history";
+export type Panel = "comparison" | "time" | "history" | "numbers";
 export interface MoveTime {
   ply: number;
   san: string;
@@ -129,6 +131,7 @@ export interface ReleasedPosition {
 }
 
 export interface LiveAnalysis {
+  leelaOneMillionWdl?: [number, number, number];
   line: string[];
   candidates?: Candidate[];
   work?: number;
@@ -141,9 +144,9 @@ export interface LiveAnalysis {
   wdl?: [number, number, number];
 }
 
-export type LivePanel = Panel | "notation" | "numbers";
+export type LivePanel = Panel;
 export interface LiveProfile {
-  version: 1;
+  version: 2;
   panels: [LivePanel, number][];
   settleMs: number;
   provisionalMs: number;
@@ -163,9 +166,16 @@ export interface LiveDirection {
 }
 export type RecapPage = "result" | "numbers" | "time" | "evaluation" | "replay";
 
-export interface RecapSide {
+export interface GameNumbers {
   moves: number;
   captures: number;
+  checks: number;
+  castling: "Kingside" | "Queenside" | null;
+  promotions: number;
+  material: number;
+  pawns: number;
+}
+export interface RecapSide extends GameNumbers {
   timedMoves: number;
   totalMs: number;
   longest?: { label: string; elapsedMs: number };

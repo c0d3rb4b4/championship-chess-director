@@ -56,9 +56,9 @@ test("finished rundown is reproducible, preserves gaps and replays every accepte
     assert.equal(at(41_999).page, "numbers");
     const times = at(42_000);
     assert.equal(times.page, "time");
-    assert.deepEqual(times.white, { moves: 3, captures: 2, timedMoves: 2, totalMs: 12_000,
+    assert.deepEqual(times.white, { moves: 3, captures: 2, checks: 0, castling: "Queenside", pawns: 0, material: 5, promotions: 1, timedMoves: 2, totalMs: 12_000,
       longest: { label: "1.O-O-O", elapsedMs: 12_000 } });
-    assert.deepEqual(times.black, { moves: 3, captures: 2, timedMoves: 3, totalMs: 43_000,
+    assert.deepEqual(times.black, { moves: 3, captures: 2, checks: 0, castling: "Kingside", pawns: 0, material: 5, promotions: 1, timedMoves: 3, totalMs: 43_000,
       longest: { label: "2...gxh1=Q", elapsedMs: 21_000 } });
     assert.equal(times.opening, "Local composition");
     assert.equal(times.samples[3].elapsedMs, undefined);

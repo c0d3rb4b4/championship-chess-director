@@ -1,3 +1,4 @@
+import { leelaEvaluation } from "./leela-evaluation.js";
 import { pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
 import { syncProgrammeCues } from "./programme-cues.js";
 import { bindDirection, directionControls, updateDirection } from "./direction-controls.js";
@@ -61,11 +62,12 @@ function outcomeEstimate(values: [number, number, number], candidate?: string): 
 }
 
 function engineSheet(engine: EngineView): string {
-  const stats = engine.wdl
-    ? outcomeEstimate(engine.wdl, engine.conditionalSan)
-    : engine.pawns !== undefined && Number.isFinite(engine.pawns)
-      ? pawnEstimate(engine.pawns, engine.score)
-      : "";
+  const evaluation = engine.id === "leela" && leelaEvaluation(engine.leelaOneMillionWdl, engine.wdl);
+  const leelaBar = evaluation ? `<div class="leela-eval"><div><span>${evaluation.label}</span><strong>${e(evaluation.score)}</strong></div>
+    <div class="eval-track" role="img" aria-label="${evaluation.label} ${e(evaluation.score)}"><i style="width:${evaluation.whitePercent}%"></i></div></div>` : "";
+  const stats = engine.id === "leela"
+    ? `<div class="leela-summary">${leelaBar}${engine.wdl ? outcomeEstimate(engine.wdl, engine.conditionalSan) : ""}</div>`
+    : engine.pawns !== undefined && Number.isFinite(engine.pawns) ? pawnEstimate(engine.pawns, engine.score) : "";
   const rows = engine.candidates.slice(0, 3).map((line, i) =>
     `<tr><td>${i + 1}</td><th scope="row">${e(line.moves[0])}</th><td>${e(line.moves.slice(1, 5).join("  "))}</td><td>${line.depth ?? "—"}</td></tr>`
   ).join("");
@@ -108,7 +110,7 @@ function supportingPanel(s: BoardProgramme): string {
   const real = livePanel(s);
   if (real) return real;
   const waiting = s.engines.every(engine => engine.status === "Updating for this position");
-  return s.panel !== "comparison" ? statisticsPanel(s, outcomeEstimate) : waiting
+  return s.panel !== "comparison" ? statisticsPanel(s) : waiting
       ? `<div class="pending-panel"><div class="last-move"><span>Last move</span><strong>${e(s.actual.moveLabel)}</strong></div>
            <div class="analysis-status"><span>${s.engines.map(engine => e(engine.name)).join(" / ")}</span><h2>Updating for this position</h2></div></div>`
       : s.engines.map(engineSheet).join("");

@@ -1,3 +1,4 @@
+import { gameNumbers } from "./game-numbers.js";
 import type { BoardFrame, FinishedRecap, RecapPage, RecapSample, RecapSide, ReleasedPosition, ReplayFrame } from "../shared/types.js";
 import { boardFrame, replay } from "./fixtures.js";
 import type { Store } from "./store.js";
@@ -42,9 +43,10 @@ export class Recap {
 
   constructor(gameId: string, position: ReleasedPosition, readonly finishedAt: number,
       { roots, samples: observations }: ReturnType<Store["recapJournal"]>) {
-    const emptySide = (): RecapSide => ({ moves: 0, captures: 0, timedMoves: 0, totalMs: 0 });
-    const white = emptySide(), black = emptySide();
     this.playback = new GameReplay(gameId, position);
+    const counts = gameNumbers(this.playback.moves, position.actual.pieces);
+    const white: RecapSide = { ...counts.white, timedMoves: 0, totalMs: 0 };
+    const black: RecapSide = { ...counts.black, timedMoves: 0, totalMs: 0 };
     const samples: RecapSample[] = [{ label: "0" }];
 
     const durations = new Map(position.elapsed?.map(entry => [entry.ply, entry]));
@@ -53,8 +55,6 @@ export class Recap {
       const side = move.color === "w" ? white : black;
       const sample: RecapSample = { label: frame.moveLabel, mover: move.color };
       samples.push(sample);
-      side.moves++;
-      side.captures += Number(Boolean(move.captured));
       const entry = durations.get(index + 1);
       if (entry?.san !== move.san || entry.elapsedMs == null) continue;
       const elapsedMs = entry.elapsedMs;

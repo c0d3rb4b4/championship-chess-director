@@ -1,3 +1,4 @@
+import { gameNumbers } from "./game-numbers.js";
 import {
   boardFrame,
   demo,
@@ -158,8 +159,7 @@ export class Director {
     const history = this.historical.rows(moves, elapsedMs, this.positions, epoch);
     const moveTimes = this.moveTimes(moves);
     const eligible = new Set<Panel>(["comparison"]);
-    if (engines.some(e => e.wdl)) eligible.add("outcomes");
-    if (engines.some(e => e.workUnit && e.work !== undefined)) eligible.add("search");
+    eligible.add("numbers");
     if (moveTimes.some(m => m.elapsedMs !== null)) eligible.add("time");
     if (history.some(row => row.sesse || row.leela)) eligible.add("history");
     const cycleStart = lastMove ? lastMove.atMs + 6000 : 0;
@@ -236,6 +236,7 @@ export class Director {
       },
       actual,
       engines, panel, moveTimes, history,
+      ...(panel === "numbers" && { numbers: gameNumbers(actualGame.history({ verbose: true }), actual.pieces) }),
       scene,
       clocks: {
         whiteMs: Math.max(0, (lastMove ?? demo.clocks).whiteMs -

@@ -64,8 +64,8 @@ test("history freezes against release time and invalidates a corrected suffix", 
 test("ordinary deadlines skip unavailable panels, reject zero and preempt every entrance", () => {
   assert.equal(selectPanel(99999,new Set(["history"])), "comparison");
   assert.equal(selectPanel(20000,new Set(["comparison","history"])), "history");
-  assert.throws(() => selectPanel(0,new Set(),[["search",0]]),/duration/);
-  for (const [boundary,panel] of [[0,"comparison"],[20000,"outcomes"],[38000,"time"],[58000,"search"],[74000,"history"]] as const) {
+  assert.throws(() => selectPanel(0,new Set(),[["comparison",0]]),/duration/);
+  for (const [boundary,panel] of [[0,"comparison"],[20000,"time"],[40000,"history"],[60000,"numbers"]] as const) {
     const d = new Director();
     const first = d.advanceTo(boundary);
     assert.equal(first.panel,panel);
@@ -82,4 +82,34 @@ test("ordinary deadlines skip unavailable panels, reject zero and preempt every 
     sum + (d.advanceTo(t).scene.kind === "spotlight" ? 0 : intervals[i+1]-t),0);
   assert.equal(large,292000);
   assert.equal(d.advanceTo(1200000).game.ply,20);
+});
+
+test("Leela's separate one-million-node evaluation and fallback preserve White's perspective", async () => {
+  const { leelaEvaluation } = await import("../src/client/leela-evaluation.js");
+  const white = leelaEvaluation([18,72,10])!;
+  const black = leelaEvaluation([10,72,18])!;
+  assert.equal(white.score,"+0.18");
+  assert.equal(black.score,"-0.18");
+  assert.ok(Math.abs(white.whitePercent + black.whitePercent - 100) < 1e-9);
+  assert.equal(leelaEvaluation([0,100,0])?.whitePercent,50);
+  assert.equal(leelaEvaluation([100,0,0])?.score,"+∞");
+  assert.equal(leelaEvaluation(undefined,[30,50,20])?.whitePercent,55);
+  assert.equal(leelaEvaluation(undefined,undefined),undefined);
+});
+
+test("pawn charts show a symmetric range, mark isolated extremes, and widen for a sustained advantage", async () => {
+  const { recapEvaluation, timeUsed } = await import("../src/client/statistics.js");
+  const side = { moves: 0, captures: 0, checks: 0, castling: null, promotions: 0, material: 0, pawns: 0, timedMoves: 0, totalMs: 0 };
+  const render = (values:number[]) => recapEvaluation({page:"evaluation",white:side,black:side,samples:values.map((pawns,i)=>({label:String(i),pawns}))});
+  const quiet = render([0,.1,-.2,.4,6]);
+  assert.match(quiet,/>-1<\/text>/);
+  assert.match(quiet,/>\+1<\/text>/);
+  assert.match(quiet,/data-offscale="6"/);
+  assert.match(quiet,/Beyond scale · \+6 pawns/);
+  const wider = render([1.5,-2.5,3.3,.2]);
+  assert.match(wider,/>-4<\/text>/);
+  assert.match(wider,/>\+4<\/text>/);
+  assert.doesNotMatch(wider,/data-offscale/);
+  assert.equal(timeUsed(3661000),"01:01:01");
+  assert.equal(timeUsed(0),"00:00:00");
 });

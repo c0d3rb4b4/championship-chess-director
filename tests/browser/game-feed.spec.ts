@@ -170,7 +170,11 @@ ${moves} ${result}`);
     await expect.poll(() => journal.prepare("SELECT count(*) AS n FROM feed_events WHERE source='sesse'").get()!.n).toBe(1);
     await release(() => after("underway", first, async s => { await expect(s).not.toContainText("Stockfish"); }));
     // A released candidate becomes visible on its scheduled panel after move emphasis.
-    for (let i = 0; (await snapshot()).live?.panel !== "comparison" && i < 100; i++) advance(1000);
+    for (let i = 0; i < 100; i++) {
+      const live = (await snapshot()).live;
+      if (live?.scene.kind === "thinking" && live.panel === "comparison") break;
+      advance(1000);
+    }
     await after("underway", first, async s => { await expect(s.locator(".sesse tbody th")).toHaveText("c5"); await expect(s.locator(".sesse tbody")).toContainText("Nf3"); });
     await Promise.all([hd.reload(), sd.reload()]);
     await after("underway", first);

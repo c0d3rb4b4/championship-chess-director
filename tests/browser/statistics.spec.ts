@@ -12,19 +12,15 @@ test("ordinary panels fit both broadcast sizes with typical, missing and extende
   let snapshot: ProgrammeSnapshot;
   const sendSnapshot = await programmeStream(page);
   await page.route("**/api/programme", route => route.fulfill({json:snapshot}));
-  for (const [panel, atMs] of [["outcomes",20000],["time",38000],["search",58000],["history",156000]] as const) {
+  for (const [panel, atMs] of [["time",20000],["history",156000],["numbers",60000]] as const) {
     for (const variant of ["typical","missing","long"]) {
       snapshot = new Director().advanceTo(atMs);
       expect(snapshot.panel).toBe(panel);
       if (variant === "missing") {
-        if (panel === "outcomes") snapshot = {...new Director().advanceTo(90000), sequence: snapshot.sequence};
         if (panel === "time") snapshot.moveTimes[14].elapsedMs = null;
-        if (panel === "search") snapshot.engines[0] = new Director().advanceTo(83000).engines[0];
         if (panel === "history") delete snapshot.history[0].leela;
       } else if (variant === "long") {
-        if (panel === "outcomes") snapshot.engines[1].wdl = [0.1,99.9,0];
         if (panel === "time") snapshot.moveTimes[14].elapsedMs = 5800000;
-        if (panel === "search") snapshot.engines[0].work = 1234567890123;
         if (panel === "history") snapshot.history[demo.moves.length].sesse!.pawns = -12.85;
       }
       await page.goto("/programme");
@@ -35,12 +31,11 @@ test("ordinary panels fit both broadcast sizes with typical, missing and extende
         await expect(page.getByTestId("actual-board")).toBeInViewport({ratio:.999});
         await expect(page.locator(".players")).toBeInViewport({ratio:.999});
         await expect(page.locator(".played-moves")).toBeInViewport({ratio:.999});
-        if (snapshot.panel === "comparison") await expect(page.locator(".wdl")).toHaveCount(0);
-        else {
+        {
           const card = page.locator(`[data-panel="${panel}"]`);
           await expect(card).toBeVisible();
           expect(await card.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
-          const axes = panel === "time" ? ["Minutes on completed moves"] :
+          const axes = panel === "time" ? ["Completed move time (hh:mm:ss)"] :
             panel === "history" ? ["Pawns", "Leela · Probability (%)"] : [];
           for (const name of axes) {
             const plot = card.getByRole("img", { name, exact: true });
@@ -61,7 +56,7 @@ test("every programme panel yields once to the played move", async ({page}) => {
   const send = await programmeStream(page);
   for (const motion of ["reduce","no-preference"] as const) {
     await page.emulateMedia({reducedMotion:motion});
-    for (const time of [0,20000,38000,58000,74000]) {
+    for (const time of [0,20000,40000,60000]) {
       const director = new Director();
       const initial = director.advanceTo(Math.max(0, time-1));
       await page.route("**/api/programme",route => route.fulfill({json:initial}));

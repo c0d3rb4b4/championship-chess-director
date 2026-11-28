@@ -8,7 +8,7 @@ const viewport = { width: 1280, height: 720 };
 const spotlight = demo.spotlightAtMs;
 const move = demo.events[0].atMs;
 const clips = [
-  { name: "01-statistics-rotation", moments: [19_999, 20_000, 38_000, 58_000], holdMs: 1600 },
+  { name: "01-statistics-rotation", moments: [19_999, 20_000, 40_000, 60_000], holdMs: 1600 },
   { name: "02-evaluation-history", moments: [155_999, 156_000], holdMs: 1600 },
   {
     name: "03-spotlight-entrance-and-return",

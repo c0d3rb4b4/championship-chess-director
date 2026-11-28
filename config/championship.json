@@ -8,7 +8,7 @@
     "clockConvention": "post-move",
     "roundClock": true,
     "timeControl": {"startingMs": 7200000, "incrementMs": 30000, "incrementFromMove": 41, "bonuses": [{"afterMove": 40, "ms": 1800000}]},
-    "leelaFields": {"rootWdl": true}
+    "leelaFields": {"rootWdl": true, "oneMillionWdl": true}
   },
   "games": [
     {
