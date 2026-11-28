@@ -35,10 +35,10 @@
       "candidates": [
         {
           "depth": 31,
-          "pv": ["d4", "exd4", "cxd4", "Nxd4", "Nxd4", "Bxd4", "Nf3", "Ba7"]
+          "whiteEval": "+0.35", "pv": ["d4", "exd4", "cxd4", "Nxd4", "Nxd4", "Bxd4", "Nf3", "Ba7"]
         },
-        { "depth": 27, "pv": ["Nf1", "Be6", "Bc2"] },
-        { "depth": 25, "pv": ["h3", "Be6", "Bc2"] }
+        { "depth": 27, "whiteEval": "+0.19", "pv": ["Nf1", "Be6", "Bc2"] },
+        { "depth": 25, "whiteEval": "+0.07", "pv": ["h3", "Be6", "Bc2"] }
       ]
     },
     {
@@ -50,8 +50,8 @@
       ],
       "score": { "kind": "pawns", "perspective": "white", "value": 0.18 },
       "candidates": [
-        { "depth": 24, "pv": ["exd4", "cxd4", "Nxd4"] },
-        { "depth": 17, "pv": ["Re8", "d5"] }
+        { "depth": 24, "whiteEval": "+0.15", "pv": ["exd4", "cxd4", "Nxd4"] },
+        { "depth": 17, "whiteEval": "+0.27", "pv": ["Re8", "d5"] }
       ]
     }
   ]

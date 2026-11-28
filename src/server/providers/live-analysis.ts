@@ -4,7 +4,7 @@ import type { EngineId, LiveAnalysis } from "../../shared/types.js";
 import { outcomes } from "../statistics.js";
 import { count, providerFenMatches, wirePositions, type Game } from "./game.js";
 import { LeelaReplay } from "./leela.js";
-import { SesseReplay } from "./sesse.js";
+import { SesseReplay, whiteScore } from "./sesse.js";
 import { leelaUrl, listenToLeela, sesseUrl, type CaptureSocket } from "./transport.js";
 
 export interface SesseSession { decoder?: SesseReplay; base?: string }
@@ -49,10 +49,8 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
       const update = decoder.receive(version, wire.base, body, Date.now());
       wire.base = version;
       const p = update?.principal, score = p?.score;
-      const whiteScore = score?.unit === "pawns" ? `${score.bound ?? ""}${score.value >= 0 ? "+" : ""}${score.value.toFixed(2)}`
-        : score?.unit === "mate" ? `${score.bound ?? ""}M${score.value}` : score?.unit === "tablebase-draw" ? "Tablebase draw" : undefined;
-      report("sesse", p ? { line: p.pv, depth: p.depth, whiteScore, work: update.nodes, historyVerified: true,
-        candidates: [p, ...update.alternatives].slice(0, 3).map(c => ({ depth: c.depth, moves: c.pv })), pawns: score?.unit === "pawns" && !score.bound ? score.value : undefined } : null, { version, body });
+      report("sesse", p ? { line: p.pv, depth: p.depth, whiteScore: whiteScore(score), work: update.nodes, historyVerified: true,
+        candidates: [p, ...update.alternatives].slice(0, 3).map(c => ({ depth: c.depth, moves: c.pv, score: whiteScore(c.score) })), pawns: score?.unit === "pawns" && !score.bound ? score.value : undefined } : null, { version, body });
       if (transport.waitForSessePoll) await transport.waitForSessePoll(signal);
       else await sleep(1000, undefined, { signal });
     }
@@ -114,7 +112,7 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
       if (value && oneMillion) value.leelaOneMillionWdl = oneMillion;
       if (value && verifiedWdl) value.wdl = verifiedWdl;
       if (value && best) {
-        if (candidates.length > 1) value.candidates = [best, ...candidates.filter(c => c !== best)].slice(0, 3).map(c => ({ moves: c.pv }));
+        if (candidates.length > 1 || best.wdl && binding.leelaFields?.candidateWdl) value.candidates = [best, ...candidates.filter(c => c !== best)].slice(0, 3).map(c => ({ moves: c.pv, wdl: binding.leelaFields?.candidateWdl ? c.wdl : undefined }));
         // The binding fixes the initial position. A lone target FEN cannot prove a transposed history.
         if (best.nodes !== undefined) value.work = best.nodes;
         const sum = candidates.reduce((n, c) => n + (c.nodes ?? NaN), 0);

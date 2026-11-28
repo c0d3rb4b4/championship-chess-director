@@ -54,6 +54,11 @@ for (const feeds of ["pgn","sesse","leela","both"] as Feeds[]) test(`unattended 
         await Promise.all(pages.map(p => p.screenshot({ path: `${directory}/${scene.kind === "spotlight" ? "spotlight" : panel}-${p.viewportSize()!.height}.jpg`, quality: 88 })));
       }
       if (video && t === 12000) for (const v of views) {
+        await expect(v.locator(".sesse tbody td:last-child")).toHaveText("+0.23");
+        await expect(v.locator(".leela tbody td:last-child")).toHaveText("+0.41");
+        const [sf, lc, chances] = await Promise.all([".pawn-score", ".leela-eval", ".leela .wdl"].map(selector => v.locator(selector).boundingBox()));
+        expect(lc!.x + lc!.width).toBeCloseTo(sf!.x + sf!.width, 0);
+        expect(chances!.x + chances!.width).toBeLessThan(lc!.x);
         await expect(v.locator(".leela-eval")).toContainText("White eval · 1M nodes");
         await expect(v.locator(".leela .wdl-values")).toContainText("30%");
       }

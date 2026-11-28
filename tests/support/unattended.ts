@@ -30,7 +30,7 @@ export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThi
     delete binding.leelaFields;
     if (feeds !== "pgn") {
       binding.elapsedTime = "pgn-emt"; binding.clockConvention = "post-move";
-      binding.leelaFields = { rootWdl: true, oneMillionWdl: true, evaluationVisits: true };
+      binding.leelaFields = { rootWdl: true, candidateWdl: true, oneMillionWdl: true, evaluationVisits: true };
     }
   }
   if (feeds === "both" || feeds === "sesse") binding.sessePlayers = { white: "White", black: "Black" };
@@ -117,7 +117,7 @@ export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThi
     socket.packet({ positions: history.map((m, i) => ({ gameId: 7, ply: i + 1, fen: m.after, moveUci: m.lan,
       scoreW: 300, scoreD: 500, scoreB: 200, scoreW1m: 180, scoreD1m: 720, scoreB1m: 100 })),
       evaluations: [{ gameId: 7, ply: history.length, evalId: 1, nodes: work + 10,
-        variations: [{ pvUci: line.join(" "), nodes: work }] }] });
+        variations: [{ pvUci: line.join(" "), scoreW: 240, scoreD: 700, scoreB: 60, nodes: work }] }] });
   }
   return { base, game, dbPath, board, score, tick, engine, get generations() { return generations; },
     snapshot: async (): Promise<RealProgramme> => (await fetch(base + "/api/programme", { headers: { Connection: "close" } })).json(),

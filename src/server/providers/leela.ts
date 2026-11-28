@@ -1,3 +1,4 @@
+import { outcomes } from "../statistics.js";
 import { count, line, list, object, providerFenMatches, wirePositions, type Game } from "./game.js";
 
 // Each subscription is scoped to an explicitly mapped provider game and an
@@ -5,7 +6,7 @@ import { count, line, list, object, providerFenMatches, wirePositions, type Game
 export class LeelaReplay {
   private generation = 0;
   private matched = false;
-  private candidates = new Map<string, { pv: string[]; evalId: number; nodes?: number }>();
+  private candidates = new Map<string, { pv: string[]; evalId: number; nodes?: number; wdl?: [number, number, number] }>();
   private evalId?: number;
 
   subscribe(gameId: number, game: Game) {
@@ -43,7 +44,11 @@ export class LeelaReplay {
           const pv = line(game, moves);
           const previous = next.get(pv[0]);
           const nodes = !("nodes" in variation) && previous?.evalId === id ? previous.nodes : count(variation.nodes);
-          next.set(pv[0], { pv, evalId: id, nodes });
+          const hasWdl = ["scoreW", "scoreD", "scoreB"].some(key => key in variation);
+          const wdl = hasWdl ? outcomes({ values: [variation.scoreW, variation.scoreD, variation.scoreB].map(v => typeof v === "number" ? v : NaN),
+            scale: 1000, perspective: "white", scope: "candidate", candidateSan: pv[0] }, false)
+            : previous?.evalId === id ? previous.wdl : undefined;
+          next.set(pv[0], { pv, evalId: id, nodes, ...(wdl && { wdl }) });
         }
         this.candidates = next;
         this.evalId = id;

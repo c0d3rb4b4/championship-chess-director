@@ -18,6 +18,8 @@ export interface BoardFrame {
   to?: string;
 }
 export interface Candidate {
+  score?: string;
+  wdl?: [number, number, number];
   depth?: number;
   moves: string[];
 }

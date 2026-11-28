@@ -1,4 +1,4 @@
-import { leelaEvaluation } from "./leela-evaluation.js";
+import { leelaEvaluation, leelaWdlScore } from "./leela-evaluation.js";
 import { pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
 import { syncProgrammeCues } from "./programme-cues.js";
 import { bindDirection, directionControls, updateDirection } from "./direction-controls.js";
@@ -66,14 +66,15 @@ function engineSheet(engine: EngineView): string {
   const leelaBar = evaluation ? `<div class="leela-eval"><div><span>${evaluation.label}</span><strong>${e(evaluation.score)}</strong></div>
     <div class="eval-track" role="img" aria-label="${evaluation.label} ${e(evaluation.score)}"><i style="width:${evaluation.whitePercent}%"></i></div></div>` : "";
   const stats = engine.id === "leela"
-    ? `<div class="leela-summary">${leelaBar}${engine.wdl ? outcomeEstimate(engine.wdl, engine.conditionalSan) : ""}</div>`
-    : engine.pawns !== undefined && Number.isFinite(engine.pawns) ? pawnEstimate(engine.pawns, engine.score) : "";
+    ? `<div class="leela-summary">${engine.wdl ? outcomeEstimate(engine.wdl, engine.conditionalSan) : ""}${leelaBar}</div>`
+    : engine.pawns !== undefined && Number.isFinite(engine.pawns) ? pawnEstimate(engine.pawns, engine.score) : engine.score && engine.score !== "—"
+      ? `<div class="pawn-score"><div><span>White eval</span><strong>${e(engine.score)}</strong></div></div>` : "";
   const rows = engine.candidates.slice(0, 3).map((line, i) =>
-    `<tr><td>${i + 1}</td><th scope="row">${e(line.moves[0])}</th><td>${e(line.moves.slice(1, 5).join("  "))}</td><td>${line.depth ?? "—"}</td></tr>`
+    `<tr><td>${i + 1}</td><th scope="row">${e(line.moves[0])}</th><td>${e(line.moves.slice(1, 5).join("  "))}</td><td>${e(line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "—")}</td></tr>`
   ).join("");
   return `<section class="engine-sheet ${engine.id}">
     <header><div><h2>${e(engine.name)}</h2><p>${engine.id === "sesse" ? e(engine.source) + " · " : ""}${e(engine.status)}</p></div>${stats}</header>
-    ${rows ? `<table aria-label="${e(engine.name)} candidates"><thead><tr><th>#</th><th>Move</th><th>Continuation</th><th>Depth</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
+    ${rows ? `<table aria-label="${e(engine.name)} candidates"><thead><tr><th>#</th><th>Move</th><th>Continuation</th><th>Eval</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
   </section>`;
 }
 

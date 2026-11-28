@@ -34,13 +34,19 @@ function patch(document: unknown, delta: unknown[]) {
   return copy;
 }
 
-function score(value: unknown) {
+function decodeScore(value: unknown) {
   if (!Array.isArray(value)) return;
   const [kind, n, bound] = value;
   if (kind === "d" && n === null) return { unit: "tablebase-draw" as const };
   if (!Number.isSafeInteger(n) || ![undefined, "≥", "≤", ">=", "<="].includes(bound)) return;
   if (kind === "cp") return { unit: "pawns" as const, value: n / 100, bound };
   if (kind === "m") return { unit: "mate" as const, value: n, bound };
+}
+
+export function whiteScore(score: ReturnType<typeof decodeScore>) {
+  if (score?.unit === "pawns") return (score.bound ?? "") + (score.value >= 0 ? "+" : "") + score.value.toFixed(2);
+  if (score?.unit === "mate") return (score.bound ?? "") + "M" + score.value;
+  if (score?.unit === "tablebase-draw") return "Draw";
 }
 
 function searchCount(value: unknown) {
@@ -56,7 +62,7 @@ function decode(raw: unknown, game: Game, doublePush?: string) {
   if (!providerFenMatches(position.fen, game.fen, doublePush) || JSON.stringify(position.history) !== JSON.stringify(game.moves))
     return;
   const candidate = (entry: Record<string, unknown>) => ({
-    pv: line(game, list(entry.pv)), depth: searchCount(entry.depth), score: score(entry.score)
+    pv: line(game, list(entry.pv)), depth: searchCount(entry.depth), score: decodeScore(entry.score)
   });
   const alternatives = Object.values(object(data.refutation_lines ?? {})).map(v => candidate(object(v)));
   return { fen: game.fen, perspective: "white" as const, principal: candidate(data), alternatives, nodes: searchCount(data.nodes) };
