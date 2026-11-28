@@ -1,4 +1,4 @@
-import { leelaEvaluation } from "./leela-evaluation.js";
+import { leelaEvaluation, leelaWdlScore } from "./leela-evaluation.js";
 import { pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
 import { syncProgrammeCues } from "./programme-cues.js";
 import { bindDirection, directionControls, updateDirection } from "./direction-controls.js";
@@ -66,14 +66,15 @@ function engineSheet(engine: EngineView): string {
   const leelaBar = evaluation ? `<div class="leela-eval"><div><span>${evaluation.label}</span><strong>${e(evaluation.score)}</strong></div>
     <div class="eval-track" role="img" aria-label="${evaluation.label} ${e(evaluation.score)}"><i style="width:${evaluation.whitePercent}%"></i></div></div>` : "";
   const stats = engine.id === "leela"
-    ? `<div class="leela-summary">${leelaBar}${engine.wdl ? outcomeEstimate(engine.wdl, engine.conditionalSan) : ""}</div>`
-    : engine.pawns !== undefined && Number.isFinite(engine.pawns) ? pawnEstimate(engine.pawns, engine.score) : "";
+    ? `<div class="leela-summary">${engine.wdl ? outcomeEstimate(engine.wdl, engine.conditionalSan) : ""}${leelaBar}</div>`
+    : engine.pawns !== undefined && Number.isFinite(engine.pawns) ? pawnEstimate(engine.pawns, engine.score) : engine.score && engine.score !== "—"
+      ? `<div class="pawn-score"><div><span>White eval</span><strong>${e(engine.score)}</strong></div></div>` : "";
   const rows = engine.candidates.slice(0, 3).map((line, i) =>
-    `<tr><td>${i + 1}</td><th scope="row">${e(line.moves[0])}</th><td>${e(line.moves.slice(1, 5).join("  "))}</td><td>${line.depth ?? "—"}</td></tr>`
+    `<tr><td>${i + 1}</td><th scope="row">${e(line.moves[0])}</th><td>${e(line.moves.slice(1, 5).join("  "))}</td><td>${e(line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "—")}</td></tr>`
   ).join("");
   return `<section class="engine-sheet ${engine.id}">
     <header><div><h2>${e(engine.name)}</h2><p>${engine.id === "sesse" ? e(engine.source) + " · " : ""}${e(engine.status)}</p></div>${stats}</header>
-    ${rows ? `<table aria-label="${e(engine.name)} candidates"><thead><tr><th>#</th><th>Move</th><th>Continuation</th><th>Depth</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
+    ${rows ? `<table aria-label="${e(engine.name)} candidates"><thead><tr><th>#</th><th>Move</th><th>Continuation</th><th>Eval</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
   </section>`;
 }
 
@@ -121,8 +122,8 @@ function spotlightContents(s: BoardProgramme): string {
   const engine = s.engines.find(engine => engine.id === s.scene.source);
   return `<section class="analysis-region"><h2>ANALYSIS LINE NOT PLAYED</h2>
         <div class="analysis-board" data-frame="${index}">${board(frames[index], "analysis")}</div></section>
-      <aside class="variation-rail"><header><h2>${e(engine?.name ?? s.scene.source ?? "Variation")}</h2>
-          <span>${index} / ${frames.length - 1} plies</span></header>
+      <aside class="variation-rail"><header><div class="variation-head"><h2>${e(engine?.name ?? s.scene.source ?? "Variation")}</h2><strong>${e(s.scene.evaluation ?? "…")}</strong></div>
+          <span>${index} / ${frames.length - 1} plies · Local Stockfish · White eval</span></header>
         <ol>${frames.slice(1).map((frame, i) =>
           `<li${i + 1 === index ? ' class="current" aria-current="step"' : ""}>${e(frame.moveLabel)}</li>`
         ).join("")}</ol></aside>`;
@@ -175,7 +176,7 @@ function renderProgramme(s: BoardProgramme): void {
     renderedGame.black !== game.black || renderedGame.whiteCountry !== game.whiteCountry ||
     renderedGame.blackCountry !== game.blackCountry;
   const key = JSON.stringify([game.rootKey, game.turn, game.white, game.black, game.whiteCountry, game.blackCountry,
-    s.scene.instance, s.scene.frameIndex, s.real?.interrupted, s.engines, s.panel,
+    s.scene.instance, s.scene.frameIndex, s.scene.evaluation, s.thinkMs !== undefined, s.real?.interrupted, s.engines, s.panel,
     s.panel === "time" && s.moveTimes, s.panel === "history" && s.history.map(r => [r.sesse,r.leela,r.rootKey])]);
   if (key !== renderKey) {
     const transition = renderedInstance && renderedInstance !== s.scene.instance;
@@ -232,6 +233,8 @@ function renderProgramme(s: BoardProgramme): void {
     renderedInstance = s.scene.instance;
     renderedSupport = support;
   }
+  const think = app.querySelector("[data-think-time]");
+  if (think) think.textContent = clock(Math.floor((s.thinkMs ?? 0) / 1000) * 1000);
   for (const [color, ms] of [
     ["w", s.clocks?.whiteMs],
     ["b", s.clocks?.blackMs],

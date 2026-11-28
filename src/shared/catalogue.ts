@@ -20,7 +20,7 @@ export interface RoundBinding {
   timeControl?: TimeControl;
   clockConvention?: "post-move";
   roundClock?: true;
-  leelaFields?: { rootWdl?: true; oneMillionWdl?: true; evaluationVisits?: true };
+  leelaFields?: { rootWdl?: true; candidateWdl?: true; oneMillionWdl?: true; evaluationVisits?: true };
   elapsedTime?: "pgn-emt";
 }
 

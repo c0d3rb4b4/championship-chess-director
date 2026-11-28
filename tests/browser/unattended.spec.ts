@@ -41,11 +41,24 @@ for (const feeds of ["pgn","sesse","leela","both"] as Feeds[]) test(`unattended 
         await Promise.all(views.map(v => expect(v.locator(".analysis-board")).toHaveAttribute("data-frame", String(scene.frameIndex))));
         expect(await key(views[0])).toEqual(await key(views[1]));
       } else if (scene.kind === "thinking") panels.add(panel);
+      if (video && t === 44000) {
+        for (const v of views) await expect(v.locator("[data-think-time]")).toHaveText("00:00:44");
+        await app.tick(t + 2000);
+        for (const v of views) await expect(v.locator("[data-think-time]")).toHaveText("00:00:45");
+      }
+      if (video && t === 79000) {
+        for (const v of views) await expect(v.locator(".variation-head strong")).toHaveText(/^[+−-]?\d+\.\d{2}$/);
+      }
       if (video && [12000,44000,64000,79000,110000].includes(t)) {
         await pages[1].waitForTimeout(1100);
         await Promise.all(pages.map(p => p.screenshot({ path: `${directory}/${scene.kind === "spotlight" ? "spotlight" : panel}-${p.viewportSize()!.height}.jpg`, quality: 88 })));
       }
       if (video && t === 12000) for (const v of views) {
+        await expect(v.locator(".sesse tbody td:last-child")).toHaveText("+0.23");
+        await expect(v.locator(".leela tbody td:last-child")).toHaveText("+0.41");
+        const [sf, lc, chances] = await Promise.all([".pawn-score", ".leela-eval", ".leela .wdl"].map(selector => v.locator(selector).boundingBox()));
+        expect(lc!.x + lc!.width).toBeCloseTo(sf!.x + sf!.width, 0);
+        expect(chances!.x + chances!.width).toBeLessThan(lc!.x);
         await expect(v.locator(".leela-eval")).toContainText("White eval · 1M nodes");
         await expect(v.locator(".leela .wdl-values")).toContainText("30%");
       }

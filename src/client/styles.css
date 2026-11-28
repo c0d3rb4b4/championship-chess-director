@@ -554,11 +554,14 @@ p {
 }
 .programme[data-move-cue] .move-cue-ring { display: block; }
 
-.leela-summary { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 32px; }
+.leela-summary { display: contents; }
+.engine-sheet header { display: grid; grid-template-columns: minmax(0, 1fr) 320px 310px; }
+.engine-sheet .wdl { grid-column: 2; }
+.engine-sheet :is(.leela-eval, .pawn-score) { grid-column: 3; width: 100%; }
 .leela-eval { width: 285px; font-size: 20px; }
 .leela-eval > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.leela-eval strong { font: 700 34px/1 var(--display); white-space: nowrap; }
-.leela-summary .wdl { width: 345px; }
+.leela-eval strong { font: 700 46px/1 var(--display); white-space: nowrap; }
+.leela-summary .wdl { width: 100%; }
 .eval-track { position: relative; height: 16px; margin-top: 6px; border: 1px solid #393832; background: #191918; }
 .eval-track i { display: block; height: 100%; background: white; }
 .eval-track::after { content: ""; position: absolute; left: 50%; inset-block: 0; border-left: 2px solid #888477; }
@@ -566,3 +569,9 @@ p {
 .recap-stats.game-numbers tbody th { font-size: 30px; }
 .recap-stats.game-numbers :is(th,td) { padding-block: 9px; }
 .game-numbers .recap-detail { margin-top: 18px; }
+
+.variation-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.variation-head strong { font: 700 36px/1 var(--display); font-variant-numeric: tabular-nums; }
+.current-think { display: grid; justify-items: center; margin: 14px 0; gap: 3px; }
+.current-think span { font-size: 22px; }
+.current-think strong { font: 700 62px/1 var(--display); font-variant-numeric: tabular-nums; }

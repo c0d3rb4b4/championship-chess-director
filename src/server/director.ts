@@ -121,7 +121,7 @@ export class Director {
         ...view, status: ready ? "Ready" : "Provisional",
         depth: latest.depth, work: latest.work, workDelta: delta,
         workUnit: source.workUnit === "nodes" || source.workUnit === "visits" ? source.workUnit : undefined,
-        candidates: position.candidates.map(c => ({ depth: c.depth, moves: [...c.pv] })),
+        candidates: position.candidates.map(c => ({ depth: c.depth, moves: [...c.pv], score: c.whiteEval })),
       };
     });
   }
@@ -216,6 +216,7 @@ export class Director {
       cues: { nowMs: elapsedMs, panel: window, moveAtMs: lastMove && elapsedMs < lastMove.atMs + 10000 ? lastMove.atMs : undefined },
       sequence: this.state.sequence,
       presentationMs: elapsedMs,
+      thinkMs: elapsedMs - (lastMove?.atMs ?? 0),
       mode: "DEMO",
       connected: true,
       game: {

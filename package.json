@@ -17,7 +17,8 @@
     "screenshots:providers": "playwright test --grep @review-captures"
   },
   "dependencies": {
-    "chess.js": "1.4.0"
+    "chess.js": "1.4.0",
+    "stockfish.wasm": "0.10.0"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

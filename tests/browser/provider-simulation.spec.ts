@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { boardFrame, replay, rootKey } from "../../src/server/fixtures.js";
 import type { Game } from "../../src/server/providers/game.js";
 import type { LeelaReplay } from "../../src/server/providers/leela.js";
-import type { SesseReplay } from "../../src/server/providers/sesse.js";
+import { whiteScore, type SesseReplay } from "../../src/server/providers/sesse.js";
 import type { EngineView, ProgrammeSnapshot } from "../../src/shared/types.js";
 import { programmeStream } from "./programme-stream.js";
 
@@ -56,7 +56,7 @@ function simulate() {
           score: String(principal.score?.value ?? ""),
           pawns: principal.score?.unit === "pawns" ? principal.score.value : undefined,
           work: nodes, workUnit: "nodes",
-          candidates: [principal, ...alternatives].map(c => ({ depth: c.depth, moves: c.pv })) };
+          candidates: [principal, ...alternatives].map(c => ({ score: whiteScore(c.score), moves: c.pv })) };
       } else {
         state.engines[1] = { ...state.engines[1], status: "Provisional",
           candidates: row.observation.candidates.map(c => ({ moves: c.pv })) };
@@ -102,7 +102,7 @@ test("capture in-play provider replay at both broadcast sizes", { tag: "@review-
       if (san) await expect(candidates).toHaveText([san]);
       else await expect(candidates).toHaveCount(0);
     }
-    if (time === 6) await expect(page.locator(".sesse tbody td").last()).toHaveText("32");
+    if (time === 6) await expect(page.locator(".sesse tbody td").last()).toHaveText("+0.25");
     await expect(page.locator(".pawn-bar")).toHaveCount(stockfish ? 1 : 0);
     await expect(page.locator(".wdl")).toHaveCount(0);
     await expect(page.locator(".player-flag")).toHaveCount(0);

@@ -112,3 +112,5 @@ The real selector, continuous delayed feed, finished-game rundown, and pre-game 
 | Scene timing or interruption | `src/server/live-director.ts`, `tests/unattended.test.ts` and `tests/browser/unattended.spec.ts` | Drive the injected clock either side of the boundary; an authoritative move wins a tie with a PV step. |
 
 The product requirements define what the audience sees. The design records the data and timing contracts. The plan breaks remaining work into reviewable changes. The [demo guide](docs/DEMO_SLICE.md) describes what this checkout can demonstrate today.
+
+During a variation, the heading pairs the line provider with a White-perspective evaluation of the displayed position. A separate local Stockfish classical search evaluates each hypothetical position to depth 12. This applies to Leela variations as well. The Time used page shows the moving player's elapsed think above the completed-move graph when the released feed supplies a running clock anchor. Finished recaps show completed times.

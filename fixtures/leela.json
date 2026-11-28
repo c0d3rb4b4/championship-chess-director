@@ -41,9 +41,9 @@
         "calibration": "synthetic"
       },
       "candidates": [
-        { "depth": 21, "pv": ["Nf1", "Be6", "Bc2"] },
-        { "depth": 18, "pv": ["d4", "exd4", "cxd4"] },
-        { "depth": 16, "pv": ["h3", "Be6", "Bc2"] }
+        { "depth": 21, "whiteEval": "+0.20", "pv": ["Nf1", "Be6", "Bc2"] },
+        { "depth": 18, "whiteEval": "+0.12", "pv": ["d4", "exd4", "cxd4"] },
+        { "depth": 16, "whiteEval": "+0.05", "pv": ["h3", "Be6", "Bc2"] }
       ]
     },
     {
@@ -55,8 +55,8 @@
       ],
       "wdl": { "values": [200, 540, 260], "scale": 1000, "perspective": "side-to-move", "scope": "root", "calibration": "synthetic" },
       "candidates": [
-        { "depth": 18, "pv": ["exd4", "cxd4", "Nxd4"] },
-        { "depth": 17, "pv": ["Re8", "d5"] }
+        { "depth": 18, "whiteEval": "−0.09", "pv": ["exd4", "cxd4", "Nxd4"] },
+        { "depth": 17, "whiteEval": "+0.06", "pv": ["Re8", "d5"] }
       ]
     }
   ]
