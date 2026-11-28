@@ -176,6 +176,11 @@ test("each release boundary atomically selects the game, clocks and matching ana
     for (const engine of s.engines) {
       const stockfish = engine.id === "sesse";
       const first = stockfish ? 90000 : 96000;
+      if (stockfish && ply === 20 && t >= 111000) {
+        assert.equal(engine.score, "-0.88");
+        assert.equal(engine.candidates[0].moves[0], "cxd4");
+        continue;
+      }
       if (t < first || ply === 20) {
         assert.equal(engine.score, "—");
         assert.equal(engine.depth, undefined);

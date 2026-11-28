@@ -1,5 +1,5 @@
 import { leelaEvaluation, leelaWdlScore } from "./leela-evaluation.js";
-import { whitePawnShare, pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
+import { evaluationBar, pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
 import { syncProgrammeCues } from "./programme-cues.js";
 import { bindDirection, directionControls, updateDirection } from "./direction-controls.js";
 import { liveView, livePanel, type BoardProgramme } from "./live-view.js";
@@ -141,16 +141,7 @@ function programmeHeader(s: BoardProgramme): string {
 function boardEvaluation(s: BoardProgramme): string {
   const engine = s.engines.find(engine => engine.id === "sesse");
   const score = engine?.score || "—";
-  let share: number | undefined;
-  if (engine?.pawns !== undefined && Number.isFinite(engine.pawns)) share = whitePawnShare(engine.pawns);
-  else if (/^M-?\d+$/.test(score)) {
-    const mate = Number(score.slice(1));
-    share = mate === 0 ? (s.game.turn === "w" ? 0 : 100) : mate > 0 ? 100 : 0;
-  } else if (score === "Draw" || score === "Tablebase draw") share = 50;
-  const label = score === "—" ? "Awaiting evaluation" : score;
-  return `<aside class="board-evaluation" role="img" aria-label="Stockfish · actual position · White evaluation: ${e(label)}">
-    ${share === undefined ? "" : `<i style="height:${share}%"></i>`}
-    <span class="board-eval-source">SF</span><b>${e(score === "Tablebase draw" ? "Draw" : score)}</b></aside>`;
+  return evaluationBar(score, engine?.pawns, s.game.turn, "actual position");
 }
 function programme(s: BoardProgramme, support: string): string {
   const spotlight = s.scene.kind === "spotlight";

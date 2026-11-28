@@ -1,4 +1,4 @@
-import type { RealProgramme, SelectionControls } from "../shared/types.js";
+import type { BoardFrame, RealProgramme, SelectionControls } from "../shared/types.js";
 import { board, escape as e } from "./board.js";
 import { finishedPanel } from "./recap.js";
 
@@ -51,6 +51,26 @@ export function whitePawnShare(pawns: number): number {
   // The centre is equal and each half covers five pawns.
   return 50 + Math.max(-5, Math.min(5, pawns)) * 10;
 }
+export function evaluationBar(score: string, pawns: number | undefined, turn: string, scope: "actual position" | "replay position"): string {
+  let share: number | undefined;
+  if (pawns !== undefined && Number.isFinite(pawns)) share = whitePawnShare(pawns);
+  else if (/^M-?\d+$/.test(score)) {
+    const mate = Number(score.slice(1));
+    share = mate === 0 ? (turn === "w" ? 0 : 100) : mate > 0 ? 100 : 0;
+  } else if (score === "1–0") share = 100;
+  else if (score === "0–1") share = 0;
+  else if (score === "Draw" || score === "Tablebase draw") share = 50;
+  const label = score === "—" ? "Awaiting evaluation" : score;
+  return `<aside class="board-evaluation" role="img" aria-label="Stockfish · ${scope} · White evaluation: ${e(label)}">
+    ${share === undefined ? "" : `<i style="height:${share}%"></i>`}
+    <span class="board-eval-source">SF</span><b>${e(score === "Tablebase draw" ? "Draw" : score)}</b></aside>`;
+}
+function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
+  const pawns = score && /^[+−-]?\d+(?:\.\d+)?$/.test(score) ? Number(score.replace("−", "-")) : undefined;
+  const label = score?.replace(/^−M(\d+)$/, "M-$1") ?? "—";
+  return `<div class="board-frame">${board(frame, replay ? "replay" : "actual")}${evaluationBar(label, pawns, frame.fen.split(" ")[1], replay ? "replay position" : "actual position")}</div>`;
+}
+
 export function pawnEstimate(pawns: number, score: string): string {
   const whiteShare = whitePawnShare(pawns);
   return `<div class="pawn-score">
@@ -91,7 +111,7 @@ function liveGame(s: RealProgramme, connected: boolean) {
       ? '<strong class="replay-tag">REPLAY</strong>'
       : `<strong>${final && recap && recap.page !== "result" ? `Final score · ${e(resultLabel(final))}`
         : final ? "Final result" : "Game in progress"}</strong>`}</header>
-    <div class="live-board-stack">${livePlayer(game, "black", playback ? undefined : position.clocks?.blackMs)}${playback ? board(playback.frame, "replay") : `<div class="final-actual-board">${board(position.actual, "actual")}</div>`}${livePlayer(game, "white", playback ? undefined : position.clocks?.whiteMs)}</div>
+    <div class="live-board-stack">${livePlayer(game, "black", playback ? undefined : position.clocks?.blackMs)}${playback ? archivedBoard(playback.frame, recap?.boardScore, true) : `<div class="final-actual-board">${archivedBoard(position.actual, recap?.boardScore, false)}</div>`}${livePlayer(game, "white", playback ? undefined : position.clocks?.whiteMs)}</div>
     <article class="live-sheet"><h1>${e(game.label)}</h1>
       ${recap ? finishedPanel(s, resultLabel, startLabel) : `<section class="live-lead"><p>${final ? "Final result" : "Last move"}</p>
         <h2>${e(final ? resultLabel(final) : lastMoveLabel(summary))}</h2>
@@ -125,7 +145,7 @@ function waitingGame(s: RealProgramme, connected: boolean): string {
       <div class="waiting-replay-heading"><strong class="replay-tag">REPLAY</strong>
         <span>${e(previous.game.label)} · ${e(resultLabel(previous.result))}</span>
         <span class="replay-move">${e(playback.ply ? playback.frame.moveLabel : "Start position")}</span></div>
-      ${livePlayer(previous.game, "black")}${board(playback.frame, "replay")}${livePlayer(previous.game, "white")}
+      ${livePlayer(previous.game, "black")}${archivedBoard(playback.frame, playback.boardScore, true)}${livePlayer(previous.game, "white")}
     </section>` : ""}
     <section class="waiting-details">
       <div class="slate-identity">
