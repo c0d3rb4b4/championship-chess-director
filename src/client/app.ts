@@ -1,5 +1,5 @@
 import { leelaEvaluation, leelaWdlScore } from "./leela-evaluation.js";
-import { pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
+import { whitePawnShare, pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
 import { syncProgrammeCues } from "./programme-cues.js";
 import { bindDirection, directionControls, updateDirection } from "./direction-controls.js";
 import { liveView, livePanel, type BoardProgramme } from "./live-view.js";
@@ -138,6 +138,20 @@ function programmeHeader(s: BoardProgramme): string {
        <p>${e(s.game.round)}<span>${e(s.game.opening)}</span>${s.game.turn === "w" ? "White" : "Black"} to move</p></div>
        <div class="broadcast-label">${s.real ? `<strong>${s.real.interrupted ? "Game feed interrupted" : e(s.actual.moveLabel)}</strong>` : '<span class="demo-badge">DEMO</span>'}</div></header>`;
 }
+function boardEvaluation(s: BoardProgramme): string {
+  const engine = s.engines.find(engine => engine.id === "sesse");
+  const score = engine?.score || "—";
+  let share: number | undefined;
+  if (engine?.pawns !== undefined && Number.isFinite(engine.pawns)) share = whitePawnShare(engine.pawns);
+  else if (/^M-?\d+$/.test(score)) {
+    const mate = Number(score.slice(1));
+    share = mate === 0 ? (s.game.turn === "w" ? 0 : 100) : mate > 0 ? 100 : 0;
+  } else if (score === "Draw" || score === "Tablebase draw") share = 50;
+  const label = score === "—" ? "Awaiting evaluation" : score;
+  return `<aside class="board-evaluation" role="img" aria-label="Stockfish · actual position · White evaluation: ${e(label)}">
+    ${share === undefined ? "" : `<i style="height:${share}%"></i>`}
+    <span class="board-eval-source">SF</span><b>${e(score === "Tablebase draw" ? "Draw" : score)}</b></aside>`;
+}
 function programme(s: BoardProgramme, support: string): string {
   const spotlight = s.scene.kind === "spotlight";
   return `<main class="programme" ${s.real ? `data-state="underway" data-game-id="${e(s.game.id)}" data-revision="${s.game.revision}" data-panel="${s.panel}"` : ""} data-scene="${s.scene.kind}" data-instance="${s.scene.instance}" data-testid="programme">
@@ -145,7 +159,7 @@ function programme(s: BoardProgramme, support: string): string {
     <section class="actual-game ${spotlight ? "mini-actual" : "large-actual"}"><h2 class="board-slug">Actual game</h2>
       <div class="players">
         ${player(s, "b")}
-        <div class="actual-board-wrap${spotlight ? " mini-board" : ""}">${board(s.actual, "actual")}</div>
+        <div class="board-frame"><div class="actual-board-wrap${spotlight ? " mini-board" : ""}">${board(s.actual, "actual")}</div>${boardEvaluation(s)}</div>
         ${player(s, "w")}
       </div>
       <p class="mini-position" ${spotlight ? "" : "hidden"}>${e(s.actual.moveLabel)}</p></section>
@@ -163,6 +177,7 @@ let renderedGame: ProgrammeSnapshot["game"] | undefined;
 let renderedKind = "";
 let renderedInstance = "";
 let renderedSupport = "";
+let renderedEvaluation = "";
 function isNextPlayedMove(s: BoardProgramme): boolean {
   const previous = renderedGame;
   return Boolean(previous && s.scene.kind === "actual-move" &&
@@ -187,6 +202,9 @@ function renderProgramme(s: BoardProgramme): void {
     const support = spotlight ? "" : supportingPanel(s);
     const interrupted = motion && isNextPlayedMove(s);
     if (main && (renderedGame?.rootKey === s.game.rootKey || interrupted)) {
+      const evalBar = main.querySelector(".board-evaluation")!;
+      const evaluation = boardEvaluation(s);
+      if (evaluation !== renderedEvaluation) evalBar.outerHTML = evaluation;
       if (playersChanged) {
         for (const side of ["b", "w"] as const) {
           main.querySelector(`.player[data-side="${side}"]`)!.outerHTML = player(s, side);
@@ -228,6 +246,7 @@ function renderProgramme(s: BoardProgramme): void {
       const panel = app.querySelector<HTMLElement>(".comparison-panel");
       if (motion && panel && renderedGame?.revision === s.game.revision) revealPanel(panel);
     }
+    renderedEvaluation = boardEvaluation(s);
     renderedKind = s.scene.kind;
     renderedGame = s.game;
     renderedInstance = s.scene.instance;
