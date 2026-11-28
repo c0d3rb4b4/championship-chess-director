@@ -216,6 +216,7 @@ export class Director {
       cues: { nowMs: elapsedMs, panel: window, moveAtMs: lastMove && elapsedMs < lastMove.atMs + 10000 ? lastMove.atMs : undefined },
       sequence: this.state.sequence,
       presentationMs: elapsedMs,
+      thinkMs: elapsedMs - (lastMove?.atMs ?? 0),
       mode: "DEMO",
       connected: true,
       game: {

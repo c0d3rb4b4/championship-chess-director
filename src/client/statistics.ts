@@ -58,6 +58,10 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
     <svg viewBox="0 0 860 235" role="img" aria-label="${e(unit)}"><text x="20" y="22">${e(unit)}</text>${note}${ticks}${lines}
     ${labelIndices.map(i => `<text x="${x(i)}" y="216" text-anchor="middle">${e(labels[i])}</text>`).join("")}</svg></div>`;
 }
+export function currentThink(s: BoardProgramme) {
+  if (s.thinkMs === undefined) return "";
+  return `<div class="current-think"><span>${e(s.game.turn === "w" ? s.game.white : s.game.black)} · current think</span><strong data-think-time></strong></div>`;
+}
 function timePanel(s: BoardProgramme): string {
   const totals = [0,0], recorded = [false,false];
   const series: Series[] = [{ name: "White", values: [0] }, { name: "Black", values: [0] }];
@@ -71,7 +75,7 @@ function timePanel(s: BoardProgramme): string {
       series[side].values.push(ms == null ? null : totals[side]);
     }
   }
-  return `<h2>Time used since game start</h2>
+  return `<h2>Time used since game start</h2>${currentThink(s)}
     <div class="time-totals">${series.map((line,i) => `<div><span>${line.name} · recorded</span><strong>${recorded[i] ? timeUsed(totals[i]) : "—"}</strong></div>`).join("")}</div>
     ${chart(labels,series,"Completed move time (hh:mm:ss)","time")}<p class="axis-label">Move number</p>`;
 }
@@ -89,7 +93,7 @@ export function statisticsPanel(s: BoardProgramme): string {
   return `<article class="stat-panel" data-panel="${s.panel}">${body}</article>`;
 }
 
-export function recapTime(recap: FinishedRecap): string {
+export function recapTime(recap: FinishedRecap, think = ""): string {
   const series = (["w", "b"] as const).map((colour, index) => {
     let total = 0;
     let visible = true;
@@ -103,7 +107,7 @@ export function recapTime(recap: FinishedRecap): string {
     return { name: index === 0 ? "White" : "Black", values };
   });
   const totals = [recap.white, recap.black];
-  return `<section class="recap-stats"><h2>Time used</h2>
+  return `<section class="recap-stats"><h2>Time used</h2>${think}
     <div class="recap-time-totals">${series.map((line, i) => {
       const side = totals[i];
       return `<div><span>${line.name} · ${side.timedMoves}/${side.moves} moves timed</span>

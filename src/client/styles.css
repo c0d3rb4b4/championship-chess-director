@@ -566,3 +566,9 @@ p {
 .recap-stats.game-numbers tbody th { font-size: 30px; }
 .recap-stats.game-numbers :is(th,td) { padding-block: 9px; }
 .game-numbers .recap-detail { margin-top: 18px; }
+
+.variation-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.variation-head strong { font: 700 36px/1 var(--display); font-variant-numeric: tabular-nums; }
+.current-think { display: grid; justify-items: center; margin: 14px 0; gap: 3px; }
+.current-think span { font-size: 22px; }
+.current-think strong { font: 700 62px/1 var(--display); font-variant-numeric: tabular-nums; }

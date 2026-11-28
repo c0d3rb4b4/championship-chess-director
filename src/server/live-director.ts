@@ -160,7 +160,9 @@ export class LiveDirector {
       const endMs = safe && sources.length && featureAt > now ? Math.min(s.panelUntil, featureAt) : s.panelUntil;
       panelWindow = { startMs: s.panelSince || endMs - slots.find(([id]) => id === panel)![1], endMs };
     }
-    return { rootKey: s.key, panel, clocks, facts, panelWindow, scene: { kind, title: panel,
+    const thinkMs = position.clockRunning && !interrupted && position.clockStartedAt !== undefined
+      ? Math.max(0, now - position.clockStartedAt) : undefined;
+    return { rootKey: s.key, panel, clocks, thinkMs, facts, panelWindow, scene: { kind, title: panel,
       instance: `${s.key}-${kind}-${panel}` } };
   }
 }

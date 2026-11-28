@@ -44,6 +44,7 @@ export interface PanelWindow { startMs: number; endMs: number }
 export interface ProgrammeCues { nowMs: number; panel?: PanelWindow; moveAtMs?: number }
 
 export interface Scene {
+  evaluation?: string;
   kind: "thinking" | "spotlight" | "actual-move";
   instance: string;
   title: string;
@@ -55,6 +56,7 @@ export interface Scene {
 export interface ProgrammeSnapshot {
   sequence: number;
   presentationMs: number;
+  thinkMs?: number;
   cues?: ProgrammeCues;
   mode: "DEMO";
   connected: boolean;
@@ -157,6 +159,7 @@ export interface LiveProfile {
   pressureMs: number;
 }
 export interface LiveDirection {
+  thinkMs?: number;
   panelWindow?: PanelWindow;
   panel: LivePanel;
   scene: Scene;

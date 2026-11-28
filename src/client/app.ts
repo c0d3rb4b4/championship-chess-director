@@ -121,8 +121,8 @@ function spotlightContents(s: BoardProgramme): string {
   const engine = s.engines.find(engine => engine.id === s.scene.source);
   return `<section class="analysis-region"><h2>ANALYSIS LINE NOT PLAYED</h2>
         <div class="analysis-board" data-frame="${index}">${board(frames[index], "analysis")}</div></section>
-      <aside class="variation-rail"><header><h2>${e(engine?.name ?? s.scene.source ?? "Variation")}</h2>
-          <span>${index} / ${frames.length - 1} plies</span></header>
+      <aside class="variation-rail"><header><div class="variation-head"><h2>${e(engine?.name ?? s.scene.source ?? "Variation")}</h2><strong>${e(s.scene.evaluation ?? "…")}</strong></div>
+          <span>${index} / ${frames.length - 1} plies · Local Stockfish · White eval</span></header>
         <ol>${frames.slice(1).map((frame, i) =>
           `<li${i + 1 === index ? ' class="current" aria-current="step"' : ""}>${e(frame.moveLabel)}</li>`
         ).join("")}</ol></aside>`;
@@ -175,7 +175,7 @@ function renderProgramme(s: BoardProgramme): void {
     renderedGame.black !== game.black || renderedGame.whiteCountry !== game.whiteCountry ||
     renderedGame.blackCountry !== game.blackCountry;
   const key = JSON.stringify([game.rootKey, game.turn, game.white, game.black, game.whiteCountry, game.blackCountry,
-    s.scene.instance, s.scene.frameIndex, s.real?.interrupted, s.engines, s.panel,
+    s.scene.instance, s.scene.frameIndex, s.scene.evaluation, s.thinkMs !== undefined, s.real?.interrupted, s.engines, s.panel,
     s.panel === "time" && s.moveTimes, s.panel === "history" && s.history.map(r => [r.sesse,r.leela,r.rootKey])]);
   if (key !== renderKey) {
     const transition = renderedInstance && renderedInstance !== s.scene.instance;
@@ -232,6 +232,8 @@ function renderProgramme(s: BoardProgramme): void {
     renderedInstance = s.scene.instance;
     renderedSupport = support;
   }
+  const think = app.querySelector("[data-think-time]");
+  if (think) think.textContent = clock(Math.floor((s.thinkMs ?? 0) / 1000) * 1000);
   for (const [color, ms] of [
     ["w", s.clocks?.whiteMs],
     ["b", s.clocks?.blackMs],

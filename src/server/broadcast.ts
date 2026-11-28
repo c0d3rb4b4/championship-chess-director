@@ -1,3 +1,4 @@
+import { VariationScores } from "./variation-scores.js";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { BroadcastOperator, BroadcastSnapshot, Command, FinishedRecap, RealProgramme, SelectionControls, WaitingProgramme } from "../shared/types.js";
@@ -302,6 +303,7 @@ export class Broadcast {
     if (previous && !feedChanged && previous.cues?.panel?.startMs === panel?.startMs &&
         previous.cues?.panel?.endMs === panel?.endMs && previous.cues?.moveAtMs === moveAtMs &&
         (!cues || Math.floor((previous.cues?.nowMs ?? -1000)/1000) === Math.floor(now/1000)) &&
+        Math.floor((previous.live?.thinkMs ?? -1000)/1000) === Math.floor((live?.thinkMs ?? -1000)/1000) &&
         previous.live?.scene.instance === live?.scene.instance &&
         previous.live?.scene.frameIndex === live?.scene.frameIndex &&
         Math.ceil((previous.live?.clocks?.whiteMs ?? 0)/1000) === Math.ceil((live?.clocks?.whiteMs ?? 0)/1000) &&
@@ -318,7 +320,10 @@ export class Broadcast {
     };
   }
 
+  private readonly variationScores = new VariationScores();
+
   tick() {
+    const previous = this.current;
     if (this.director) {
       const next = this.director.advanceTo(this.baseMs + Math.max(0, this.now() - this.anchor));
       const second = Math.floor(next.presentationMs / 1000);
@@ -336,6 +341,15 @@ export class Broadcast {
       this.refreshSchedule(now);
       const feedChanged = this.feed?.tick();
       this.current = this.realSnapshot(now, this.current, feedChanged);
+    }
+    const snapshot = this.current;
+    const scene = snapshot.mode === "REAL" ? snapshot.live?.scene : snapshot.scene;
+    const evaluation = this.variationScores.at(scene);
+    if (scene && evaluation !== scene.evaluation) {
+      const scored = { ...scene, evaluation };
+      const sequence = previous === snapshot ? ++this.sequence : snapshot.sequence;
+      this.current = snapshot.mode === "DEMO" ? { ...snapshot, sequence, scene: scored } :
+        { ...snapshot, sequence, live: { ...snapshot.live!, scene: scored } };
     }
     return this.current;
   }
@@ -432,6 +446,7 @@ export class Broadcast {
   }
 
   stop() {
+    this.variationScores.stop();
     if (this.live) this.store.saveDirection(this.selection.epoch, this.live.state, this.wallNow());
     this.feed?.stop();
     this.previousGame?.stop();
