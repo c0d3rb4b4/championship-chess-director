@@ -1,6 +1,6 @@
-import type { RecapPage, RecapSide, RealProgramme } from "../shared/types.js";
+import type { RecapPage, RealProgramme } from "../shared/types.js";
 import { escape as e } from "./board.js";
-import { recapEvaluation, recapTime } from "./statistics.js";
+import { recapEvaluation, recapTime, numbersPanel } from "./statistics.js";
 
 export const recapLabels: Record<RecapPage, string> = {
   result: "Final result", numbers: "Game in numbers", time: "Time used",
@@ -12,9 +12,6 @@ const points = (score: number) => score % 1 ? (score === .5 ? "½" : `${Math.flo
 export function finishedPanel(s: RealProgramme, formatResult: (result: string) => string,
     formatStart: (start: string, zone: string) => string): string {
   const recap = s.recap!, game = s.game!, summary = s.position!.summary;
-  const sides = [{ colour: "White", ...recap.white }, { colour: "Black", ...recap.black }];
-  const row = (name: string, stat: keyof Pick<RecapSide, "moves" | "captures">) =>
-    `<tr><th scope="row">${name}</th>${sides.map(side => `<td>${side[stat]}</td>`).join("")}</tr>`;
   const result = formatResult(summary.result!);
   switch (recap.page) {
     case "result":
@@ -26,10 +23,7 @@ export function finishedPanel(s: RealProgramme, formatResult: (result: string) =
         ${recap.next ? `<div class="recap-detail"><span>Next scheduled game</span>
           <strong>${e(recap.next.label)} · ${e(formatStart(recap.next.start, s.timeZone))}</strong></div>` : ""}`;
     case "numbers":
-      return `<section class="recap-stats"><h2>Game in numbers</h2>
-        <table><thead><tr><td></td><th scope="col">White</th><th scope="col">Black</th></tr></thead>
-        <tbody>${row("Moves played", "moves")}${row("Captures", "captures")}</tbody></table>
-        ${recap.opening ? `<div class="recap-detail"><span>Opening · PGN</span><strong>${e(recap.opening)}</strong></div>` : ""}</section>`;
+      return numbersPanel(recap.white, recap.black, recap.opening);
     case "time":
       return recapTime(recap);
     case "evaluation":

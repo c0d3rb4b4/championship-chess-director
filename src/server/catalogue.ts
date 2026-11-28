@@ -28,7 +28,7 @@ function binding(value: unknown): RoundBinding | null {
   if (b.elapsedTime !== undefined && b.elapsedTime !== "pgn-emt") throw Error("Invalid elapsed-time convention");
   if (b.clockConvention !== undefined && b.clockConvention !== "post-move") throw Error("Invalid clock convention");
   const fields = b.leelaFields === undefined ? undefined : record(b.leelaFields, "Leela field contracts");
-  if (fields && Object.entries(fields).some(([k, v]) => !["rootWdl", "evaluationVisits"].includes(k) || v !== true))
+  if (fields && Object.entries(fields).some(([k, v]) => !["rootWdl", "oneMillionWdl", "evaluationVisits"].includes(k) || v !== true))
     throw Error("Invalid Leela field contract");
   if (b.roundClock !== undefined && (b.roundClock !== true || b.clockConvention !== "post-move")) throw Error("Invalid round clock contract");
   const timeControl = b.timeControl as TimeControl | undefined;

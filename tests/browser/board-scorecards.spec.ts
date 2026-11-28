@@ -28,6 +28,8 @@ test("capture board-side player rows and both evaluation bars", { tag: "@review-
   }
   await expect(stockfish).toHaveAttribute("style", `width:${50 + comparison.engines[0].pawns! * 10}%`);
   await expect(leela.locator(".wdl-values > div")).toHaveText([/White win\s*30%/, /Draw\s*50%/, /Black win\s*20%/]);
+  await expect(page.locator(".leela-eval")).toContainText("0.55 / 1");
+  await expect(page.locator(".leela .eval-track i")).toHaveAttribute("style","width:55%");
   await expect(leela.locator(".wdl-bar i").nth(1)).toHaveAttribute("style", "width:50%");
 
   for (const [scene, width] of [["comparison", 768], ["spotlight", 416]] as const) {

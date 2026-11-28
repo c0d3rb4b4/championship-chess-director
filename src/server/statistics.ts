@@ -51,7 +51,7 @@ export function workProgress(samples: Sample[]) {
 }
 
 export const ordinaryProfile: readonly [Panel, number][] = [
-  ["comparison", 20000], ["outcomes", 18000], ["time", 20000], ["search", 16000], ["history", 20000],
+  ["comparison", 20000], ["time", 20000], ["history", 20000], ["numbers", 18000],
 ];
 export function panelSlot(elapsed: number, eligible: Set<Panel>, profile = ordinaryProfile) {
   if (profile.some(([, ms]) => !Number.isSafeInteger(ms) || ms <= 0))

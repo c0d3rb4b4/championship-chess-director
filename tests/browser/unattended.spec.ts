@@ -40,10 +40,14 @@ for (const feeds of ["pgn","sesse","leela","both"] as Feeds[]) test(`unattended 
       if (scene.kind === "spotlight") {
         await Promise.all(views.map(v => expect(v.locator(".analysis-board")).toHaveAttribute("data-frame", String(scene.frameIndex))));
         expect(await key(views[0])).toEqual(await key(views[1]));
-      } else panels.add(panel);
-      if (video && (t === 12000 || t === 79000 || t === 135000)) {
+      } else if (scene.kind === "thinking") panels.add(panel);
+      if (video && [12000,44000,64000,79000,110000].includes(t)) {
         await pages[1].waitForTimeout(1100);
         await Promise.all(pages.map(p => p.screenshot({ path: `${directory}/${scene.kind === "spotlight" ? "spotlight" : panel}-${p.viewportSize()!.height}.jpg`, quality: 88 })));
+      }
+      if (video && t === 12000) for (const v of views) {
+        await expect(v.locator(".leela-eval")).toContainText("White eval · 1M nodes");
+        await expect(v.locator(".leela .wdl-values")).toContainText("30%");
       }
       if (video && [12000,64000,79000].includes(t)) {
         const name = t === 12000 ? "rotation" : t === 64000 ? "entrance" : "return";
@@ -61,14 +65,13 @@ for (const feeds of ["pgn","sesse","leela","both"] as Feeds[]) test(`unattended 
         await expect(views[0].locator(".analysis-board")).toHaveAttribute("data-frame", String(scene.frameIndex));
       }
     }
-    for (const panel of feeds === "pgn" ? ["numbers","notation"] : ["comparison",...(feeds === "sesse" ? [] : ["outcomes"]),"time","search","history","notation","numbers"])
-      expect(panels.has(panel), panel).toBe(true);
+    expect([...panels].sort()).toEqual(feeds === "pgn" ? ["numbers"] : ["comparison","history","numbers","time"]);
   } finally { await Promise.all([...pages,operator].map(p => p.close())); await app.close(); }
 });
 
 const interruptions = [
-  ["emphasis", 1100], ["comparison",12100], ["outcomes",26100], ["time",44100], ["search",64100],
-  ["entrance",75100], ["PV step",79000], ["exit",95100], ["history",98100], ["notation",116100], ["numbers",136100],
+  ["emphasis", 1100], ["comparison",12100], ["time",26100], ["history",64100],
+  ["entrance",75100], ["PV step",79000], ["exit",95100], ["numbers",98100],
 ] as const;
 for (const delay of [0,60000]) test(`all released in-play graphics yield on three surfaces at D=${delay/1000}`,
   { tag: "@review-captures" }, async ({ browser, playwright, channel }) => {
@@ -186,7 +189,7 @@ test("operator overrides persist and a second take inherits the imported cadence
 });
 
 test("the stats timer and ten-second move cue follow release, refresh and a second interruption", {tag:"@review-captures"}, async ({ browser }) => {
-  const app = await rehearsal(60000, "pgn");
+  const app = await rehearsal(60000, "leela");
   const operator = await browser.newPage();
   const pages = await Promise.all([1080,720].map(h=>browser.newPage({viewport:{width:h*16/9,height:h}})));
   await pages[0].emulateMedia({reducedMotion:"reduce"});

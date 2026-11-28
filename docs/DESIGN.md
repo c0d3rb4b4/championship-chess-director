@@ -61,7 +61,7 @@ At each eligible event or deadline evaluate concealment/HOLD, actual move or con
 |---|---|
 | Actual move | Highlight the move on the large board for at least 6 s unless superseded. Clear old arrows and advance the played notation. |
 | Settling | Label matching early values provisional. Hold any comparison emphasis until 12 s and readiness. At 30 s rotate matching provisional panels while keeping spotlight gates closed for unready lines. |
-| Ordinary rotation | Comparison 20 s, Leela outcomes 18 s, time investment 20 s, search progress 16 s, history 20 s. Skip unavailable panels. With fewer than two, retain the best live summary. |
+| Ordinary rotation | Engine comparison 20 s, time used 20 s, evaluation history 20 s, game in numbers 18 s. Skip unavailable panels. With fewer than two, retain the best live summary. |
 | Variation spotlight | After 75 s of thinking select a settled legal line. Hold root 2 s, advance at most eight plies at 2 s each and hold the end 4 s. Trim to a 24 s total budget including transitions. |
 | Conclusion and waiting | Confirmed result stops clocks and playback. Show conclusion for 30 s then recap. Show match score and next start only from verified metadata. |
 | HOLD | Freeze or conceal explicitly with a persistent label. Resume from the current eligible snapshot. A layout pin never freezes the game. |

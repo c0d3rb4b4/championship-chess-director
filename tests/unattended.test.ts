@@ -135,3 +135,19 @@ test("the championship profile restores long-think analysis, timed moves and roo
     assert.equal(moved.cues!.panel!.endMs - moved.cues!.panel!.startMs,6000);
   } finally { await app.close(); }
 });
+
+test("version-one cadence imports and saved director pins migrate to the current graphics", async () => {
+  const { LiveDirector } = await import("../src/server/live-director.js");
+  const { version, ...settings } = defaultProfile;
+  const old = { ...settings, version:1, panels:[["search",16000],["numbers",22000],["outcomes",18000],
+    ["time",21000],["history",20000],["notation",16000],["comparison",20000]] };
+  const expected = [["numbers",22000],["time",21000],["history",20000],["comparison",20000]];
+  assert.deepEqual(validateProfile(old).panels,expected);
+  const checkpoint = JSON.parse(JSON.stringify({profile:old,panel:"outcomes",pinned:"search"}));
+  const resumed = new LiveDirector(1,"game-4",checkpoint);
+  assert.equal(resumed.state.profile.version,2);
+  assert.deepEqual(resumed.state.profile.panels,expected);
+  assert.equal(resumed.state.panel,"numbers");
+  assert.equal(resumed.state.pinned,undefined);
+  assert.throws(()=>validateProfile({...old,panels:[...old.panels.slice(0,-1),["time",10000]]}));
+});

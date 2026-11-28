@@ -162,9 +162,9 @@ test("match-day rehearsal from countdown through replay, including cold selectio
     tick(finishedAt + 42_000);
     await showing(live.id, "time");
     await expect(view[0].getByText("White · 2/3 moves timed")).toBeVisible();
-    await expect(view[0].getByText("Longest observed think · 1.O-O-O · 12 s")).toBeVisible();
-    await expect(view[0].getByText("43 s", { exact: true })).toBeVisible();
-    await expect(view[0].getByRole("img", { name: "Recorded cumulative minutes" }).getByText("0", { exact: true }).last()).toBeVisible();
+    await expect(view[0].getByText("Longest observed think · 1.O-O-O · 00:00:12")).toBeVisible();
+    await expect(view[0].locator(".recap-time-totals").getByText("00:00:43", { exact: true })).toBeVisible();
+    await expect(view[0].getByRole("img", { name: "Recorded cumulative time (hh:mm:ss)" }).getByText("0", { exact: true }).last()).toBeVisible();
     await stills("time");
 
     await sd.emulateMedia({ reducedMotion: "reduce" });
