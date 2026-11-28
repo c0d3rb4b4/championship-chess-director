@@ -40,14 +40,14 @@ test("two programme viewers receive the played position immediately and highligh
   await expect(actual.locator('[data-last-move-square="h7"]')).toHaveAttribute("data-material", "silver");
   await expect(actual.locator('[data-last-move-square="h6"]')).toHaveAttribute("data-material", "graphite");
   expect((await actual.boundingBox())!.width).toBe(768);
-  // The two engine sheets are independent: each line keeps its supplied depth.
+  // The two engine sheets are independent: each move shows its own evaluation.
   const sesse = programme.getByRole("table", { name: /Stockfish.*candidates/i });
   const leela = programme.getByRole("table", { name: /Leela.*candidates/i });
-  for (const [table, depth] of [[sesse, "25"], [leela, "16"]] as const) {
+  for (const [table, score] of [[sesse, "+0.07"], [leela, "+0.05"]] as const) {
     const candidate = table.getByRole("row").filter({
       has: programme.getByRole("rowheader", { name: "h3", exact: true }),
     });
-    await expect(candidate.getByRole("cell", { name: depth, exact: true })).toBeVisible();
+    await expect(candidate.getByRole("cell", { name: score, exact: true })).toBeVisible();
   }
   await expect(output).toContainText("+0.35");
   const outcomes = programme.locator(".wdl");
