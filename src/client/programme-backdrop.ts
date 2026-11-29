@@ -1,0 +1,172 @@
+import { musicBandCount, musicEnvelopeCount, musicFrameTimeoutMs, type MusicFrame, type MusicVisualization, type ProgrammeTheme } from "../shared/themes.js";
+import { reducedMotion } from "./programme-motion.js";
+
+const width = 960;
+const height = 540;
+const frameIntervalMs = 32;
+const bands = new Float32Array(musicBandCount);
+const envelope = new Float32Array(musicEnvelopeCount);
+let level = 0;
+let incoming: { frame: MusicFrame; time: number } | undefined;
+let output: { stage: HTMLElement; theme: ProgrammeTheme; visualization: MusicVisualization } | undefined;
+let canvas: HTMLCanvasElement | undefined;
+let context: CanvasRenderingContext2D | null = null;
+let animationFrame = 0;
+let lastPaint = 0;
+
+export function setBackdropAudio(frame: MusicFrame | null): void {
+  incoming = frame ? { frame, time: performance.now() } : undefined;
+}
+
+function soften(values: Float32Array, target: number[] | undefined, response: number) {
+  for (let i = 0; i < values.length; i++) {
+    values[i] += ((target?.[i] ?? 0) - values[i]) * response;
+  }
+}
+
+function bloom(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, tint: string) {
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, size);
+  glow.addColorStop(0, tint);
+  glow.addColorStop(1, "transparent");
+  ctx.fillStyle = glow;
+  ctx.fillRect(x - size, y - size, size * 2, size * 2);
+}
+
+function meridian(ctx: CanvasRenderingContext2D, time: number) {
+  const rise = Math.sin(time * .19) * 36;
+  const drift = Math.cos(time * .14) * 49;
+  bloom(ctx, 760 + drift, 60 + rise, 340, "rgba(36, 158, 146, .24)");
+  const colours = ctx.createLinearGradient(0, height, width, 0);
+  colours.addColorStop(0, "rgba(40, 139, 197, 0)");
+  colours.addColorStop(.48, "rgba(40, 139, 197, .24)");
+  colours.addColorStop(.75, "rgba(104, 218, 193, .37)");
+  colours.addColorStop(1, "rgba(104, 218, 193, 0)");
+  ctx.strokeStyle = colours;
+  for (let i = 0; i < 5; i++) {
+    const offset = i * 16;
+    ctx.lineWidth = i === 0 ? 22 : 2;
+    ctx.beginPath();
+    ctx.moveTo(-32, 490 + offset);
+    ctx.bezierCurveTo(230 + drift, 350 + rise + offset, 560, 460 - drift - offset, 990, 40 + rise + offset);
+    ctx.stroke();
+  }
+}
+
+function spectrum(ctx: CanvasRenderingContext2D, time: number) {
+  const paint = ctx.createLinearGradient(0, 350, 0, height);
+  paint.addColorStop(0, "rgba(165, 156, 255, .42)");
+  paint.addColorStop(.76, "rgba(249, 127, 184, .25)");
+  paint.addColorStop(1, "rgba(249, 127, 184, .05)");
+  ctx.fillStyle = paint;
+  const columns = 36;
+  for (let i = 0; i < columns; i++) {
+    const position = i * (bands.length - 1) / (columns - 1);
+    const index = Math.floor(position);
+    const next = bands[Math.min(index + 1, bands.length - 1)];
+    const amplitude = bands[index] + (next - bands[index]) * (position - index);
+    const barHeight = 9 + Math.sin(time * .65 + i * .27) * 7 + amplitude * 162;
+    ctx.fillRect(i * width / columns + 4, height - barHeight, width / columns - 8, barHeight);
+  }
+}
+
+function waveform(ctx: CanvasRenderingContext2D, time: number) {
+  const fade = ctx.createLinearGradient(0, 0, width, 0);
+  fade.addColorStop(0, "rgba(144, 171, 255, 0)");
+  fade.addColorStop(.35, "rgba(144, 171, 255, .46)");
+  fade.addColorStop(.72, "rgba(255, 151, 205, .42)");
+  fade.addColorStop(1, "rgba(255, 151, 205, 0)");
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = fade;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    for (let i = 0; i < envelope.length; i++) {
+      const x = i * width / (envelope.length - 1);
+      const breathe = Math.sin(time * .56 + i * .33);
+      const y = 499 - x * .025 + side * (8 + breathe * 5 + envelope[i] * 46);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+}
+
+function orbit(ctx: CanvasRenderingContext2D, time: number) {
+  const x = 873;
+  const y = 145;
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 6; i++) {
+    const radius = 94 + i * 29 + bands[i * 2] * 23;
+    const start = time * .15 + i * .85;
+    ctx.strokeStyle = i % 2 ? "rgba(163, 186, 255, .42)" : "rgba(255, 157, 197, .38)";
+    ctx.beginPath();
+    ctx.ellipse(x, y, radius, radius * .73, -.43, start, start + 3.9);
+    ctx.stroke();
+  }
+}
+
+const visualizers = { spectrum, waveform, orbit };
+
+function paint(ctx: CanvasRenderingContext2D, timestamp: number) {
+  // Use the same ambient phase in the preview and programme browsers.
+  const time = Date.now() / 1000;
+  ctx.clearRect(0, 0, width, height);
+  const packet = output?.theme === "pulse" && incoming && timestamp - incoming.time <= musicFrameTimeoutMs
+    ? incoming.frame : undefined;
+  const audioState = packet ? "active" : "ambient";
+  if (canvas!.dataset.audio !== audioState) canvas!.dataset.audio = audioState;
+  if (output?.theme === "meridian") {
+    meridian(ctx, time);
+  } else if (output?.theme === "pulse") {
+    const response = 1 - Math.exp(-Math.min(timestamp - lastPaint, 125) / 150);
+    soften(bands, packet?.bands, response);
+    soften(envelope, packet?.envelope, response);
+    level += ((packet?.level ?? 0) - level) * response;
+    bloom(ctx, 760 + Math.sin(time * .23) * 72, 410, 300 + level * 90, `rgba(132, 119, 228, ${.15 + level * .17})`);
+    visualizers[output.visualization](ctx, time);
+  }
+  lastPaint = timestamp;
+}
+
+function animate(timestamp: number) {
+  if (context && timestamp - lastPaint >= frameIntervalMs) paint(context, timestamp);
+  animationFrame = requestAnimationFrame(animate);
+}
+
+function updateBackdrop() {
+  if (!output || reducedMotion.matches || output.stage.dataset.state === "hold" ||
+      (output.theme !== "meridian" && output.theme !== "pulse")) {
+    cancelAnimationFrame(animationFrame);
+    animationFrame = 0;
+    canvas?.remove();
+    bands.fill(0);
+    envelope.fill(0);
+    level = 0;
+    lastPaint = 0;
+    return;
+  }
+  if (!canvas) {
+    canvas = document.createElement("canvas");
+    canvas.className = "programme-backdrop";
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.width = width;
+    canvas.height = height;
+    context = canvas.getContext("2d");
+  }
+  if (!context) return;
+  if (canvas.parentElement !== output.stage) output.stage.prepend(canvas);
+  paint(context, performance.now());
+  if (!animationFrame) animationFrame = requestAnimationFrame(animate);
+}
+
+export function setProgrammeBackdrop(stage: HTMLElement, theme: ProgrammeTheme, visualization: MusicVisualization): void {
+  if (output?.stage === stage && output.theme === theme && output.visualization === visualization) return;
+  output = { stage, theme, visualization };
+  updateBackdrop();
+}
+
+export function clearProgrammeBackdrop(): void {
+  output = undefined;
+  updateBackdrop();
+}
+
+reducedMotion.addEventListener("change", updateBackdrop);

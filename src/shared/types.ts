@@ -1,4 +1,9 @@
-import type { ProgrammeTheme } from "./themes.js";
+import type { MusicVisualization, ProgrammeTheme } from "./themes.js";
+
+export interface ProgrammeAppearance {
+  theme: ProgrammeTheme;
+  visualization: MusicVisualization;
+}
 
 export type EngineId = "sesse" | "leela";
 export type Command =
@@ -228,10 +233,9 @@ export interface WaitingProgramme {
   };
 }
 
-export interface RealProgramme {
+export interface RealProgramme extends ProgrammeAppearance {
   cues?: ProgrammeCues;
   mode: "REAL";
-  theme: ProgrammeTheme;
   streamId?: string;
   sequence: number;
   selectionEpoch: number;
@@ -248,7 +252,7 @@ export interface RealProgramme {
   summary: (GameSummary & { observedAt: string }) | null;
 }
 
-export type BroadcastSnapshot = RealProgramme | (ProgrammeSnapshot & { theme: ProgrammeTheme; selectionEpoch?: number; streamId?: string });
+export type BroadcastSnapshot = RealProgramme | (ProgrammeSnapshot & ProgrammeAppearance & { selectionEpoch?: number; streamId?: string });
 
 export interface SelectionControls {
   selectionEpoch: number;

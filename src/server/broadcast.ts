@@ -1,9 +1,9 @@
 import { VariationScores } from "./variation-scores.js";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import type { BroadcastOperator, BroadcastSnapshot, Command, FinishedRecap, RealProgramme, SelectionControls, WaitingProgramme } from "../shared/types.js";
+import type { BroadcastOperator, BroadcastSnapshot, Command, FinishedRecap, ProgrammeAppearance, RealProgramme, SelectionControls, WaitingProgramme } from "../shared/types.js";
 import type { Catalogue, CatalogueGame } from "../shared/catalogue.js";
-import { isProgrammeTheme, type ProgrammeTheme } from "../shared/themes.js";
+import { isMusicVisualization, isProgrammeTheme } from "../shared/themes.js";
 import { loadCatalogue, parseCatalogue } from "./catalogue.js";
 import { GameFeed, type FeedOptions } from "./game-feed.js";
 import { LiveDirector, validateProfile } from "./live-director.js";
@@ -13,6 +13,7 @@ import type { Recap } from "./recap.js";
 import type { Selection, Store } from "./store.js";
 
 export type SelectionCommand = "select-game" | "enter-demo" | "clear-selection";
+export type AppearanceCommand = "set-theme" | "set-visualization";
 export interface BroadcastOptions extends FeedOptions {
   now?: () => number;
   cataloguePath?: string;
@@ -46,7 +47,7 @@ export class Broadcast {
   private scheduleCheckAt = 0;
   private scheduleText?: string;
   private selection: Selection;
-  private theme: ProgrammeTheme;
+  private appearance: ProgrammeAppearance;
   private feed?: GameFeed;
   private previousGame?: PreviousGame;
   private makePreviousGame?: () => PreviousGame;
@@ -73,7 +74,7 @@ export class Broadcast {
       this.options = { ...options, wallNow: () => wall + Math.floor(performance.now() - mono) };
     }
     this.selection = store.loadSelection();
-    this.theme = store.programmeTheme();
+    this.appearance = { theme: store.programmeTheme(), visualization: store.musicVisualization() };
     const cached = store.loadCatalogue<Catalogue>();
     let catalogue: Catalogue;
     this.catalogueWarning = null;
@@ -162,7 +163,7 @@ export class Broadcast {
       this.baseMs = this.director.checkpoint().elapsedMs;
       this.anchor = this.now();
       this.persistedSecond = -1;
-      this.current = { ...this.director.snapshot(), theme: this.theme, streamId: this.streamId, selectionEpoch: this.selection.epoch, sequence: ++this.sequence };
+      this.current = { ...this.director.snapshot(), ...this.appearance, streamId: this.streamId, selectionEpoch: this.selection.epoch, sequence: ++this.sequence };
       return;
     }
     const game = this.game;
@@ -280,7 +281,7 @@ export class Broadcast {
       }
       if (director.state.held) {
         if (previous?.state === "hold") return previous;
-        return { mode: "REAL", theme: this.theme, streamId: this.streamId, sequence: ++this.sequence, selectionEpoch: this.selection.epoch,
+        return { mode: "REAL", ...this.appearance, streamId: this.streamId, sequence: ++this.sequence, selectionEpoch: this.selection.epoch,
           eventName: this.catalogue.eventName, timeZone: this.catalogue.timeZone, game, state: "hold", summary: null };
       }
     }
@@ -327,7 +328,7 @@ export class Broadcast {
         oldArchive?.replay?.ply === archive?.replay?.ply && oldArchive?.replay?.frame.fen === archive?.replay?.frame.fen)
       return previous;
     return {
-      mode: "REAL", theme: this.theme, streamId: this.streamId, sequence: ++this.sequence, selectionEpoch: this.selection.epoch,
+      mode: "REAL", ...this.appearance, streamId: this.streamId, sequence: ++this.sequence, selectionEpoch: this.selection.epoch,
       eventName: this.catalogue.eventName, timeZone: this.catalogue.timeZone, game,
       state, ...this.feed?.released, cues, live, recap, waiting, summary,
     };
@@ -345,7 +346,7 @@ export class Broadcast {
         this.store.save(this.director.checkpoint());
         this.persistedSecond = second;
       }
-      this.current = { ...next, theme: this.theme, streamId: this.streamId, selectionEpoch: this.selection.epoch, sequence: ++this.sequence };
+      this.current = { ...next, ...this.appearance, streamId: this.streamId, selectionEpoch: this.selection.epoch, sequence: ++this.sequence };
     } else if (this.current.mode === "REAL") {
       const now = this.wallNow();
       if (now >= this.compactAt) {
@@ -397,21 +398,29 @@ export class Broadcast {
     return false;
   }
 
-  changeTheme(id: string, epoch: number, value: unknown) {
-    if (!isProgrammeTheme(value)) throw new CommandError(400, "Unknown programme theme");
-    const request = JSON.stringify({ command: "set-theme", value });
+  changeAppearance(id: string, epoch: number, command: AppearanceCommand, value: unknown) {
+    const next = { ...this.appearance };
+    if (command === "set-theme") {
+      if (!isProgrammeTheme(value)) throw new CommandError(400, "Unknown programme theme");
+      next.theme = value;
+    } else {
+      if (!isMusicVisualization(value)) throw new CommandError(400, "Unknown music visualizer");
+      next.visualization = value;
+    }
+    const request = JSON.stringify({ command, value });
     const prior = this.store.directionCommand(id);
     if (prior && prior.epoch === epoch && prior.request === request) return true;
     if (this.store.getCommand(id)) throw new CommandError(409, "Command ID already used");
     if (epoch !== this.selection.epoch) throw new CommandError(409, "Selection changed");
     this.store.withTransaction(() => {
       this.store.queueControl(id, epoch, request, this.wallNow(), null);
-      this.store.saveProgrammeTheme(value);
+      if (next.theme !== this.appearance.theme) this.store.saveProgrammeTheme(next.theme);
+      if (next.visualization !== this.appearance.visualization) this.store.saveMusicVisualization(next.visualization);
       this.store.finishControl(id, "applied");
     });
-    if (this.theme !== value) {
-      this.theme = value;
-      this.current = { ...this.current, theme: value, sequence: ++this.sequence };
+    if (this.appearance.theme !== next.theme || this.appearance.visualization !== next.visualization) {
+      this.appearance = next;
+      this.current = { ...this.current, ...next, sequence: ++this.sequence };
       this.publish();
     }
     return false;
@@ -470,7 +479,7 @@ export class Broadcast {
       this.store.commitCommand(id, command, epoch, director.checkpoint(), selectionEpoch);
       this.baseMs = next.presentationMs;
       this.anchor = this.now();
-      this.current = { ...next, theme: this.theme, streamId: this.streamId, selectionEpoch, sequence: ++this.sequence };
+      this.current = { ...next, ...this.appearance, streamId: this.streamId, selectionEpoch, sequence: ++this.sequence };
     } catch (error) {
       director.restore(previous);
       throw new CommandError(409, error instanceof Error ? error.message : "Command rejected");

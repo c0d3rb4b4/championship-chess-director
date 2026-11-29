@@ -2,13 +2,16 @@ import { leelaEvaluation, leelaWdlScore } from "./leela-evaluation.js";
 import { evaluationBar, pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
 import { syncProgrammeCues } from "./programme-cues.js";
 import { bindDirection, directionControls, updateDirection } from "./direction-controls.js";
-import { bindProgrammeTheme, programmeThemeControls, updateProgrammeTheme } from "./theme-controls.js";
+import { bindProgrammeTheme, programmeThemeControls, updateProgrammeAudio, updateProgrammeAudioDevices, updateProgrammeTheme } from "./theme-controls.js";
+import { ProgrammeAudioInput, type AudioInputStatus } from "./programme-audio-input.js";
+import { musicTransport } from "./programme-music-transport.js";
+import { clearProgrammeBackdrop, setBackdropAudio, setProgrammeBackdrop } from "./programme-backdrop.js";
 import { liveView, livePanel, type BoardProgramme } from "./live-view.js";
 import { recapLabels } from "./recap.js";
 import { statisticsPanel } from "./statistics.js";
 import { board, escape as e } from "./board.js";
 import { cutProgrammeMotion, interruptPanel, reducedMotion, revealPanel, switchSpotlight } from "./programme-motion.js";
-import { defaultProgrammeTheme, programmeThemes, type ProgrammeTheme } from "../shared/themes.js";
+import { defaultMusicVisualization, defaultProgrammeTheme, musicVisualizations, programmeThemes, type MusicFrame, type MusicVisualization, type ProgrammeTheme } from "../shared/themes.js";
 import type {
   Command,
   EngineView,
@@ -32,6 +35,11 @@ let renderKey = "";
 let pending = false;
 let connected = false;
 let recovering = false;
+let audioInput: ProgrammeAudioInput | undefined;
+
+function programmeAudioAvailable(s?: BroadcastSnapshot): boolean {
+  return s?.theme === "pulse" && (s.mode === "DEMO" || s.state !== "hold");
+}
 
 function clock(ms?: number): string {
   if (ms === undefined) return "—";
@@ -277,7 +285,6 @@ function operatorShell(): void {
         <p id="command-status" role="status" aria-live="polite"></p>
       </section>
       <aside class="inspector">
-        ${programmeThemeControls()}
         <section class="round-controls">
           <h2>Game selection</h2>
           <label for="round-choice">Championship game</label>
@@ -289,6 +296,7 @@ function operatorShell(): void {
             <button id="clear-selection" disabled hidden>Clear selection</button>
           </div>
         </section>
+        ${programmeThemeControls()}
         <section><h2>On programme</h2>
           <dl class="data-rows">
             <dt>Event</dt><dd id="bound-event">—</dd>
@@ -329,7 +337,26 @@ function operatorShell(): void {
       ),
     );
   bindDirection(app, () => latest?.mode === "REAL" ? latest : undefined, () => controls, setCommandStatus, operatorDetails);
-  bindProgrammeTheme(app, theme => void changeProgrammeTheme(theme));
+  const showAudioStatus = (status: AudioInputStatus) => updateProgrammeAudio(app, status, {
+    share: input.supports("share"), input: input.supports("input"),
+  });
+  const sendMusic = musicTransport(message => {
+    input.disconnect();
+    showAudioStatus({ state: "error", message });
+  });
+  const input = new ProgrammeAudioInput(sendMusic, showAudioStatus);
+  audioInput = input;
+  const refreshAudioDevices = async () => updateProgrammeAudioDevices(app, await input.inputDevices());
+  showAudioStatus({ state: "idle", message: "Ambient motion · audio disconnected." });
+  bindProgrammeTheme(app, theme => void changeAppearance("set-theme", theme),
+    preset => void changeAppearance("set-visualization", preset), async (source, deviceId) => {
+      if (!connected || !programmeAudioAvailable(latest)) return;
+      await input.connect(source, deviceId);
+      if (source === "input") await refreshAudioDevices();
+    }, () => input.disconnect());
+  navigator.mediaDevices?.addEventListener("devicechange", () => void refreshAudioDevices());
+  addEventListener("pagehide", () => input.disconnect());
+  void refreshAudioDevices();
   app.querySelector("#round-choice")!.addEventListener("change", renderSelector);
   app.querySelector("#take-game")!.addEventListener("click", () => void changeSelection("select-game"));
   app.querySelector("#enter-demo")!.addEventListener("click", () => void changeSelection("enter-demo"));
@@ -426,7 +453,8 @@ function renderOperator(s: BroadcastSnapshot): void {
   if (s.mode === "DEMO") renderDemoOperator(s);
   else renderRealOperator(s);
   renderSelector();
-  updateProgrammeTheme(app, s.theme ?? defaultProgrammeTheme, pending || !connected);
+  updateProgrammeTheme(app, s.theme ?? defaultProgrammeTheme, pending || !connected,
+    s.visualization ?? defaultMusicVisualization, connected && programmeAudioAvailable(s));
 }
 
 function showMode(mode: BroadcastSnapshot["mode"]): void {
@@ -523,28 +551,30 @@ async function changeSelection(command: "select-game" | "enter-demo" | "clear-se
   }
 }
 
-async function changeProgrammeTheme(theme: ProgrammeTheme): Promise<void> {
-  if (pending || !connected || !latest || theme === latest.theme) return;
+async function changeAppearance(command: "set-theme" | "set-visualization", value: ProgrammeTheme | MusicVisualization): Promise<void> {
+  const themeChange = command === "set-theme";
+  if (pending || !connected || !latest || value === (themeChange ? latest.theme : latest.visualization)) return;
   const { streamId, selectionEpoch } = latest;
   pending = true;
   renderOperator(latest);
-  setCommandStatus("Switching programme theme…");
+  setCommandStatus(themeChange ? "Switching programme theme…" : "Switching music visualizer…");
   try {
     const response = await fetch("/api/operator/command", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: crypto.randomUUID(), command: "set-theme", selectionEpoch, value: theme }),
+      body: JSON.stringify({ id: crypto.randomUUID(), command, selectionEpoch, value }),
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error ?? "Theme change rejected");
+    if (!response.ok) throw new Error(result.error ?? "Appearance change rejected");
     if (latest.streamId !== streamId || latest.streamId !== result.programme.streamId) {
-      setCommandStatus("Programme reconnected. Check the current theme.");
+      setCommandStatus("Programme reconnected. Check the current appearance.");
       return;
     }
     accept(result.programme);
-    const current = programmeThemes.find(option => option.id === latest?.theme);
-    setCommandStatus(`Programme theme set to ${current?.label ?? "Classic"}.`);
+    const label = themeChange ? programmeThemes.find(option => option.id === latest?.theme)?.label
+      : musicVisualizations.find(option => option.id === latest?.visualization)?.label;
+    setCommandStatus(`${themeChange ? "Programme theme" : "Music visualizer"} set to ${label ?? value}.`);
   } catch (error) {
-    setCommandStatus(error instanceof Error ? error.message : "Theme change failed");
+    setCommandStatus(error instanceof Error ? error.message : "Appearance change failed");
   } finally {
     pending = false;
     renderOperator(latest);
@@ -595,7 +625,10 @@ async function sendCommand(command: Command): Promise<void> {
 function connection(value: boolean): void {
   if (connected === value && latest) return;
   connected = value;
-  if (!value) cutProgrammeMotion();
+  if (!value) {
+    cutProgrammeMotion();
+    if (!operator) setBackdropAudio(null);
+  }
   // Initial HTTP and SSE snapshots can have the same sequence on a quiet board.
   if (!operator) syncProgrammeCues(app.querySelector(".programme"), value ? latest?.cues : undefined);
   const banner = app.querySelector<HTMLElement>(".connection-banner");
@@ -620,6 +653,7 @@ function accept(s: BroadcastSnapshot): void {
     showMode(s.mode);
   }
   if (operator) {
+    if (programmeAudioAvailable(previous) && !programmeAudioAvailable(s)) audioInput?.disconnect();
     const selectionChanged = previous && (previous.selectionEpoch !== s.selectionEpoch || previous.mode !== s.mode ||
       (previous.mode === "REAL" && s.mode === "REAL" && previous.game?.id !== s.game?.id));
     if (selectionChanged) {
@@ -678,11 +712,20 @@ function accept(s: BroadcastSnapshot): void {
   if (!operator) {
     const stage = app.querySelector<HTMLElement>(".programme");
     const theme = s.theme ?? defaultProgrammeTheme;
-    if (stage && stage.dataset.theme !== theme) stage.dataset.theme = theme;
-    const themeOnlyCueUpdate = stage === previousStage && previous?.theme !== s.theme &&
+    const visualization = s.visualization ?? defaultMusicVisualization;
+    if (stage) {
+      if (stage.dataset.theme !== theme) stage.dataset.theme = theme;
+      if (theme === "pulse" && stage.dataset.visualization !== visualization) stage.dataset.visualization = visualization;
+      if (theme !== "pulse" && stage.dataset.visualization !== undefined) delete stage.dataset.visualization;
+    }
+    if (!programmeAudioAvailable(s)) setBackdropAudio(null);
+    if (stage && (s.mode === "DEMO" || s.state !== "hold")) setProgrammeBackdrop(stage, theme, visualization);
+    else clearProgrammeBackdrop();
+    const appearanceOnlyCueUpdate = stage === previousStage &&
+      (previous?.theme !== s.theme || previous?.visualization !== s.visualization) &&
       previous?.cues?.nowMs === s.cues?.nowMs && previous?.cues?.moveAtMs === s.cues?.moveAtMs &&
       previous?.cues?.panel?.startMs === s.cues?.panel?.startMs && previous?.cues?.panel?.endMs === s.cues?.panel?.endMs;
-    if (!themeOnlyCueUpdate) syncProgrammeCues(stage, connected ? s.cues : undefined);
+    if (!appearanceOnlyCueUpdate) syncProgrammeCues(stage, connected ? s.cues : undefined);
   }
 }
 async function resnapshot(): Promise<void> {
@@ -732,6 +775,11 @@ function connectStream(): void {
       return;
     }
     accept(s);
+  });
+  if (!operator) source.addEventListener("music", event => {
+    if (source === stream && connected && programmeAudioAvailable(latest)) {
+      setBackdropAudio(JSON.parse((event as MessageEvent).data) as MusicFrame | null);
+    }
   });
   source.addEventListener("error", () => {
     if (source === stream) connection(false);

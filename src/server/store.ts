@@ -2,7 +2,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { LiveDirector } from "./live-director.js";
 import type { DirectorState } from "./director.js";
 import type { Command, EngineId, LiveAnalysis, ReleasedPosition } from "../shared/types.js";
-import { defaultProgrammeTheme, isProgrammeTheme, type ProgrammeTheme } from "../shared/themes.js";
+import { defaultMusicVisualization, defaultProgrammeTheme, isMusicVisualization, isProgrammeTheme, type MusicVisualization, type ProgrammeTheme } from "../shared/themes.js";
 
 export interface Selection {
   mode: "real" | "demo";
@@ -83,6 +83,7 @@ export class Store {
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS cadence_profile (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_theme (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS programme_visualization (id INTEGER PRIMARY KEY CHECK(id=1), preset TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS journal_counts (epoch INTEGER PRIMARY KEY, rows INTEGER NOT NULL);
         INSERT OR IGNORE INTO journal_counts SELECT epoch,count(*) FROM feed_events GROUP BY epoch;
         CREATE TRIGGER IF NOT EXISTS count_feed_insert AFTER INSERT ON feed_events BEGIN
@@ -268,6 +269,15 @@ export class Store {
 
   saveProgrammeTheme(theme: ProgrammeTheme) {
     this.statement("INSERT OR REPLACE INTO programme_theme VALUES (1,?)").run(theme);
+  }
+
+  musicVisualization(): MusicVisualization {
+    const preset = this.statement("SELECT preset FROM programme_visualization WHERE id=1").get()?.preset;
+    return isMusicVisualization(preset) ? preset : defaultMusicVisualization;
+  }
+
+  saveMusicVisualization(preset: MusicVisualization) {
+    this.statement("INSERT OR REPLACE INTO programme_visualization VALUES (1,?)").run(preset);
   }
 
   latestIdentity(epoch: number) {
