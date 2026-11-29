@@ -161,7 +161,7 @@ export function createBroadcastServer(options: {
         let duplicate: boolean;
         if (command === "select-game" || command === "enter-demo" || command === "clear-selection") {
           duplicate = output.select(id, command, selectionEpoch!, input.gameId);
-        } else if (command === "set-theme" || command === "set-visualization" || command === "set-music-tuning") {
+        } else if (command === "set-theme" || command === "set-visualization" || command === "set-music-tuning" || command === "set-pulse-palette") {
           duplicate = output.changeAppearance(id, selectionEpoch!, command, input.value);
         } else if (command && ["hold","resume","delay","profile","auto","pause-auto","next","pin","feature","actual"].includes(command)) {
           duplicate = output.control(id, selectionEpoch!, command, input.value, input.root);
