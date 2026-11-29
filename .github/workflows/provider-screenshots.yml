@@ -31,6 +31,8 @@ jobs:
             ffmpeg -hide_banner -loglevel error -y -i "$clip" -an -c:v libx264 \
               -preset fast -crf 20 -pix_fmt yuv420p -movflags +faststart "${clip%.webm}.mp4"
           done
+      - name: Render fixed phone-size comparisons
+        run: node --import tsx scripts/portrait-captures.mjs
       - name: Verify match-day media and index the rehearsal
         run: node scripts/match-day-evidence.mjs
       - uses: actions/upload-artifact@v4

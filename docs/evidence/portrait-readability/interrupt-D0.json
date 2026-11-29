@@ -1,0 +1,90 @@
+[
+  {
+    "label": "emphasis",
+    "delay": 0,
+    "paints": [
+      36,
+      35,
+      35,
+      34
+    ],
+    "reducedMotion720": false
+  },
+  {
+    "label": "comparison",
+    "delay": 0,
+    "paints": [
+      27,
+      30,
+      37,
+      26
+    ],
+    "reducedMotion720": false
+  },
+  {
+    "label": "time",
+    "delay": 0,
+    "paints": [
+      39,
+      26,
+      43,
+      48
+    ],
+    "reducedMotion720": false
+  },
+  {
+    "label": "history",
+    "delay": 0,
+    "paints": [
+      42,
+      28,
+      42,
+      28
+    ],
+    "reducedMotion720": false
+  },
+  {
+    "label": "entrance",
+    "delay": 0,
+    "paints": [
+      47,
+      40,
+      36,
+      38
+    ],
+    "reducedMotion720": false
+  },
+  {
+    "label": "PV step",
+    "delay": 0,
+    "paints": [
+      45,
+      46,
+      63,
+      53
+    ],
+    "reducedMotion720": false
+  },
+  {
+    "label": "exit",
+    "delay": 0,
+    "paints": [
+      36,
+      33,
+      39,
+      41
+    ],
+    "reducedMotion720": false
+  },
+  {
+    "label": "numbers",
+    "delay": 0,
+    "paints": [
+      38,
+      33,
+      36,
+      33
+    ],
+    "reducedMotion720": false
+  }
+]

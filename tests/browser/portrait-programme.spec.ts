@@ -68,11 +68,15 @@ test("portrait keeps the board, scorecards, analysis, statistics and move interr
     expect(readout.y + readout.height).toBeLessThan(board.y);
     const black = await bounds(page.getByRole("group", { name: "Black", exact: true }));
     const white = await bounds(page.getByRole("group", { name: "White", exact: true }));
+    expect(readout.y + readout.height).toBeLessThan(black.y);
     expect(black.y + black.height).toBeLessThanOrEqual(board.y);
     expect(white.y).toBeGreaterThanOrEqual(board.y + board.height);
     for (const selector of [".sesse table", ".leela table", ".wdl-values", ".leela-eval", ".played-moves ol"]) {
       await bounds(page.locator(selector));
     }
+    const outcomes = await bounds(page.locator(".leela .wdl"));
+    const moves = await bounds(page.locator(".played-moves"));
+    expect(outcomes.y + outcomes.height).toBeLessThan(moves.y);
     await page.screenshot({ path: `${media}/comparison-${width}.jpg`, quality: 88 });
   }
 
@@ -93,6 +97,8 @@ test("portrait keeps the board, scorecards, analysis, statistics and move interr
   expect(live.x + live.width <= line.x || line.x + line.width <= live.x ||
     live.y + live.height <= line.y || line.y + line.height <= live.y).toBe(true);
   await bounds(page.locator(".variation-rail"));
+  const footer = await bounds(page.locator(".played-moves"));
+  expect(footer.y - line.y - line.height).toBeGreaterThan(4);
   await page.screenshot({ path: `${media}/spotlight-720.jpg`, quality: 88, animations: "disabled" });
 
   const played = director.command("release-move");
@@ -102,4 +108,90 @@ test("portrait keeps the board, scorecards, analysis, statistics and move interr
   await expect(page.locator(".spotlight-layer")).toHaveCount(0);
   await expect(actual.locator("[data-last-move-square]")).toHaveCount(2);
   expect((await bounds(actual)).width).toBeGreaterThan(live.width);
+});
+
+test("one released history keeps the missing terminal Leela ply through rotation and backfill", async ({ page }) => {
+  const snapshot = new Director().advanceTo(156000);
+  const send = await programmeStream(page, snapshot);
+  await page.route("**/api/programme", route => route.fulfill({json: snapshot}));
+  await page.goto("/programme");
+  const board = page.getByTestId("actual-board");
+  await expect(board).toHaveAttribute("data-fen", snapshot.actual.fen);
+  const charts = page.locator(".phone-chart");
+  await page.setViewportSize({width:320,height:569});
+  await expect(charts).toHaveCount(2);
+  await expect(charts.first()).toContainText("10…exd4 · 21/21");
+  await expect(charts.last()).toContainText("10.d4 · 20/21");
+  await expect(charts.first().locator(".move-tick")).toHaveCount(0);
+  await expect(charts.last().locator(".move-tick")).toHaveText(["0","5","10…exd4"]);
+  await expect(charts.locator("circle")).toHaveCount(0);
+  const original = await board.elementHandle();
+  for (const row of snapshot.history) delete row.leela;
+  const observed = { percentages: [15,70,15] as [number,number,number], observedMs:156000, version:2 };
+  for (const index of [1,3,4,20]) snapshot.history[index].leela = observed;
+  await send({...snapshot,sequence:++snapshot.sequence});
+  const series = charts.last().locator("g[data-last-index]");
+  await expect(series).toHaveCount(3);
+  for (const line of await series.all()) {
+    await expect(line).toHaveAttribute("data-last-index","20");
+    await expect(line.locator("circle")).toHaveCount(2);
+    expect((await line.locator("path").getAttribute("d"))!.match(/M/g)).toHaveLength(3);
+  }
+  await page.setViewportSize({width:1280,height:720});
+  await expect(charts).toHaveCount(0);
+  await expect(page.locator(".stat-chart").last().locator("circle")).toHaveCount(12);
+  expect(await original!.evaluate(el => el.isConnected)).toBe(true);
+});
+
+test("phone type survives the canvas transform in each theme and the spotlight", async ({ page }) => {
+  await page.setViewportSize({width:320,height:569});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const director = new Director();
+  const initial = director.advanceTo(6000);
+  const send = await programmeStream(page,initial);
+  await page.route("**/api/programme", route => route.fulfill({json:initial}));
+  await page.goto("/programmevertical");
+  for (const [i,theme] of ["classic","after-dark","meridian","pulse"].entries()) {
+    await send({...initial, sequence:initial.sequence+i+1, theme} as typeof initial);
+    await expect(page.getByTestId("programme")).toHaveAttribute("data-theme",theme);
+    for (const [selector,min] of [[".player-name",14],["[data-clock]",14],[".board-eval-source",12],
+      [".board-eval-readout b",14],[".wdl-values strong",14],[".event h1",18]] as const) {
+      const px = await page.locator(selector).first().evaluate(el => {
+        const stage = el.closest<HTMLElement>(".programme")!;
+        return parseFloat(getComputedStyle(el).fontSize)*stage.getBoundingClientRect().width/stage.offsetWidth;
+      });
+      expect(px,selector).toBeGreaterThanOrEqual(min);
+    }
+  }
+  const spot = director.advanceTo(79000);
+  await send({...spot,sequence:initial.sequence+5});
+  await expect(page.locator(".variation-rail li")).toHaveCount(3);
+  await expect(page.locator(".variation-rail li.current")).toHaveText(spot.scene.frames![spot.scene.frameIndex!].moveLabel);
+  await expect(page.locator(".analysis-region h2")).toBeInViewport({ratio:.999});
+});
+
+test("portrait detail follows released scene time across reload and yields to a played move", async ({ page }) => {
+  await page.setViewportSize({width:390,height:693});
+  const director = new Director();
+  let snapshot = director.advanceTo(6000);
+  const send = await programmeStream(page);
+  await page.route("**/api/programme", route => route.fulfill({json:snapshot}));
+  await page.goto("/programme");
+  await send(snapshot);
+  await expect(page.locator(".engine-sheet")).toHaveCount(2);
+  snapshot = director.advanceTo(13000);
+  await send(snapshot);
+  await expect(page.locator(".engine-sheet")).toHaveCount(1);
+  await expect(page.locator(".sesse tbody tr").last().locator("td").first()).not.toBeEmpty();
+  await page.reload();
+  await send(snapshot);
+  await expect(page.locator(".sesse tbody tr")).toHaveCount(3);
+  await expect(page.locator(".leela")).toHaveCount(0);
+  snapshot = director.advanceTo(17000);
+  await send(snapshot);
+  await expect(page.locator(".leela tbody tr")).toHaveCount(3);
+  snapshot = director.command("release-move");
+  await send(snapshot);
+  await expect(page.getByTestId("actual-board")).toHaveAttribute("data-fen",snapshot.actual.fen);
+  await expect(page.locator(".comparison-panel:not([data-departing]) .last-move")).toContainText("10.d4");
 });

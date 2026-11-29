@@ -118,12 +118,16 @@ export function switchSpotlight(
   const leaving = programme.querySelector<HTMLElement>(
     spotlight ? ".comparison-panel:not([data-departing])" : ".spotlight-layer",
   )!;
-  const from = motion === "cut" ? undefined : actual.getBoundingClientRect();
+  const from = motion === "cut" ? undefined : board.getBoundingClientRect();
+  const portrait = programme.parentElement?.dataset.orientation === "portrait";
+  const labels = from && portrait ? Array.from(actual.querySelectorAll<HTMLElement>(
+    ".player-identity, [data-clock], .board-eval-readout",
+  ), element => ({ element, before: element.getBoundingClientRect() })) : [];
   const leavingStart = pose(leaving);
   cutProgrammeMotion(leaving);
 
-  if (motion === "interruption" && programme.dataset.state === "underway") {
-    leaving.querySelectorAll(".analysis-board, .variation-rail").forEach(node => node.replaceChildren());
+  if (motion === "interruption" && (programme.dataset.state === "underway" || programme.parentElement?.dataset.orientation === "portrait")) {
+    leaving.querySelectorAll(portrait ? ".analysis-region, .variation-rail" : ".analysis-board, .variation-rail").forEach(node => node.replaceChildren());
   }
   actual.classList.toggle("large-actual", !spotlight);
   actual.classList.toggle("mini-actual", spotlight);
@@ -148,11 +152,30 @@ export function switchSpotlight(
   const line = (spotlight ? incoming : leaving).querySelector<HTMLElement>(".analysis-region")!;
   const outside = offstage(programme, line);
   if (canvasScale > 0 && to.width > 0) {
-    const x = (from.left - to.left) / canvasScale;
-    const y = (from.top - to.top) / canvasScale;
+    // The portrait player rows reflow when the board shrinks. Anchor the
+    // transform to the played squares, including on a mid-flight reversal.
+    const targetBoard = board.getBoundingClientRect();
+    const ratio = from.width / targetBoard.width;
+    const x = (from.left - to.left - (targetBoard.left - to.left) * ratio) / canvasScale;
+    const y = (from.top - to.top - (targetBoard.top - to.top) * ratio) / canvasScale;
     const layoutWidth = actual.offsetWidth * canvasScale;
+    // The mini board stacks its clocks below the names. Start each label at its
+    // painted position and size, even when reversing a transition mid-flight.
+    for (const { element, before } of labels) {
+      const after = element.getBoundingClientRect();
+      const firstX = from.left + (after.left - targetBoard.left) * ratio;
+      const firstY = from.top + (after.top - targetBoard.top) * ratio;
+      const dx = (before.left - firstX) / (canvasScale * ratio);
+      const dy = (before.top - firstY) / (canvasScale * ratio);
+      animate(element, [
+        { transformOrigin: "top left", transform: `translate(${dx}px, ${dy}px) scale(${1 / ratio})` },
+        { transformOrigin: "top left", transform: "none" },
+      ], travel, startTime);
+    }
+    if (portrait && spotlight) animate(actual.querySelector(".board-slug")!,
+      [{ opacity: 0, offset: 0 }, { opacity: 0, offset: .66 }, { opacity: 1 }], travel, startTime);
     animate(actual, [
-      { transform: `translate(${x}px, ${y}px) scale(${from.width / layoutWidth})` },
+      { transform: `translate(${x}px, ${y}px) scale(${ratio * to.width / layoutWidth})` },
       { transform: `translate(0, 0) scale(${to.width / layoutWidth})` },
     ], travel, startTime);
   }

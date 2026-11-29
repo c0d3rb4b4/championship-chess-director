@@ -16,7 +16,7 @@ const clips = [
   },
   { name: "04-move-interruption", moments: [move - 1, move, 89_000, 90_000, 96_000], holdMs: 2000 },
   { name: "05-statistics-interruption", moments: [38_000, "release-move", 89_000, 90_000], holdMs: 1600 },
-  { name: "06-portrait-spotlight-interruption", portrait: true, moments: [spotlight - 1, spotlight, "release-move"], holdMs: 2100 },
+  { name: "06-portrait-spotlight-interruption", portrait: true, moments: [spotlight - 1, spotlight, spotlight + 4000, "release-move"], holdMs: 2100 },
 ] as const;
 
 test.describe("programme transition clips", { tag: "@review-captures" }, () => {

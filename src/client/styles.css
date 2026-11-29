@@ -598,7 +598,7 @@ p {
 
 .board-frame { position: relative; }
 .board-evaluation {
-  position: absolute; top: 0; bottom: 0; right: calc(100% + 8px); width: 48px;
+  position: absolute; top: 0; bottom: 0; right: calc(100% + 8px); width: 52px;
   background: repeating-linear-gradient(135deg, #353535 0 5px, #454545 5px 10px);
   border: 1px solid #686866; color: var(--paper); font-variant-numeric: tabular-nums;
 }
@@ -611,7 +611,20 @@ p {
   width: max-content; min-width: calc(100% + 2px); padding: 3px 2px;
   background: #282827; color: #fff; font: 700 21px/1 var(--display); white-space: nowrap;
 }
+/* Keep the source and value within the same column as the vertical scale. */
+#app[data-orientation="landscape"] .board-eval-readout {
+  inset-inline: -1px; bottom: calc(100% + 4px);
+  width: auto; min-width: 0; padding: 4px 2px;
+  border: 1px solid var(--rule); text-align: center;
+  container-type: inline-size;
+}
+#app[data-orientation="landscape"] .board-eval-readout b {
+  font-size: min(21px, calc(190cqi / var(--score-length)));
+  line-height: 1;
+}
 .board-eval-source { font-size: 16px; }
+#app[data-orientation="landscape"] .board-eval-source { font-size: 14px; color: var(--quiet); }
+.rail-unit { display: none; }
 
 /* After Dark keeps the programme geometry and changes only its visual treatment. */
 .programme[data-theme="after-dark"] {

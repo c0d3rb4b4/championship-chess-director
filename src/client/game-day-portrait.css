@@ -148,3 +148,59 @@
     bottom: 56px;
   }
 }
+
+#app[data-orientation="portrait"] {
+  .pre-game, .live-round { padding: 32px 48px 88px; }
+  .live-mast { font-size: var(--secondary); line-height: 1; }
+  .live-mast strong { font-size: var(--primary); }
+  .live-player, .waiting-replay .live-player { font-size: var(--primary); gap: 12px; }
+  .live-player span, .waiting-start, .previous-result, .live-lead p,
+  .recap-detail span, .waiting-replay-heading { font-size: var(--secondary); }
+  .live-player > strong { min-width: 0; overflow-wrap: anywhere; }
+  .live-player time { white-space: nowrap; }
+  .waiting-replay { width: 710px; margin-left: 110px; }
+  .waiting-replay-heading { flex-wrap: wrap; }
+  .waiting-replay .replay-tag, .recap-detail strong { font-size: var(--primary); }
+  .live-board-stack { width: 654px; margin: 70px 0 0 100px; }
+  .live-sheet .phone-chart { max-width: none; margin: 8px 0; }
+  .live-sheet .game-numbers :is(th,td) { padding-block: 4px; }
+  .live-sheet .phone-chart + .axis-label { display: none; }
+  .pre-game .live-player span { flex-basis: 125px; }
+}
+
+#app[data-orientation="portrait"] {
+  .live-mast { font-weight: 600; letter-spacing: .015em; color: var(--quiet); }
+  .live-mast strong { font-weight: 500; color: var(--accent); }
+  .live-board-stack { --board-side: 720px; width: var(--board-side); margin: 76px 0 0 30px; }
+  .live-player:is(.black,.white) { color: var(--paper); background: none; padding-inline: 0; }
+  .live-player > span { font-weight: 500; color: var(--quiet); text-transform: capitalize; }
+  .live-player strong { font-weight: 600; letter-spacing: -.025em; }
+  .live-round[data-recap-page="evaluation"] .live-board-stack,
+  .live-round[data-recap-page="time"] .live-board-stack { --board-side: 612px; }
+  .live-round[data-recap-page="result"] .live-lead {
+    display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 36px;
+  }
+  .live-round[data-recap-page="result"] .live-lead h2 { grid-row: span 3; font-size: 136px; }
+  .live-lead .result-outcome { color: var(--accent); font-size: var(--primary); font-weight: 600; }
+  .live-lead .replay-progress {
+    display: block; appearance: none; height: 8px; width: 100%; margin: 18px 0 22px; border: 0;
+  }
+  .replay-progress::-webkit-progress-bar { background: var(--rule); }
+  .replay-progress::-webkit-progress-value { background: var(--line-accent); }
+  .live-sheet h1 { color: var(--quiet); font-size: 43px; font-weight: 550; }
+  .live-lead,.waiting-status { border-top: 2px solid var(--rule); }
+  .live-lead h2, .live-round[data-recap-page="replay"] .live-lead h2,
+  .with-replay .slate-identity h1 {
+    font: 500 110px/1.05 var(--serif); letter-spacing: -.025em;
+  }
+  .live-lead h2 { margin-block: 8px 14px; }
+  .live-sheet .recap-detail { padding-top: 16px; margin-top: 16px; }
+  .recap-detail span { font-weight: 450; }
+  .waiting-details { gap: 22px; }
+  .waiting-details .live-player { border-bottom: 1px solid var(--rule); }
+  .waiting-clock { color: var(--accent); letter-spacing: -.055em; font-weight: 550; }
+  .waiting-replay { --board-side: 714px; margin-left: 32px; width: var(--board-side); }
+  .waiting-replay-heading { gap: 12px; margin-bottom: 63px; font-weight: 500; }
+  .waiting-replay-heading .replay-tag { color: var(--line-accent); }
+
+}

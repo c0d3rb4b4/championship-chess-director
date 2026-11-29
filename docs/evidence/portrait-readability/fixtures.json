@@ -1,0 +1,142 @@
+{
+  "sources": {
+    "portrait": [
+      [
+        1080,
+        1920
+      ],
+      [
+        720,
+        1280
+      ]
+    ],
+    "landscape": [
+      1280,
+      720
+    ],
+    "phone": "Lanczos from 720x1280"
+  },
+  "scenes": {
+    "live": {
+      "game": "demo-italian-01",
+      "scene": "comparison",
+      "ply": 18,
+      "fen": "r1bq1rk1/bpp2pp1/p1np1n1p/4p3/4P3/1BPP1N2/PP1N1PPP/R1BQR1K1 w - - 0 10",
+      "clocks": {
+        "whiteMs": 3174000,
+        "blackMs": 4860000
+      },
+      "theme": "classic"
+    },
+    "sparse": {
+      "game": "fixture-1",
+      "scene": "comparison",
+      "ply": 20,
+      "fen": "r1bq1rk1/bpp2pp1/p1np1n1p/8/3pP3/1BP2N2/PP1N1PPP/R1BQR1K1 w - - 0 11",
+      "clocks": {
+        "whiteMs": 3081000,
+        "blackMs": 4863000
+      },
+      "theme": "classic"
+    },
+    "spotlight": {
+      "game": "demo-italian-01",
+      "scene": "spotlight",
+      "ply": 18,
+      "frame": 2,
+      "fen": "r1bq1rk1/bpp2pp1/p1np1n1p/4p3/4P3/1BPP1N2/PP1N1PPP/R1BQR1K1 w - - 0 10",
+      "clocks": {
+        "whiteMs": 3101000,
+        "blackMs": 4860000
+      },
+      "theme": "classic"
+    },
+    "time": {
+      "game": "demo-italian-01",
+      "scene": "time",
+      "ply": 18,
+      "fen": "r1bq1rk1/bpp2pp1/p1np1n1p/4p3/4P3/1BPP1N2/PP1N1PPP/R1BQR1K1 w - - 0 10",
+      "clocks": {
+        "whiteMs": 3160000,
+        "blackMs": 4860000
+      },
+      "theme": "classic"
+    },
+    "history": {
+      "game": "demo-italian-01",
+      "scene": "history",
+      "ply": 20,
+      "fen": "r1bq1rk1/bpp2pp1/p1np1n1p/8/3pP3/1BP2N2/PP1N1PPP/R1BQR1K1 w - - 0 11",
+      "clocks": {
+        "whiteMs": 3081000,
+        "blackMs": 4863000
+      },
+      "theme": "classic"
+    },
+    "numbers": {
+      "game": "demo-italian-01",
+      "scene": "numbers",
+      "ply": 18,
+      "fen": "r1bq1rk1/bpp2pp1/p1np1n1p/4p3/4P3/1BPP1N2/PP1N1PPP/R1BQR1K1 w - - 0 10",
+      "clocks": {
+        "whiteMs": 3120000,
+        "blackMs": 4860000
+      },
+      "theme": "classic"
+    },
+    "waiting": {
+      "game": "fixture-2",
+      "scene": "waiting",
+      "frame": 13,
+      "fen": "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2PP1N2/PP3PPP/RNBQR1K1 b - - 3 7",
+      "theme": "classic"
+    },
+    "result": {
+      "game": "fixture-1",
+      "scene": "result",
+      "ply": 20,
+      "fen": "r1bq1rk1/bpp2pp1/p1np1n1p/8/3pP3/1BP2N2/PP1N1PPP/R1BQR1K1 w - - 0 11",
+      "theme": "classic"
+    },
+    "live-history": {
+      "game": "fixture-1",
+      "scene": "history",
+      "ply": 20,
+      "fen": "r1bq1rk1/bpp2pp1/p1np1n1p/8/3pP3/1BP2N2/PP1N1PPP/R1BQR1K1 w - - 0 11",
+      "clocks": {
+        "whiteMs": 3081000,
+        "blackMs": 4863000
+      },
+      "theme": "classic"
+    },
+    "recap-evaluation": {
+      "game": "fixture-1",
+      "scene": "evaluation",
+      "ply": 20,
+      "fen": "r1bq1rk1/bpp2pp1/p1np1n1p/8/3pP3/1BP2N2/PP1N1PPP/R1BQR1K1 w - - 0 11",
+      "theme": "classic"
+    },
+    "recap-replay": {
+      "game": "fixture-1",
+      "scene": "replay",
+      "ply": 20,
+      "frame": 6,
+      "fen": "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+      "theme": "classic"
+    },
+    "recap-numbers": {
+      "game": "fixture-1",
+      "scene": "numbers",
+      "ply": 20,
+      "fen": "r1bq1rk1/bpp2pp1/p1np1n1p/8/3pP3/1BP2N2/PP1N1PPP/R1BQR1K1 w - - 0 11",
+      "theme": "classic"
+    },
+    "long-history": {
+      "game": "fixture-1",
+      "scene": "evaluation",
+      "ply": 152,
+      "fen": "2rR4/2k5/P1P1p3/5P2/6p1/1p2b3/7K/8 w - - 3 77",
+      "theme": "classic"
+    }
+  }
+}
