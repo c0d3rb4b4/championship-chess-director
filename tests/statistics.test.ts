@@ -93,7 +93,11 @@ test("Leela's separate one-million-node evaluation and fallback preserve White's
   assert.ok(Math.abs(white.whitePercent + black.whitePercent - 100) < 1e-9);
   assert.equal(leelaEvaluation([0,100,0])?.whitePercent,50);
   assert.equal(leelaEvaluation([100,0,0])?.score,"+∞");
-  assert.equal(leelaEvaluation(undefined,[30,50,20])?.whitePercent,55);
+  const deep = leelaEvaluation(undefined, [30, 50, 20]);
+  assert.equal(deep?.whitePercent, 55);
+  const { evaluationBar } = await import("../src/client/game-day.js");
+  assert.match(evaluationBar("—", undefined, "b", "actual position", deep), /White expected score: 0\.55 \/ 1[\s\S]*height:55%[\s\S]*<b>55%<\/b>/);
+  assert.match(evaluationBar("+0.00", 0, "b", "actual position", deep), /Stockfish[\s\S]*height:50%[\s\S]*<b>\+0\.00<\/b>/);
   assert.equal(leelaEvaluation(undefined,undefined),undefined);
 });
 

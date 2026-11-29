@@ -21,6 +21,7 @@ export function leelaEvaluation(oneMillion?: Wdl, deep?: Wdl) {
   if (oneMillion) return { label: "White eval · 1M nodes", ...leelaWdlScore(oneMillion) };
   if (deep) {
     const whitePercent = deep[0] + deep[1] / 2;
-    return { label: "White expected score", score: (whitePercent / 100).toFixed(2) + " / 1", whitePercent };
+    return { label: "White expected score", score: (whitePercent / 100).toFixed(2) + " / 1",
+      compactScore: Math.round(whitePercent) + "%", whitePercent };
   }
 }
