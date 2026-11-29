@@ -120,13 +120,21 @@ test("two programme viewers receive the played position immediately and highligh
       if (main?.querySelector('[data-testid="actual-board"]')?.getAttribute("data-fen") !== fen) return;
       observer.disconnect();
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        document.documentElement.dataset.correctPaint = String(Date.now());
+        document.documentElement.dataset.correctPaint = String(performance.timeOrigin + performance.now());
       }));
     });
     observer.observe(document.querySelector("#app")!, {subtree:true,childList:true,attributes:true});
   }, playedFen)));
-  const started = Date.now();
-  await page.getByRole("button", { name: "Play actual move", exact: true }).click();
+  // The real browser click starts the SLA. Locator lookup, scrolling and Playwright's
+  // actionability checks can take hundreds of milliseconds before it sends input.
+  const release = page.getByRole("button", { name: "Play actual move", exact: true });
+  await release.evaluate(button => {
+    button.addEventListener("click", event => {
+      document.documentElement.dataset.releaseClick = String(performance.timeOrigin + event.timeStamp);
+    }, { capture: true, once: true });
+  });
+  await release.click();
+  const started = await page.evaluate(() => Number(document.documentElement.dataset.releaseClick));
   const paints = await Promise.all(viewers.map(async viewer => {
     await expect(viewer.getByTestId("programme")).toHaveAttribute("data-scene", "actual-move", { timeout: 500 });
     await expect(viewer.getByTestId("actual-board")).toHaveAttribute("data-fen", playedFen, { timeout: 500 });
@@ -134,6 +142,17 @@ test("two programme viewers receive the played position immediately and highligh
     return viewer.evaluate(() => Number(document.documentElement.dataset.correctPaint));
   }));
   const clickToPaintMs = Math.max(...paints) - started;
+  const measurement = JSON.stringify({
+    clickToPaintMs,
+    viewerPaintMs: paints.map(paint => paint - started),
+    viewers: viewers.length,
+    targetMs: 500,
+    note: "Browser click to the correct played position plus two animation frames in each viewer.",
+  }, null, 2);
+  await testInfo.attach("interruption-measurement", {
+    body: measurement,
+    contentType: "application/json",
+  });
   expect(Math.min(...paints)).toBeGreaterThanOrEqual(started);
   expect(clickToPaintMs).toBeLessThan(500);
   await expect(programme.getByTestId("analysis-board")).toHaveCount(0);
@@ -177,21 +196,7 @@ test("two programme viewers receive the played position immediately and highligh
   const snapshot = await (await request.get("/api/programme")).json();
   expect(snapshot.game.ply).toBe(19);
   expect(errors).toEqual([]);
-  const measurement = JSON.stringify(
-    {
-      clickToPaintMs,
-      viewers: 2,
-      targetMs: 500,
-      note: "Operator click to the played position in both browser viewers plus two animation frames. The visual highlight comes after the return.",
-    },
-    null,
-    2,
-  );
   await writeFile("docs/evidence/interruption.json", measurement + "\n");
-  await testInfo.attach("interruption-measurement", {
-    body: measurement,
-    contentType: "application/json",
-  });
   // Follow the same HTTP/SSE rehearsal through independent source returns.
   const newFen = await actual.getAttribute("data-fen");
   await expect(output).toContainText("+0.18", { timeout: 10000 });
