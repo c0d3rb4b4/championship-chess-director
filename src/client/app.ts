@@ -4,6 +4,7 @@ import { syncProgrammeCues } from "./programme-cues.js";
 import { bindDirection, directionControls, updateDirection } from "./direction-controls.js";
 import { bindProgrammeTheme, programmeThemeControls, updateProgrammeAudio, updateProgrammeAudioDevices, updateProgrammeTheme } from "./theme-controls.js";
 import { ProgrammeAudioInput, type AudioInputStatus } from "./programme-audio-input.js";
+import { ProgrammeMusic } from "./programme-music.js";
 import { musicTransport } from "./programme-music-transport.js";
 import { clearProgrammeBackdrop, setBackdropAudio, setProgrammeBackdrop } from "./programme-backdrop.js";
 import { liveView, livePanel, type BoardProgramme } from "./live-view.js";
@@ -28,6 +29,7 @@ import type {
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const operator = location.pathname === "/operator";
+const music = operator ? undefined : new ProgrammeMusic();
 const fixedPortrait = location.pathname === "/programmevertical";
 const pageTitle = operator ? "Control room" : fixedPortrait ? "Vertical programme" : "Programme";
 document.body.className = operator ? "operator-page" : "programme-page";
@@ -364,7 +366,7 @@ function operatorShell(): void {
   const input = new ProgrammeAudioInput(sendMusic, showAudioStatus);
   audioInput = input;
   const refreshAudioDevices = async () => updateProgrammeAudioDevices(app, await input.inputDevices());
-  showAudioStatus({ state: "idle", message: "Ambient motion · audio disconnected." });
+  showAudioStatus({ state: "idle", message: "External audio disconnected." });
   bindProgrammeTheme(app, theme => void changeAppearance({ command: "set-theme", value: theme }),
     preset => void changeAppearance({ command: "set-visualization", value: preset }), async (source, deviceId) => {
       if (!connected || !programmeAudioAvailable(latest)) return;
@@ -756,6 +758,7 @@ function accept(s: BroadcastSnapshot): void {
     const visualization = s.visualization ?? defaultMusicVisualization;
     const palette = s.pulsePalette ?? defaultPulsePalette;
     if (stage) {
+      music?.update(stage, s.streamId ?? "legacy", s.mode === "REAL" && s.state === "hold");
       if (stage.dataset.theme !== theme) stage.dataset.theme = theme;
       if (theme === "pulse") {
         if (stage.dataset.visualization !== visualization) stage.dataset.visualization = visualization;
@@ -766,7 +769,7 @@ function accept(s: BroadcastSnapshot): void {
       }
     }
     if (!programmeAudioAvailable(s)) setBackdropAudio(null);
-    if (stage && (s.mode === "DEMO" || s.state !== "hold")) setProgrammeBackdrop(stage, theme, visualization, s.musicTuning, s.pulsePhase, palette);
+    if (stage && (s.mode === "DEMO" || s.state !== "hold")) setProgrammeBackdrop(stage, theme, visualization, s.musicTuning, s.pulsePhase, palette, music?.readFrame);
     else clearProgrammeBackdrop();
     const appearanceOnlyCueUpdate = stage === previousStage &&
       (previous?.theme !== s.theme || previous?.pulsePalette !== s.pulsePalette || previous?.visualization !== s.visualization ||

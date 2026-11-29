@@ -691,3 +691,30 @@ p {
 .programme[data-theme="after-dark"] .panel-timer { background: var(--rule); }
 .programme[data-theme="after-dark"] .panel-timer i { background: var(--lime); }
 .programme[data-theme="after-dark"] .move-cue-ring { border-color: var(--red); }
+
+.programme .music-bubble, .programme .music-enable {
+  position: absolute;
+  z-index: 8;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 410px;
+  padding: 7px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: #16191f;
+  color: #f7f5ee;
+  font: 600 23px/1.15 var(--display);
+}
+.music-bubble { display: flex; align-items: baseline; gap: 10px; pointer-events: none; }
+.music-bubble span { flex: none; color: #d1ccd5; font-size: .78em; }
+.music-bubble strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-enable { cursor: pointer; }
+@media (prefers-reduced-motion: no-preference) {
+  .music-bubble:not([hidden]) { animation: music-appear 220ms ease-out; }
+  @keyframes music-appear { from { opacity: 0; } to { opacity: 1; } }
+}
+#app[data-orientation="portrait"] {
+  .music-bubble, .music-enable { top: 10px; max-width: 80%; font-size: 32px; padding: 4px 18px; }
+  .programme:has(:is(.music-bubble, .music-enable):not([hidden])) .programme-header { top: 59px; }
+}

@@ -70,9 +70,9 @@ export function programmeThemeControls(): string {
       <div class="music-actions">
         <button type="button" data-audio-action="disconnect" aria-disabled="true">Disconnect audio</button>
       </div>
-      <p id="programme-audio-status" role="status" aria-atomic="true" data-state="idle">No audio source connected. Ambient motion is on.</p>
+      <p id="programme-audio-status" role="status" aria-atomic="true" data-state="idle">External audio disconnected.</p>
       <p id="programme-audio-availability" hidden>Audio capture is available when the programme is connected and off HOLD.</p>
-      <p>Use a loopback input for desktop music. Keep this tab open while audio is connected.</p>
+      <p>Pulse follows tracks in the music folder automatically. With the folder empty, you can connect an external source and keep this tab open.</p>
     </div>
   </section>`;
 }
@@ -226,7 +226,7 @@ export function updateProgrammeAudio(app: HTMLElement, status: AudioInputStatus,
   const message = app.querySelector<HTMLElement>("#programme-audio-status")!;
   message.dataset.state = status.state;
   const text = status.state === "idle" && !capabilities.share && !capabilities.input
-    ? "Audio capture is unavailable in this browser. Ambient motion is on."
+    ? "External audio capture is unavailable in this browser."
     : status.message;
   if (message.textContent !== text) message.textContent = text;
 }

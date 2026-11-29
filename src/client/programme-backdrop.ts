@@ -10,6 +10,7 @@ const envelope = new Float32Array(musicEnvelopeCount);
 let level = 0;
 let incoming: { frame: MusicFrame; time: number } | undefined;
 let output: {
+  readMusic?: () => MusicFrame | undefined;
   stage: HTMLElement; theme: ProgrammeTheme; visualization: MusicVisualization;
   tuning: MusicTuning; phase: PulsePhaseAnchor; palette: PulsePalette; colours: PulseCanvasColours;
 } | undefined;
@@ -157,8 +158,8 @@ function paint(ctx: CanvasRenderingContext2D, timestamp: number) {
   }
   const wallMs = Date.now();
   ctx.clearRect(0, 0, width, height);
-  const packet = output?.theme === "pulse" && incoming && timestamp - incoming.time <= musicFrameTimeoutMs
-    ? incoming.frame : undefined;
+  const relayed = incoming && timestamp - incoming.time <= musicFrameTimeoutMs ? incoming.frame : undefined;
+  const packet = output?.theme === "pulse" ? output.readMusic?.() ?? relayed : undefined;
   const audioState = packet ? "active" : "ambient";
   if (canvas!.dataset.audio !== audioState) canvas!.dataset.audio = audioState;
   if (output?.theme === "meridian") {
@@ -208,7 +209,8 @@ function updateBackdrop() {
 }
 
 export function setProgrammeBackdrop(stage: HTMLElement, theme: ProgrammeTheme, visualization: MusicVisualization,
-  tuning: MusicTuning = defaultMusicTuning, phase: PulsePhaseAnchor = defaultPulsePhase, palette: PulsePalette = defaultPulsePalette): void {
+  tuning: MusicTuning = defaultMusicTuning, phase: PulsePhaseAnchor = defaultPulsePhase, palette: PulsePalette = defaultPulsePalette,
+  readMusic?: () => MusicFrame | undefined): void {
   const previous = output;
   const sameSurface = previous && previous.stage === stage && previous.theme === theme && previous.palette === palette;
   if (sameSurface && previous.visualization === visualization &&
@@ -217,7 +219,7 @@ export function setProgrammeBackdrop(stage: HTMLElement, theme: ProgrammeTheme, 
   const colours = theme === "pulse" && palette !== defaultPulsePalette
     ? sameSurface ? previous.colours : readPulseCanvasColours(stage)
     : defaultPulseCanvasColours;
-  output = { stage, theme, visualization, tuning, phase, palette, colours };
+  output = { stage, theme, visualization, tuning, phase, palette, colours, readMusic };
   updateBackdrop();
 }
 
