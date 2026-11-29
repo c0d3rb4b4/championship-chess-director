@@ -6,13 +6,15 @@ const media = "test-results/provider-screenshots/portrait";
 
 async function expectCanvas(page: Page, orientation: "portrait" | "landscape") {
   await expect(page.locator("#app")).toHaveAttribute("data-orientation", orientation);
-  const box = (await page.getByTestId("programme").boundingBox())!;
   const { width, height } = page.viewportSize()!;
   const ratio = orientation === "portrait" ? 9 / 16 : 16 / 9;
-  expect(box.width).toBeCloseTo(Math.min(width, height * ratio), 1);
-  expect(box.height).toBeCloseTo(Math.min(height, width / ratio), 1);
-  expect(box.x).toBeCloseTo((width - box.width) / 2, 1);
-  expect(box.y).toBeCloseTo((height - box.height) / 2, 1);
+  const canvasWidth = Math.min(width, height * ratio);
+  const canvasHeight = Math.min(height, width / ratio);
+  // Two viewports can share an orientation before the resize event updates the scale.
+  await expect.poll(() => page.getByTestId("programme").boundingBox()).toEqual({
+    width: expect.closeTo(canvasWidth, 1), height: expect.closeTo(canvasHeight, 1),
+    x: expect.closeTo((width - canvasWidth) / 2, 1), y: expect.closeTo((height - canvasHeight) / 2, 1),
+  });
 }
 
 test("programme follows the viewport and the dedicated portrait output stays centred in a wide source", async ({ page }) => {
