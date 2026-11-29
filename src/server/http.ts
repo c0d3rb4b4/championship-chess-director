@@ -6,6 +6,7 @@ import {
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Broadcast, CommandError, type BroadcastOptions } from "./broadcast.js";
+import { MusicRelay } from "./music-relay.js";
 import { Store } from "./store.js";
 import type { Command } from "../shared/types.js";
 
@@ -21,6 +22,7 @@ export function createBroadcastServer(options: {
 } & BroadcastOptions) {
   const store = new Store(options.dbPath);
   const clients = new Set<ServerResponse>();
+  const music = new MusicRelay(frame => writeToViewers(`event: music\ndata: ${JSON.stringify(frame)}\n\n`));
   let output: Broadcast;
   try {
     output = new Broadcast(store, options, broadcast);
@@ -28,10 +30,16 @@ export function createBroadcastServer(options: {
     store.close();
     throw error;
   }
+  function musicAvailable() {
+    return output.current.theme === "pulse" && (output.current.mode === "DEMO" || output.current.state !== "hold");
+  }
   function broadcast() {
+    music.expire(musicAvailable());
     if (!clients.size) return;
     const current = output.current;
-    const data = `id: ${current.sequence}\nevent: snapshot\ndata: ${JSON.stringify(current)}\n\n`;
+    writeToViewers(`id: ${current.sequence}\nevent: snapshot\ndata: ${JSON.stringify(current)}\n\n`);
+  }
+  function writeToViewers(data: string) {
     for (const client of clients) {
       if (client.writableLength > 256 * 1024) {
         client.destroy();
@@ -91,11 +99,13 @@ export function createBroadcastServer(options: {
         res.write(
           `retry: 1000\nid: ${current.sequence}\nevent: snapshot\ndata: ${JSON.stringify(current)}\n\n`,
         );
+        const frame = musicAvailable() && music.frame;
+        if (frame) res.write(`event: music\ndata: ${JSON.stringify(frame)}\n\n`);
         clients.add(res);
         res.on("close", () => clients.delete(res));
         return;
       }
-      if (req.method === "POST" && path === "/api/operator/command") {
+      if (req.method === "POST" && (path === "/api/operator/command" || path === "/api/operator/music")) {
         const origin = req.headers.origin;
         if (
           (origin && origin !== `http://${req.headers.host}`) ||
@@ -115,7 +125,20 @@ export function createBroadcastServer(options: {
             return;
           }
         }
-        let input: {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(body);
+        } catch {
+          json(res, 400, { error: "Invalid JSON command" });
+          return;
+        }
+        if (path === "/api/operator/music") {
+          music.receive(parsed, musicAvailable());
+          res.writeHead(204, { "Cache-Control": "no-store" });
+          res.end();
+          return;
+        }
+        const input = parsed as {
           id?: string;
           command?: string;
           value?: unknown;
@@ -125,12 +148,6 @@ export function createBroadcastServer(options: {
           epoch?: number;
           revision?: number;
         };
-        try {
-          input = JSON.parse(body);
-        } catch {
-          json(res, 400, { error: "Invalid JSON command" });
-          return;
-        }
         if (
           !input ||
           typeof input.id !== "string" ||
@@ -144,8 +161,8 @@ export function createBroadcastServer(options: {
         let duplicate: boolean;
         if (command === "select-game" || command === "enter-demo" || command === "clear-selection") {
           duplicate = output.select(id, command, selectionEpoch!, input.gameId);
-        } else if (command === "set-theme") {
-          duplicate = output.changeTheme(id, selectionEpoch!, input.value);
+        } else if (command === "set-theme" || command === "set-visualization") {
+          duplicate = output.changeAppearance(id, selectionEpoch!, command, input.value);
         } else if (command && ["hold","resume","delay","profile","auto","pause-auto","next","pin","feature","actual"].includes(command)) {
           duplicate = output.control(id, selectionEpoch!, command, input.value, input.root);
         } else if (command && commands.includes(command as Command)) {
@@ -161,6 +178,7 @@ export function createBroadcastServer(options: {
         "/programme": ["index.html", "text/html; charset=utf-8"],
         "/operator": ["index.html", "text/html; charset=utf-8"],
         "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+        "/music-clock.js": ["music-clock.js", "text/javascript; charset=utf-8"],
         "/styles.css": ["styles.css", "text/css; charset=utf-8"],
       };
       const flag = path.match(/^\/flags\/([a-z]{2})\.svg$/);

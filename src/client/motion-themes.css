@@ -1,0 +1,174 @@
+.programme[data-theme="meridian"] {
+  --paper: #edf9f4;
+  --ink: #102926;
+  --quiet: #b2cecc;
+  --rule: #385d5f;
+  --red: #ffa18b;
+  --theme-accent: #ffc788;
+  --theme-secondary: #8ae5d0;
+  --theme-light-card: #cfebe2;
+  --theme-dark-card: #173435;
+  --theme-panel: #13282ce8;
+  --theme-eval: #142e32;
+  --board-light: #c1dcd2;
+  --board-dark: #426d70;
+  --board-light-rule: #a4c5b9;
+  --board-dark-rule: #375d62;
+  --board-on-light: #204743;
+  --board-on-dark: #edf9f4;
+  --board-move-fill: #ffc788;
+  --board-move-stroke: #7b562c;
+  background: radial-gradient(ellipse at 91% 5%, #143d42, transparent 66%),
+    radial-gradient(ellipse at 16% 112%, #10343f, transparent 70%) #101c25;
+}
+
+.programme[data-theme="pulse"] {
+  --paper: #f0f2ff;
+  --ink: #1a2340;
+  --quiet: #c0c8e8;
+  --rule: #4a557b;
+  --red: #ff8590;
+  --theme-accent: #ff9dc5;
+  --theme-secondary: #a3baff;
+  --theme-light-card: #d9e2fa;
+  --theme-dark-card: #262e50;
+  --theme-panel: #1b233ee8;
+  --theme-eval: #232d4c;
+  --board-light: #bdcbe7;
+  --board-dark: #4a5f8e;
+  --board-light-rule: #a3b4d5;
+  --board-dark-rule: #40517b;
+  --board-on-light: #243557;
+  --board-on-dark: #f0f2ff;
+  --board-move-fill: #ffb5d2;
+  --board-move-stroke: #8b3d6c;
+  background: radial-gradient(ellipse at 80% -10%, #272f5f, transparent 64%),
+    radial-gradient(ellipse at 94% 115%, #322341, transparent 61%) #111523;
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) {
+  --chart-first: var(--theme-accent);
+  --chart-second: var(--theme-secondary);
+  --chart-third: var(--paper);
+  --chart-rule: var(--rule);
+}
+
+.programme-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(.programme-header, .live-mast, .slate-header) {
+  border-bottom: 2px solid var(--rule);
+  box-shadow: inset 0 -1px 0 #ffffff08;
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(.board-slug, .replay-tag, .variation-rail li.current) {
+  color: var(--ink);
+  background: var(--theme-accent);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(.demo-badge, .connection-banner) {
+  color: var(--ink);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(
+  .player, .live-player.white, .slate-player:first-child, .engine-sheet header,
+  .last-move, .analysis-region h2, .variation-rail header
+) {
+  background: var(--theme-light-card);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(
+  .player[data-side="b"], .live-player.black, .slate-player:not(:first-child)
+) {
+  color: var(--paper);
+  background: var(--theme-dark-card);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .player.running strong {
+  color: var(--ink);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .player[data-side="b"] .player-piece {
+  border-color: var(--quiet);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .player[data-side="b"].running strong {
+  color: var(--theme-accent);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(.plate-sheen, .plate-grain, .plate-fasteners) {
+  display: none;
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .chessboard {
+  background: var(--board-dark);
+  box-shadow: 0 0 0 1px var(--rule);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(
+  .engine-sheet, .pending-panel, .stat-panel, .variation-rail, .directed-panel > .recap-stats
+) {
+  background: var(--theme-panel);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .engine-sheet.sesse header {
+  box-shadow: inset 5px 0 var(--theme-accent);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .engine-sheet.leela header {
+  box-shadow: inset 5px 0 var(--theme-secondary);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(.live-lead, .recap-stats, .waiting-status, .slate-record) {
+  border-top-color: var(--theme-accent);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(
+  .current-think strong, .waiting-clock, .slate-record .result-value, .last-move + .analysis-status h2
+) {
+  color: var(--theme-secondary);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .stat-panel h2 {
+  border-bottom-color: var(--rule);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .stat-chart svg {
+  fill: var(--quiet);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(.stat-sub, .axis-label) {
+  color: var(--quiet);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .board-evaluation {
+  border-color: var(--rule);
+  background: repeating-linear-gradient(135deg, var(--theme-eval) 0 5px, var(--theme-dark-card) 5px 10px);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(.board-evaluation:has(i), .board-evaluation b, .board-eval-source) {
+  background: var(--theme-eval);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .panel-timer {
+  background: var(--rule);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .panel-timer i {
+  background: var(--theme-accent);
+}
+
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) .move-cue-ring {
+  border-color: var(--red);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .programme-backdrop { display: none; }
+}

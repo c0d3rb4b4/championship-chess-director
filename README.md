@@ -16,7 +16,19 @@ npm run dev
 
 The server binds to loopback only. Keep it running while using OBS. `npm run dev` builds both bundles and starts the persistent server; rerun it after code changes. For a built checkout, `npm start` starts without rebuilding. `PORT=3100 npm run dev` selects another port.
 
-Under **Programme theme** in `/operator`, choose **Classic** for the original silver and graphite look or **After Dark** for violet and lime. The change applies immediately to the preview and all open programme windows, including OBS. It carries across games and server restarts.
+## Programme themes and music
+
+Choose a **Programme theme** in `/operator`. **Classic** uses silver and graphite, **After Dark** uses violet and lime, **Meridian** has a slow teal aurora, and **Pulse** uses cobalt and rose with a music-reactive background. Changes apply immediately to the preview and all open programme windows, including OBS. The theme and visualizer choices carry across games and server restarts.
+
+1. Choose **Pulse**, then select **Spectrum** (frequency bars), **Waveform** (an audio-energy ribbon) or **Orbit** (a radial halo).
+2. For music in your browser, click **Share tab audio**, select the music tab, and enable audio sharing if the picker offers it. For a desktop player or a mixer, select an audio input and click **Connect audio input**. A virtual loopback input can deliver audio from another app. Device names may appear after you grant permission. [Browser audio-sharing behavior](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia)
+3. Keep `/operator` open while the source is connected. Bring it to the foreground if browser throttling slows the response. Mix the music into your stream through an OBS audio source. The programme browser source stays silent. [OBS audio sources](https://obsproject.com/kb/audio-sources/)
+
+On macOS, BlackHole is one option for routing music from a desktop player to the browser's **Audio input** selector. A Multi-Output Device can also send the music to your speakers or headphones. [BlackHole setup](https://github.com/ExistentialAudio/BlackHole/wiki/Use-BlackHole-as-a-Virtual-Microphone)
+
+Pulse falls back to ambient motion if you disconnect, close the control room or lose audio capture. When the operating system requests reduced motion, both animated themes use a static background. The control room keeps the audio and shared screen content local to the tab, passing only short-lived frequency and volume summaries to the loopback programme server.
+
+The bundled visualizers use Web Audio for analysis and Canvas for rendering. To add another built-in preset, register it in `src/shared/themes.ts` and implement its renderer in `src/client/programme-backdrop.ts`. Web Audio is a W3C standard. MilkDrop is an established preset format with open-source engines such as Butterchurn for WebGL and projectM for native apps. The bundled picker lists the app's own presets. [Web Audio API](https://www.w3.org/TR/webaudio/) · [Butterchurn](https://github.com/jberg/butterchurn) · [projectM](https://github.com/projectM-visualizer/projectm)
 
 ## Select a championship game
 

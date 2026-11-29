@@ -21,5 +21,6 @@ await build({
   sourcemap: true,
 });
 await copyFile("src/client/index.html", "dist/public/index.html");
+await copyFile("src/client/music-clock.js", "dist/public/music-clock.js");
 await cp("node_modules/flag-icons/flags/4x3", "dist/public/flags", { recursive: true });
 await copyFile("node_modules/flag-icons/LICENSE", "dist/public/flags/LICENSE");
