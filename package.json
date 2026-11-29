@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "chess.js": "1.4.0",
+    "music-metadata": "13.0.3",
     "stockfish.wasm": "0.10.0"
   },
   "devDependencies": {

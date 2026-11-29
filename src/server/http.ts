@@ -6,6 +6,7 @@ import {
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Broadcast, CommandError, type BroadcastOptions } from "./broadcast.js";
+import { readMusicFolder, serveMusicTrack } from "./music-folder.js";
 import { MusicRelay } from "./music-relay.js";
 import { Store } from "./store.js";
 import type { Command } from "../shared/types.js";
@@ -19,7 +20,16 @@ const commands: Command[] = [
 export function createBroadcastServer(options: {
   dbPath: string;
   publicDir: string;
+  musicDir?: string;
 } & BroadcastOptions) {
+  const musicDir = options.musicDir ?? resolve("music");
+  let playlist: ReturnType<typeof readMusicFolder> | undefined;
+  function getPlaylist() {
+    return playlist ??= readMusicFolder(musicDir).catch(error => {
+      playlist = undefined;
+      throw error;
+    });
+  }
   const store = new Store(options.dbPath);
   const clients = new Set<ServerResponse>();
   const music = new MusicRelay(frame => writeToViewers(`event: music\ndata: ${JSON.stringify(frame)}\n\n`));
@@ -83,6 +93,16 @@ export function createBroadcastServer(options: {
       }
       if (req.method === "GET" && path === "/api/programme") {
         json(res, 200, output.current);
+        return;
+      }
+      if (req.method === "GET" && path === "/api/music") {
+        json(res, 200, await getPlaylist());
+        return;
+      }
+      if ((req.method === "GET" || req.method === "HEAD") && path.startsWith("/music/")) {
+        const track = (await getPlaylist()).tracks.find(track => track.url === path);
+        if (track) await serveMusicTrack(req, res, musicDir, track);
+        else json(res, 404, { error: "Track not found" });
         return;
       }
       if (req.method === "GET" && path === "/api/operator") {

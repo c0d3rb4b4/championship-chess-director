@@ -56,7 +56,7 @@ export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThi
     status = 200;
   }
   score(["e4"]);
-  const launch = () => createBroadcastServer({ dbPath, cataloguePath, delayMs: delay, pollMs, publicDir: resolve("dist/public"),
+  const launch = () => createBroadcastServer({ dbPath, musicDir: join(directory, "music"), cataloguePath, delayMs: delay, pollMs, publicDir: resolve("dist/public"),
     wallNow: () => now,
     request: async input => {
       const url = new URL(String(input));

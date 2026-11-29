@@ -1,6 +1,6 @@
 # Championship Chess Director
 
-A silent, OBS-ready chess programme with a separate local control room. Take a championship round once and close the control room. The server directs the actual board, eligible analysis, statistics, result and replay for every viewer. A separate **DEMO** rehearsal includes animated boards, clocks and engine statistics.
+An OBS-ready chess programme with optional music and a separate local control room. Take a championship round once and close the control room. The server directs the actual board, eligible analysis, statistics, result and replay for every viewer. A separate **DEMO** rehearsal includes animated boards, clocks and engine statistics.
 
 ## Run locally
 
@@ -21,15 +21,19 @@ The server binds to loopback only. Keep it running while using OBS. `npm run dev
 
 Choose a **Programme theme** in `/operator`. **Classic** uses silver and graphite, **After Dark** uses violet and lime, **Meridian** has a slow teal aurora, and **Pulse** has a music-reactive background with selectable colours. Changes apply immediately to the preview and all open programme windows, including OBS. The theme, palette and visualizer choices carry across games and server restarts.
 
-1. Choose **Pulse**. Use **Colour palette** to switch between **Cobalt & Rose**, the darker Classic-inspired **Graphite**, and the warm copper tones of **Ember**. Each palette works with **Spectrum** (frequency bars), **Waveform** (an audio-energy ribbon) and **Orbit** (a radial halo).
-2. For music in your browser, click **Share tab audio**, select the music tab, and enable audio sharing if the picker offers it. For a desktop player or a mixer, select an audio input and click **Connect audio input**. A virtual loopback input can deliver audio from another app. Device names may appear after you grant permission. [Browser audio-sharing behavior](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia)
-3. Keep `/operator` open while the source is connected. Bring it to the foreground if browser throttling slows the response. Mix the music into your stream through an OBS audio source. The programme browser source stays silent. [OBS audio sources](https://obsproject.com/kb/audio-sources/)
+Put audio files directly in the repository’s `music/` folder and restart the server after changing the files. Both programme URLs play the folder in a loop, in natural filename order (for example, `2` before `10`). MP3, M4A, Ogg/Opus, FLAC, WAV, AAC and audio WebM are supported when the file has a readable duration and the browser can decode it. The folder starts empty.
+
+Each programme window joins the current song at the same point. If a window cannot play a track, it stays silent for that slot and joins the next track on schedule. A failed file is tried again on the next loop. The operator preview follows silently. A small **Now playing** bubble shows the track title for ten seconds when playback starts. It uses the filename without its extension when the track has no title tag. If your browser blocks autoplay, click **Play music** once in that programme window. Emergency HOLD silences the playlist until the programme resumes.
+
+Choose **Pulse** to have the background respond directly to the playing track. **Colour palette** switches between **Cobalt & Rose**, the darker **Graphite**, and **Ember**. Each works with **Spectrum** (frequency bars), **Waveform** (an audio-energy ribbon) and **Orbit** (a radial halo).
+
+With the folder empty, you can use an external source for Pulse. In `/operator`, click **Share tab audio** and enable audio sharing in the picker, or select an input and click **Connect audio input**. Keep the operator tab open for capture and mix that external audio into OBS separately. [Browser audio sharing](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia)
 
 Use **Sensitivity** to adjust how strongly the visuals react to the music. Use **Dynamism** to slow and smooth the motion or make it faster and more responsive. Changes take effect in the preview and programme when you release a slider. Both settings carry across Pulse presets and server restarts. **Reset tuning** restores 100% for both.
 
 On macOS, BlackHole is one option for routing music from a desktop player to the browser's **Audio input** selector. A Multi-Output Device can also send the music to your speakers or headphones. [BlackHole setup](https://github.com/ExistentialAudio/BlackHole/wiki/Use-BlackHole-as-a-Virtual-Microphone)
 
-Pulse falls back to ambient motion if you disconnect, close the control room or lose audio capture. When the operating system requests reduced motion, both animated themes use a static background. The control room keeps the audio and shared screen content local to the tab, passing only short-lived frequency and volume summaries to the loopback programme server.
+When neither playlist music nor external audio is available, Pulse uses ambient motion. When the operating system requests reduced motion, both animated themes use a static background. The control room keeps the audio and shared screen content local to the tab, passing only short-lived frequency and volume summaries to the loopback programme server.
 
 The bundled visualizers use Web Audio for analysis and Canvas for rendering. To add another built-in preset, register it in `src/shared/themes.ts` and implement its renderer in `src/client/programme-backdrop.ts`. Web Audio is a W3C standard. MilkDrop is an established preset format with open-source engines such as Butterchurn for WebGL and projectM for native apps. The bundled picker lists the app's own presets. [Web Audio API](https://www.w3.org/TR/webaudio/) · [Butterchurn](https://github.com/jberg/butterchurn) · [projectM](https://github.com/projectM-visualizer/projectm)
 
@@ -97,7 +101,7 @@ Run the app on the same machine as OBS. For simultaneous broadcasts, use a Brows
 1. Add a **Browser** source with **Local file** off. Enter the URL and dimensions for that canvas. Enable **Use custom frame rate**, set **FPS** to **30** and fit the source to the scene.
 2. Leave **Shutdown source when not visible** and **Refresh browser source when scene becomes active** unchecked to preserve continuity.
 3. Choose a game once in `/operator`. Use **Preview format** to inspect either output. The vertical layout places analysis and statistics below the live board. During an engine line, the actual board and move list sit above the larger analysis board.
-4. Configure each stream destination in your broadcasting software. Both programme sources are silent. Mix any music separately.
+4. Configure each stream destination in your broadcasting software. For folder music, enable **Control audio via OBS** on the Browser source and route its audio to the stream. If both formats share an audio mix, include only one programme source in that mix to avoid doubling the music.
 
 The property names and their effects are documented in [OBS Browser Source](https://obsproject.com/kb/browser-source). The application needs no OBS control permissions. Actual OBS capture performance has not yet been benchmarked.
 
