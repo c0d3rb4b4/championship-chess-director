@@ -148,3 +148,22 @@
     bottom: 56px;
   }
 }
+
+#app[data-orientation="portrait"] {
+  .pre-game, .live-round { padding: 32px 48px 88px; }
+  .live-mast { font-size: var(--secondary); line-height: 1; }
+  .live-mast strong { font-size: var(--primary); }
+  .live-player, .waiting-replay .live-player { font-size: var(--primary); gap: 12px; }
+  .live-player span, .waiting-start, .previous-result, .live-lead p,
+  .recap-detail span, .waiting-replay-heading { font-size: var(--secondary); }
+  .live-player > strong { min-width: 0; overflow-wrap: anywhere; }
+  .live-player time { white-space: nowrap; }
+  .waiting-replay { width: 710px; margin-left: 110px; }
+  .waiting-replay-heading { flex-wrap: wrap; }
+  .waiting-replay .replay-tag, .recap-detail strong { font-size: var(--primary); }
+  .live-board-stack { width: 654px; margin: 70px 0 0 100px; }
+  .live-sheet .phone-chart { max-width: none; margin: 8px 0; }
+  .live-sheet .game-numbers :is(th,td) { padding-block: 4px; }
+  .live-sheet .phone-chart + .axis-label { display: none; }
+  .pre-game .live-player span { flex-basis: 125px; }
+}

@@ -1,3 +1,4 @@
+import { isPortrait } from "./orientation.js";
 import type { leelaEvaluation } from "./leela-evaluation.js";
 import type { BoardFrame, RealProgramme, SelectionControls } from "../shared/types.js";
 import { board, escape as e } from "./board.js";
@@ -70,7 +71,7 @@ export function evaluationBar(score: string, pawns: number | undefined, turn: st
   const fill = fallback?.whitePercent ?? share;
   return `<aside class="board-evaluation" role="img" aria-label="${source} · ${scope} · ${metric}: ${e(label)}">
     ${fill === undefined ? "" : `<i style="height:${fill}%"></i>`}
-    <span class="board-eval-readout"><span class="board-eval-source">${fallback ? "LC0" : "SF"}</span><b>${e(boardScore)}</b></span></aside>`;
+    <span class="board-eval-readout"><span class="board-eval-source">${fallback ? "LC0" : "SF"}</span><b>${e(boardScore)}</b><small class="rail-unit">${fallback ? (fallback.compactScore ? "expected" : "1M eval") : pawns !== undefined ? "pawns" : fill === undefined ? "pending" : ""}</small></span></aside>`;
 }
 function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
   const pawns = score && /^[+−-]?\d+(?:\.\d+)?$/.test(score) ? Number(score.replace("−", "-")) : undefined;
@@ -115,7 +116,7 @@ function liveGame(s: RealProgramme, connected: boolean) {
       ${recap ? `data-recap-page="${recap.page}"` : ""}
       ${playback ? `data-replay-game="${e(playback.gameId)}" data-replay-ply="${playback.ply}"` : ""}>
     <header class="live-mast"><span>${e(s.eventName)}</span>${playback
-      ? '<strong class="replay-tag">REPLAY</strong>'
+      ? (isPortrait() ? "" : '<strong class="replay-tag">REPLAY</strong>')
       : `<strong>${final && recap && recap.page !== "result" ? `Final score · ${e(resultLabel(final))}`
         : final ? "Final result" : "Game in progress"}</strong>`}</header>
     <div class="live-board-stack">${livePlayer(game, "black", playback ? undefined : position.clocks?.blackMs)}${playback ? archivedBoard(playback.frame, recap?.boardScore, true) : `<div class="final-actual-board">${archivedBoard(position.actual, recap?.boardScore, false)}</div>`}${livePlayer(game, "white", playback ? undefined : position.clocks?.whiteMs)}</div>

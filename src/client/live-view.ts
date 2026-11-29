@@ -1,3 +1,4 @@
+import { isPortrait } from "./orientation.js";
 import type { ClockReading, EngineView, LivePanel, ProgrammeSnapshot, RealProgramme } from "../shared/types.js";
 import { escape as e } from "./board.js";
 import { currentThink, recapTime, recapEvaluation, numbersPanel } from "./statistics.js";
@@ -43,5 +44,5 @@ export function livePanel(s: BoardProgramme): string | undefined {
       wdl: s.real?.analysis?.leela?.wdl ?? samples[i].wdl };
     return recapEvaluation({ ...facts, samples, page: "evaluation" });
   }
-  if (s.panel === "numbers") return numbersPanel(facts.white, facts.black);
+  if (s.panel === "numbers") return numbersPanel(facts.white, facts.black, isPortrait() ? facts.opening : undefined);
 }

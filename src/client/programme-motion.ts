@@ -118,11 +118,11 @@ export function switchSpotlight(
   const leaving = programme.querySelector<HTMLElement>(
     spotlight ? ".comparison-panel:not([data-departing])" : ".spotlight-layer",
   )!;
-  const from = motion === "cut" ? undefined : actual.getBoundingClientRect();
+  const from = motion === "cut" ? undefined : board.getBoundingClientRect();
   const leavingStart = pose(leaving);
   cutProgrammeMotion(leaving);
 
-  if (motion === "interruption" && programme.dataset.state === "underway") {
+  if (motion === "interruption" && (programme.dataset.state === "underway" || programme.parentElement?.dataset.orientation === "portrait")) {
     leaving.querySelectorAll(".analysis-board, .variation-rail").forEach(node => node.replaceChildren());
   }
   actual.classList.toggle("large-actual", !spotlight);
@@ -148,11 +148,23 @@ export function switchSpotlight(
   const line = (spotlight ? incoming : leaving).querySelector<HTMLElement>(".analysis-region")!;
   const outside = offstage(programme, line);
   if (canvasScale > 0 && to.width > 0) {
-    const x = (from.left - to.left) / canvasScale;
-    const y = (from.top - to.top) / canvasScale;
+    // The portrait player rows reflow when the board shrinks. Anchor the
+    // transform to the played squares, including on a mid-flight reversal.
+    const targetBoard = board.getBoundingClientRect();
+    const ratio = from.width / targetBoard.width;
+    const x = (from.left - to.left - (targetBoard.left - to.left) * ratio) / canvasScale;
+    const y = (from.top - to.top - (targetBoard.top - to.top) * ratio) / canvasScale;
     const layoutWidth = actual.offsetWidth * canvasScale;
+    if (programme.parentElement?.dataset.orientation === "portrait") {
+      // The rail label sits above the squares. Keep its upper edge below the
+      // programme header while the compact board expands to its starting pose.
+      const readout = actual.querySelector<HTMLElement>(".board-eval-readout")!;
+      animate(readout, [{ transform: `scale(${1 / ratio})` }, { transform: "none" }], travel, startTime);
+      if (spotlight) animate(actual.querySelector(".board-slug")!,
+        [{ opacity: 0, offset: 0 }, { opacity: 0, offset: .66 }, { opacity: 1 }], travel, startTime);
+    }
     animate(actual, [
-      { transform: `translate(${x}px, ${y}px) scale(${from.width / layoutWidth})` },
+      { transform: `translate(${x}px, ${y}px) scale(${ratio * to.width / layoutWidth})` },
       { transform: `translate(0, 0) scale(${to.width / layoutWidth})` },
     ], travel, startTime);
   }

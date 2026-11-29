@@ -1,68 +1,116 @@
-/* The live board holds its place above the rotating analysis and statistics. */
+/* Canvas units, measured after fitting the full broadcast to a 320px phone. */
 #app[data-orientation="portrait"] {
+  --secondary: 42px;
+  --primary: 49px;
+  --focal: 64px;
+  .programme { font-family: var(--display); }
   .programme-header {
-    inset: 30px 52px auto;
-    height: auto;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 5px 16px;
-    padding-bottom: 10px;
+    inset: 15px 48px auto; height: auto; min-height: 70px; align-items: start;
+    padding: 0 0 8px; border-bottom: 2px solid var(--rule);
   }
-  .event { display: contents; }
-  .event h1 { white-space: normal; line-height: 1.05; }
-  .event p { grid-area: 2 / 1 / auto / -1; margin: 0; }
-  .broadcast-label { grid-area: 1 / 2; justify-self: end; }
-  .broadcast-label strong { font-size: 29px; }
-
-  .large-actual { top: 138px; left: 184px; }
-  .mini-actual { top: 150px; left: 92px; transform: scale(calc(476 / 768)); }
-  .mini-actual .player-name { font-size: 38px; }
-  .mini-actual .board-slug { font-size: 28px; height: 35px; }
-  .mini-actual .board-eval-readout { font-size: 26px; }
-  .mini-actual .board-eval-source { font-size: 22px; }
-
+  .event { display: block; }
+  .event p { line-height: 1; margin: 4px 0 0; }
+  .event h1 { font-size: var(--focal); line-height: 1; }
+  .event p, .programme .demo-badge, .broadcast-label strong { font-size: var(--primary); }
+  .large-actual { top: 234px; left: 206px; width: 650px; }
+  .large-actual .board-slug, .mini-position { display: none; }
+  .players { gap: 4px; grid-template-columns: minmax(0, 1fr); }
+  .player { height: auto; min-height: 66px; padding: 4px 12px; gap: 8px; }
+  .player-identity { gap: 8px; }
+  .player-name { font: 700 var(--primary)/1 var(--display); white-space: normal; overflow-wrap: anywhere; }
+  .player strong { font-size: var(--primary); }
+  .actual-board-wrap { width: 100%; height: auto; aspect-ratio: 1; }
+  .board-evaluation { width: 30px; }
+  .board-eval-readout { padding: 3px 6px; font-size: var(--primary); transform-origin: bottom right; }
+  .board-eval-source { font-size: var(--secondary); }
   .comparison-panel {
-    inset: 1076px 52px 150px;
-    width: auto;
-    height: auto;
-    grid-auto-rows: minmax(0, 1fr);
-    gap: 20px;
+    inset: 1008px 40px 160px; height: auto; width: auto;
+    grid-auto-rows: max-content; align-content: start; gap: 16px;
   }
-  .engine-sheet header { min-height: 96px; padding: 10px 24px; gap: 18px; }
-  .engine-sheet table { margin-top: 4px; }
-  .engine-sheet table thead th { height: 36px; }
-  .engine-sheet table tbody :is(td, th) { height: 50px; }
-  .engine-sheet table tr > :nth-child(3) { white-space: normal; }
-  .comparison-panel > :is(.stat-panel, .recap-stats) { margin: 0; padding: 20px 32px; }
-  .comparison-panel :is(.stat-panel, .recap-stats) h2 { font-size: 46px; padding-bottom: 10px; }
-  .comparison-panel .stat-chart { margin-top: 8px; }
-  .comparison-panel .legend { font-size: 23px; }
-  .comparison-panel .recap-sub { margin: 0; }
-  .directed-panel .recap-stats h2 { padding-bottom: 0; }
-  .directed-panel .stat-chart { max-width: 860px; margin-inline: auto; }
-  .time-totals { padding: 18px 0; }
-
-  /* A compact live board and its variation score occupy the top row. */
-  .analysis-region { top: 800px; left: 90px; width: 900px; }
-  .analysis-board { width: 100%; height: auto; aspect-ratio: 1; margin-top: 12px; }
-  .variation-rail { top: 180px; left: 606px; width: 422px; }
-  .variation-rail header { padding: 18px 20px; }
-  .variation-rail ol { padding: 6px 12px 12px; }
-  .variation-rail li { padding: 14px 9px; font-size: 32px; }
-  .programme:has(.actual-game) .panel-timer { inset: auto 52px 134px; }
-
-  /* Both move formats fit here: ten single plies in live play or five demo pairs. */
+  .phone-engine { padding-bottom: 6px; }
+  .phone-engine header {
+    display: grid; grid-template-columns: auto 1fr auto; align-items: baseline;
+    min-height: 0; padding: 8px 18px; gap: 2px 14px;
+  }
+  .phone-engine header > h2 { font-size: var(--primary); }
+  .phone-engine header > p { grid-column: 2; margin: 0; font-size: var(--secondary); }
+  .phone-engine header :is(.leela-eval,.pawn-score) { grid-area: 1 / 3; width: auto; }
+  .phone-engine header :is(.pawn-score,.leela-eval) span { font-size: var(--secondary); }
+  .phone-engine header :is(.pawn-score,.leela-eval) strong { font-size: var(--focal); }
+  .phone-engine :is(.pawn-bar,.eval-track,.wdl-bar) { height: 6px; margin-top: 2px; }
+  .phone-engine header .wdl { grid-area: 2 / 1 / auto / -1; margin-top: 4px; }
+  .phone-engine .wdl-values div { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
+  .phone-engine :is(.wdl-values span,.outcome-scope) { font-size: var(--secondary); }
+  .phone-engine .wdl-values strong { font-size: var(--primary); }
+  .phone-engine table { margin: 2px 18px 0; width: calc(100% - 36px); }
+  .phone-engine table tbody tr > * { height: 56px; white-space: normal; font-size: var(--secondary); }
+  .phone-engine table tbody th { width: 22%; color: inherit; font-size: var(--primary); }
+  .phone-engine table tbody tr:first-child th { font-size: var(--focal); }
+  .phone-engine table tbody td:nth-child(2) { width: auto; }
+  .phone-engine table tbody td:last-child { width: 22%; font-size: var(--primary); }
+  .phone-engine tbody tr:only-child th { font-size: 76px; }
+  .comparison-panel > :is(.stat-panel,.recap-stats) { padding: 14px 20px; margin: 0; }
+  .stat-panel h2, .recap-stats h2 { font-size: var(--primary); padding-bottom: 4px; }
+  .comparison-panel :has(> .phone-chart) > :is(h2,.recap-sub,.axis-label),
+  .live-sheet :has(> .phone-chart) > :is(.recap-sub,.axis-label) { display: none; }
+  .phone-chart { margin: 4px 0 12px; max-width: none; font-size: var(--secondary); line-height: 1.04; }
+  .chart-heading { font-weight: bold; font-size: var(--primary); }
+  .chart-heading b { float: right; font-size: var(--focal); line-height: .9; }
+  .phone-chart svg { width: 100%; font: 45px var(--display); }
+  .phone-legend { display: flex; justify-content: space-between; gap: 8px; }
+  .phone-legend span { white-space: nowrap; }
+  .phone-legend b { font-size: var(--primary); }
+  .phone-legend i { display: inline-block; vertical-align: middle; margin-right: 5px; width: 23px; border-top: 6px solid var(--line); }
+  .phone-legend span:nth-child(2) i { border-top-style: dashed; }
+  .phone-legend span:nth-child(3) i { border-top-style: dotted; }
+  .time-totals, .recap-time-totals { padding: 8px 0; margin: 0; }
+  .time-totals div { gap: 2px; }
+  .time-totals div, .recap-time-totals :is(span,small), .current-think span { font-size: var(--secondary); }
+  .time-totals strong, .recap-time-totals strong, .current-think strong { font-size: var(--focal); }
+  .current-think { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; margin: 4px 0; }
+  .game-numbers table { margin-top: 6px; }
+  .game-numbers table :is(th,td) { padding: 4px 10px; }
+  .game-numbers table :is(thead th,tbody th) { font-size: var(--secondary); }
+  .game-numbers table tbody td { font-size: var(--primary); }
+  .mini-actual { top: 190px; left: 173px; width: 422px; transform: none; }
+  .mini-actual .board-slug { height: auto; font-size: var(--primary); margin-bottom: 6px; }
+  .mini-actual .player { flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+  .mini-actual .player-identity { width: 100%; }
+  .mini-actual .player strong { margin-left: auto; }
+  .mini-actual .player-piece { display: none; }
+  .analysis-region { top: 938px; left: 132px; width: 816px; }
+  .analysis-region h2 { height: auto; font-size: var(--primary); padding: 3px 12px; }
+  .analysis-board { width: 100%; height: auto; aspect-ratio: 1; margin-top: 6px; }
+  .variation-rail { top: 238px; left: 620px; width: 420px; }
+  .variation-rail header { padding: 10px 16px; }
+  .variation-head { flex-wrap: wrap; }
+  .variation-head :is(h2,strong) { font-size: var(--primary); }
+  .variation-rail header span { font-size: var(--secondary); }
+  .variation-rail ol { grid-template-columns: 1fr; padding: 0 10px 8px; }
+  .variation-rail li { font-size: var(--secondary); padding: 8px 14px; }
+  .variation-rail li.current { font-size: var(--focal); }
+  .programme:has(.actual-game) .panel-timer { inset: auto 42px 139px; }
+  .programme:has(.spotlight-layer) .panel-timer { bottom: 92px; }
   .played-moves {
-    inset: auto 52px 30px;
-    height: 92px;
-    align-content: start;
-    display: grid;
-    gap: 4px;
-    padding-top: 7px;
+    inset: auto 40px 72px; height: 62px; gap: 16px; padding: 0;
+    font-family: var(--display); align-items: center;
   }
-  .played-moves h2 { font-size: 22px; }
-  .played-moves ol { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 2px; }
-  .played-moves li { font-size: 25px; gap: 6px; padding: 0 8px; }
-  .played-moves li span { font-size: 20px; }
-  .played-moves li:nth-child(5n + 1) { border: 0; padding-left: 0; }
+  .played-moves h2, .played-moves li span { font-size: var(--secondary); }
+  .played-moves li { gap: 4px; padding: 0 9px; font-size: var(--primary); white-space: nowrap; }
+  .played-moves li:last-child b { color: var(--paper); }
+  .programme:has(.spotlight-layer) .played-moves { bottom: 24px; }
+  .programme:has(.spotlight-layer) .played-moves { background: #151515; }
+  .analysis-status :is(span,h2), .last-move span { font-size: var(--secondary); }
+  .connection-banner { height: auto; font-size: var(--primary); }
+  .actual-game { anchor-name: --actual; }
+  .actual-game .board-evaluation { right: 101.041667%; }
+  .rail-unit:not(:empty) { display: block; font-size: var(--secondary); }
+  .comparison-panel { top: max(1040px, calc(anchor(--actual bottom) + 12px)); }
+  .large-actual .player-name { flex: 1; }
+
+  .phone-engine tbody tr:first-child th { font-weight: 800; }
+  .live-mast .replay-tag { font-size: var(--primary); }
+  .phone-engine caption, .engine-absence { font-size: var(--secondary); line-height: 1.1; color: var(--quiet); text-align: left; }
+  .phone-engine caption { padding-top: 4px; }
+  .engine-absence { padding: 10px 18px; background: #202020; }
 }

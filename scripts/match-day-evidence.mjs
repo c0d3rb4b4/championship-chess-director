@@ -51,6 +51,11 @@ for (const [label, stem] of [
   report.push(`| ${label} | ${media(stem + "-1080.jpg", 1920, 1080)} | ${media(stem + "-720.jpg", 1280, 720)} |`);
 }
 
+report.push("", "## Portrait phone review", "", "| Scene | 320 px | 360 px | 390 px |", "|---|---|---|---|");
+for (const scene of ["live", "sparse", "spotlight", "live-history", "long-history", "time", "numbers", "waiting", "result", "recap-replay"]) {
+  const links = [320, 360, 390].map(w => media(`phone/${scene}-${w}.jpg`, w, Math.round(w*16/9)));
+  report.push(`| ${scene} | ${links.join(" | ")} |`);
+}
 report.push("", "## Silent transitions", "");
 for (const name of ["auto-rotation", "auto-entrance", "auto-return", "auto-interrupt", "auto-move-cue", "g4-opening-takeover", "g2-confirmed-result", "g3-result-to-recap"]) {
   report.push("- " + media(`videos/${name}-720p.mp4`, 1280, 720));
@@ -59,7 +64,7 @@ for (const name of ["auto-rotation", "auto-entrance", "auto-return", "auto-inter
 report.push("- Portrait spotlight and played move " + media("videos/06-portrait-spotlight-interruption-720p.mp4", 720, 1280));
 
 report.push("", "## Eligible release to browser paint (ms)", "",
-  "| Transition | Delay | 1080p | 720p | Preview |", "|---|---|---|---|---|");
+  "| Transition | Delay | 1080p | 720p | Vertical | Preview |", "|---|---|---|---|---|---|");
 for (const [label, folder] of [["Opening", "g4"], ["Final move and result", "g5/result"]]) {
   for (const delay of [0, 60]) {
     const file = `${folder}/paint-D${delay}.json`;
@@ -67,7 +72,7 @@ for (const [label, folder] of [["Opening", "g4"], ["Final move and result", "g5/
     if (![hd, sd, preview].every(ms => Number.isFinite(ms) && ms >= 0 && ms < 500)) {
       throw Error(`Missing or late paint in ${file}`);
     }
-    report.push(`| [${label}](${file}) | ${delay} s | ${hd} | ${sd} | ${preview} |`);
+    report.push(`| [${label}](${file}) | ${delay} s | ${hd} | ${sd} | — | ${preview} |`);
   }
 }
 for (const seconds of [0, 60]) {
@@ -75,7 +80,7 @@ for (const seconds of [0, 60]) {
   const rows = JSON.parse(readFileSync(join(directory,file),"utf8"));
   if (rows.length !== 8 || !["emphasis","comparison","time","history","numbers","entrance","PV step","exit"].every(label => rows.some(r => r.label === label))) throw Error("Incomplete live interrupt matrix");
   for (const row of rows) {
-    if (row.paints.length !== 3 || row.paints.some(ms => !(ms >= 0 && ms < 500))) throw Error("Late live move");
+    if (row.paints.length !== 4 || row.paints.some(ms => !(ms >= 0 && ms < 500))) throw Error("Late live move");
     report.push(`| [${row.label}](${file}) | ${seconds} s | ${row.paints.join(" | ")} |`);
   }
 }

@@ -1,3 +1,4 @@
+import { isPortrait } from "./orientation.js";
 import { leelaEvaluation, leelaWdlScore } from "./leela-evaluation.js";
 import { evaluationBar, pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
 import { syncProgrammeCues } from "./programme-cues.js";
@@ -58,13 +59,16 @@ function shortTime(ms: number): string {
 function player(s: BoardProgramme, side: "w" | "b"): string {
   const white = side === "w";
   const name = white ? s.game.white : s.game.black;
+  const words = name.trim().split(/\s+/);
+  const displayName = isPortrait() && name.length > 18 && words.length > 1
+    ? [words[0][0] + ".", ...words.slice(1)].join(" ") : name;
   const country = white ? s.game.whiteCountry : s.game.blackCountry;
   const ms = white ? s.clocks?.whiteMs : s.clocks?.blackMs;
   const flag = country && /^[A-Z]{2}$/.test(country)
     ? `<img class="player-flag" src="/flags/${country.toLowerCase()}.svg" alt="${country}">`
     : "";
   return `<div class="player${s.game.turn === side ? " running" : ""}" data-side="${side}" role="group" aria-label="${white ? "White" : "Black"}">
-      <span class="player-identity"><i class="player-piece" aria-hidden="true"></i>${flag}<span class="player-name">${e(name)}</span></span>
+      <span class="player-identity"><i class="player-piece" aria-hidden="true"></i>${flag}<span class="player-name" aria-label="${e(name)}">${e(displayName)}</span></span>
       <strong data-clock="${side}">${clock(ms)}</strong>
     </div>`;
 }
@@ -77,7 +81,8 @@ function outcomeEstimate(values: [number, number, number], candidate?: string): 
   </div>`;
 }
 
-function engineSheet(engine: EngineView): string {
+function engineSheet(engine: EngineView, detail = false): string {
+  const portrait = isPortrait();
   const evaluation = engine.id === "leela" && leelaEvaluation(engine.leelaOneMillionWdl, engine.wdl);
   const leelaBar = evaluation ? `<div class="leela-eval"><div><span>${evaluation.label}</span><strong>${e(evaluation.score)}</strong></div>
     <div class="eval-track" role="img" aria-label="${evaluation.label} ${e(evaluation.score)}"><i style="width:${evaluation.whitePercent}%"></i></div></div>` : "";
@@ -85,6 +90,18 @@ function engineSheet(engine: EngineView): string {
     ? `<div class="leela-summary">${engine.wdl ? outcomeEstimate(engine.wdl, engine.conditionalSan) : ""}${leelaBar}</div>`
     : engine.pawns !== undefined && Number.isFinite(engine.pawns) ? pawnEstimate(engine.pawns, engine.score) : engine.score && engine.score !== "—"
       ? `<div class="pawn-score"><div><span>White eval</span><strong>${e(engine.score)}</strong></div></div>` : "";
+  if (portrait) {
+    const name = engine.id === "leela" ? "Leela" : "Stockfish";
+    const status = engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status;
+    const rows = engine.candidates.slice(0, 3).map((line, i) => {
+      const score = line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "Pending";
+      const continuation = detail || i === 0 ? line.moves.slice(1, detail ? 5 : 3).join(" ") : "";
+      return `<tr><th scope="row">${e(line.moves[0])}</th><td>${e(continuation)}</td><td>${e(score)}</td></tr>`;
+    }).join("");
+    return `<section class="engine-sheet ${engine.id} phone-engine"><header><h2>${name}</h2>
+      ${status ? `<p>${e(status)}</p>` : ""}${stats}</header>
+      ${rows ? `<table aria-label="${name} candidates">${engine.id === "leela" ? "<caption>Candidate · signed White eval</caption>" : ""}<tbody>${rows}</tbody></table>` : ""}</section>`;
+  }
   const rows = engine.candidates.slice(0, 3).map((line, i) =>
     `<tr><td>${i + 1}</td><th scope="row">${e(line.moves[0])}</th><td>${e(line.moves.slice(1, 5).join("  "))}</td><td>${e(line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "—")}</td></tr>`
   ).join("");
@@ -96,6 +113,19 @@ function engineSheet(engine: EngineView): string {
 
 function playedMoves(s: BoardProgramme): string {
   const moves = s.game.moves;
+  if (isPortrait()) {
+    // Bound by SAN length as well as ply count, retaining the side at the left edge.
+    const parts: string[] = [];
+    let used = 0;
+    for (let index = moves.length - 1; index >= 0 && parts.length < 4; index--) {
+      const ply = (s.startPly ?? 0) + index;
+      const prefix = `${Math.floor(ply / 2) + 1}${ply % 2 ? "…" : "."}`;
+      used += prefix.length + moves[index].length + 1;
+      if (used > 29 && parts.length) break;
+      parts.unshift(`<li><span>${prefix}</span><b>${e(moves[index])}</b></li>`);
+    }
+    return `<footer class="played-moves">${s.scene.kind === "spotlight" ? "<h2>Played</h2>" : ""}<ol>${parts.join("")}</ol></footer>`;
+  }
   if (s.real) {
     const tail = moves.slice(-10);
     return `<footer class="played-moves"><h2>Played moves</h2><ol>${tail.map((san, i) => {
@@ -123,25 +153,43 @@ function recentMoves(s: BoardProgramme): string {
   }
   return rows.join("");
 }
+function comparisonDetail(s: BoardProgramme) {
+  const cues = s.real?.cues ?? s.cues;
+  if (!isPortrait() || s.panel !== "comparison" || !cues?.panel) return;
+  const { startMs, endMs } = cues.panel;
+  const engines = s.engines.filter(engine => engine.candidates.some((line, i) => line.moves.length > (i === 0 ? 3 : 1)));
+  const remaining = endMs - cues.nowMs;
+  // Reserve at least six seconds for the overview and four per engine for its lines.
+  if (endMs - startMs >= 6000 + engines.length * 4000 && remaining > 0 && remaining <= engines.length * 4000)
+    return engines[engines.length - Math.ceil(remaining / 4000)];
+}
 function supportingPanel(s: BoardProgramme): string {
   const real = livePanel(s);
   if (real) return real;
+  const detail = comparisonDetail(s);
+  if (detail) return engineSheet(detail, true);
+  if (isPortrait() && s.real && s.panel === "comparison" && s.engines.length === 1) {
+    const only = s.engines[0];
+    return engineSheet(only) + `<p class="engine-absence">${only.id === "sesse" ? "Leela" : "Stockfish"} · no current line</p>`;
+  }
   const waiting = s.engines.every(engine => engine.status === "Updating for this position");
   return s.panel !== "comparison" ? statisticsPanel(s) : waiting
       ? `<div class="pending-panel"><div class="last-move"><span>Last move</span><strong>${e(s.actual.moveLabel)}</strong></div>
            <div class="analysis-status"><span>${s.engines.map(engine => e(engine.name)).join(" / ")}</span><h2>Updating for this position</h2></div></div>`
-      : s.engines.map(engineSheet).join("");
+      : s.engines.map(engine => engineSheet(engine)).join("");
 }
 function spotlightContents(s: BoardProgramme): string {
   const index = s.scene.frameIndex ?? 0;
   const frames = s.scene.frames!;
   const engine = s.engines.find(engine => engine.id === s.scene.source);
+  const portrait = isPortrait();
+  const windowStart = portrait ? Math.max(0, Math.min(index - 2, frames.length - 4)) : 0;
   return `<section class="analysis-region"><h2>ANALYSIS LINE NOT PLAYED</h2>
         <div class="analysis-board" data-frame="${index}">${board(frames[index], "analysis")}</div></section>
-      <aside class="variation-rail"><header><div class="variation-head"><h2>${e(engine?.name ?? s.scene.source ?? "Variation")}</h2><strong>${e(s.scene.evaluation ?? "…")}</strong></div>
-          <span>${index} / ${frames.length - 1} plies · Local Stockfish · White eval</span></header>
-        <ol>${frames.slice(1).map((frame, i) =>
-          `<li${i + 1 === index ? ' class="current" aria-current="step"' : ""}>${e(frame.moveLabel)}</li>`
+      <aside class="variation-rail"><header><div class="variation-head"><h2>${e(portrait && engine?.id === "leela" ? "Leela line" : engine?.name ?? s.scene.source ?? "Variation")}</h2><strong>${e(s.scene.evaluation ?? (portrait ? "Pending" : "…"))}</strong></div>
+          <span>${portrait ? `${index}/${frames.length - 1} · Local Stockfish<br>White eval · pawns` : `${index} / ${frames.length - 1} plies · Local Stockfish · White eval`}</span></header>
+        <ol>${frames.slice(1 + windowStart, portrait ? windowStart + 4 : undefined).map((frame, i) =>
+          `<li${windowStart + i + 1 === index ? ' class="current" aria-current="step"' : ""}>${e(frame.moveLabel)}</li>`
         ).join("")}</ol></aside>`;
 }
 function supportingScene(s: BoardProgramme, content: string): string {
@@ -150,6 +198,8 @@ function supportingScene(s: BoardProgramme, content: string): string {
     : `<section class="comparison-panel${s.real ? " directed-panel" : ""}" aria-label="${e(s.scene.title)}">${content}</section>`;
 }
 function programmeHeader(s: BoardProgramme): string {
+  if (isPortrait()) return `<header class="programme-header"><div class="event"><h1>${e(s.game.round)} · ${e(s.actual.moveLabel.replace("...", "…"))}</h1>
+    <p>${s.game.turn === "w" ? "White" : "Black"} to move</p></div><div class="broadcast-label">${s.mode === "DEMO" ? '<span class="demo-badge">DEMO</span>' : s.real?.interrupted ? '<strong>Feed interrupted</strong>' : '<strong>LIVE</strong>'}</div></header>`;
   return `<header class="programme-header"><div class="event"><h1>${e(s.game.event)}</h1>
        <p>${e(s.game.round)}<span>${e(s.game.opening)}</span>${s.game.turn === "w" ? "White" : "Black"} to move</p></div>
        <div class="broadcast-label">${s.real ? `<strong>${s.real.interrupted ? "Game feed interrupted" : e(s.actual.moveLabel)}</strong>` : '<span class="demo-badge">DEMO</span>'}</div></header>`;
@@ -183,6 +233,26 @@ function resizeProgramme(): void {
     // An in-flight board transform was measured in the previous composition.
     cutProgrammeMotion();
     app.dataset.orientation = orientation;
+    if (latest && app.querySelector(".programme")) {
+      renderKey = "";
+      if (latest.mode === "DEMO" || latest.live) {
+        const view = latest.mode === "DEMO" ? latest : liveView(latest);
+        renderProgramme(view);
+        for (const side of ["w", "b"] as const)
+          app.querySelector(`.player[data-side="${side}"]`)!.outerHTML = player(view, side);
+        app.querySelector(".programme-header")!.outerHTML = programmeHeader(view);
+        app.querySelector(".played-moves")!.outerHTML = playedMoves(view);
+      } else {
+        // Replace only the editorial content, preserving the stage, cues and audio.
+        const sheet = app.querySelector(".live-sheet");
+        if (sheet) {
+          const template = document.createElement("template");
+          template.innerHTML = realProgramme(latest, connected);
+          sheet.replaceWith(template.content.querySelector(".live-sheet")!);
+          app.querySelector(".live-mast")!.replaceWith(template.content.querySelector(".live-mast")!);
+        }
+      }
+    }
   }
   const width = portrait ? 1080 : 1920;
   const height = portrait ? 1920 : 1080;
@@ -206,8 +276,8 @@ function renderProgramme(s: BoardProgramme): void {
     renderedGame.black !== game.black || renderedGame.whiteCountry !== game.whiteCountry ||
     renderedGame.blackCountry !== game.blackCountry;
   const key = JSON.stringify([game.rootKey, game.turn, game.white, game.black, game.whiteCountry, game.blackCountry,
-    s.scene.instance, s.scene.frameIndex, s.scene.evaluation, s.thinkMs !== undefined, s.real?.interrupted, s.engines, s.panel,
-    s.panel === "time" && s.moveTimes, s.panel === "history" && s.history.map(r => [r.sesse,r.leela,r.rootKey])]);
+    isPortrait(), comparisonDetail(s)?.id, s.scene.instance, s.scene.frameIndex, s.scene.evaluation, s.thinkMs !== undefined, s.real?.interrupted, s.engines, s.panel,
+    s.panel !== "comparison" && s.real?.live?.facts, s.panel === "time" && s.moveTimes, s.panel === "history" && s.history.map(r => [r.sesse,r.leela,r.rootKey])]);
   if (key !== renderKey) {
     const transition = renderedInstance && renderedInstance !== s.scene.instance;
     const motion = Boolean(transition && connected && !recovering && !reducedMotion.matches);
@@ -229,6 +299,8 @@ function renderProgramme(s: BoardProgramme): void {
         main.dataset.panel = s.panel;
         if (!interrupted) main.querySelector(".programme-header")!.outerHTML = programmeHeader(s);
       }
+      if (isPortrait() && spotlight !== (renderedKind === "spotlight"))
+        main.querySelector(".played-moves")!.outerHTML = playedMoves(s);
       if (interrupted) {
         // Publish the played position immediately, then reveal its tint on landing.
         main.querySelector(".actual-board-wrap")!.innerHTML = board(s.actual, "actual");

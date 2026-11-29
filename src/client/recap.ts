@@ -1,3 +1,4 @@
+import { isPortrait } from "./orientation.js";
 import type { RecapPage, RealProgramme } from "../shared/types.js";
 import { escape as e } from "./board.js";
 import { recapEvaluation, recapTime, numbersPanel } from "./statistics.js";
@@ -30,6 +31,8 @@ export function finishedPanel(s: RealProgramme, formatResult: (result: string) =
       return recapEvaluation(recap);
     case "replay": {
       const replay = recap.replay!;
+      if (isPortrait()) return `<section class="live-lead"><p><strong class="replay-tag">REPLAY</strong> · ${replay.ply}/${summary.plies} plies</p>
+        <h2>${e(replay.ply ? replay.frame.moveLabel : "Start position")}</h2><p>Final score · ${e(result)}</p></section>`;
       return `<section class="live-lead"><p>Final score · ${e(result)}</p><h2>${e(replay.frame.moveLabel)}</h2>
         <p>${replay.mover ? (replay.mover === "w" ? "White played" : "Black played") : "Before the first move"}</p></section>
         <div class="recap-detail"><span>Half-moves replayed</span><strong>${replay.ply} / ${summary.plies}</strong></div>`;

@@ -132,6 +132,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 108
     const entry = await sampleMotion(page, fullPath, 0.45);
     const entryTiming = expectSynchronized(entry.timings);
     expect(entry.poses[0].actual.width).toBeCloseTo(normal.actual.width, 1);
+    expect(entry.poses[0].actual.y).toBeCloseTo(normal.actual.y, 1);
     expect(entry.poses[0].analysisX).toBeCloseTo(normal.screenRight, 1);
     expectSeparated(entry.poses);
     expectSmoothStop(entry.poses.map(pose => pose.actual.width));

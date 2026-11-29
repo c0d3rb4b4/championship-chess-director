@@ -73,7 +73,9 @@ for (const feeds of ["pgn","sesse","leela","both"] as Feeds[]) test(`unattended 
         await expect(v.locator(".leela tbody td:last-child")).toHaveText("+0.41");
         const [sf, lc, chances] = await Promise.all([".pawn-score", ".leela-eval", ".leela .wdl"].map(selector => v.locator(selector).boundingBox()));
         expect(lc!.x + lc!.width).toBeCloseTo(sf!.x + sf!.width, 0);
-        expect(chances!.x + chances!.width).toBeLessThan(lc!.x);
+        if (await v.evaluate(el => el.parentElement?.dataset.orientation === "portrait"))
+          expect(chances!.y).toBeGreaterThanOrEqual(lc!.y + lc!.height);
+        else expect(chances!.x + chances!.width).toBeLessThan(lc!.x);
         await expect(v.locator(".leela-eval")).toContainText("White eval · 1M nodes");
         await expect(v.locator(".leela .wdl-values")).toContainText("30%");
       }
@@ -87,6 +89,19 @@ for (const feeds of ["pgn","sesse","leela","both"] as Feeds[]) test(`unattended 
         operator = await browser.newPage(); await operator.goto(app.base + "/operator");
         const preview = operator.frameLocator("iframe").getByTestId("programme");
         await expect(preview).toHaveAttribute("data-instance", scene.instance);
+        if (video) {
+          // Resize the automatic output on an active variation while keeping the
+          // dedicated portrait page and the independently connected preview on air.
+          for (const viewport of [{width: 390, height: 693}, {width: 1920, height: 1080}]) {
+            await pages[0].setViewportSize(viewport);
+            await expect(pages[0].locator("#app")).toHaveAttribute("data-orientation",
+              viewport.width < viewport.height ? "portrait" : "landscape");
+            for (const view of views) expect(await key(view)).toEqual(await key(preview));
+          }
+          await pages[2].goto(app.base + "/programmevertical");
+          await expect(views[2].locator(".analysis-board")).toHaveAttribute("data-frame", String(scene.frameIndex));
+          expect(await key(views[2])).toEqual(await key(preview));
+        }
         expect(await key(preview)).toEqual(await key(views[0]));
         await operator.close();
         await pages[0].reload();
@@ -101,18 +116,18 @@ const interruptions = [
   ["emphasis", 1100], ["comparison",12100], ["time",26100], ["history",64100],
   ["entrance",75100], ["PV step",79000], ["exit",95100], ["numbers",98100],
 ] as const;
-for (const delay of [0,60000]) test(`all released in-play graphics yield on three surfaces at D=${delay/1000}`,
+for (const delay of [0,60000]) test(`all released in-play graphics yield on both orientations and preview at D=${delay/1000}`,
   { tag: "@review-captures" }, async ({ browser, playwright, channel }) => {
   test.setTimeout(180000);
   const app = await rehearsal(delay,"both");
-  const browsers = await Promise.all([playwright.chromium.launch({channel}),playwright.chromium.launch({channel})]);
-  const pages = await Promise.all(browsers.map((b,i)=>b.newPage({ viewport: { width:i?1280:1920,height:i?720:1080 } })));
+  const browsers = await Promise.all([0, 1, 2].map(() => playwright.chromium.launch({channel})));
+  const pages = await Promise.all(browsers.map((b,i)=>b.newPage({ viewport: { width:[1920,1280,720][i],height:[1080,720,1280][i] } })));
   const operator = await browser.newPage();
   const views = [...pages.map(p => p.getByTestId("programme")),operator.frameLocator("iframe").getByTestId("programme")];
   const expected = new Chess(); ["e4","e5","Nf3"].forEach(m => expected.move(m));
   const records = [];
   try {
-    await Promise.all(pages.map(p=>p.goto(app.base+"/programme")));
+    await Promise.all(pages.map((p,i)=>p.goto(app.base+(i === 2 ? "/programmevertical" : "/programme"))));
     let start = 0;
     for (const [label, moveAt] of interruptions) {
       const reduced = !!delay && label === "PV step";
