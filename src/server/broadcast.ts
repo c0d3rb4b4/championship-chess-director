@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { BroadcastOperator, BroadcastSnapshot, Command, FinishedRecap, ProgrammeAppearance, RealProgramme, SelectionControls, WaitingProgramme } from "../shared/types.js";
 import type { Catalogue, CatalogueGame } from "../shared/catalogue.js";
-import { isMusicVisualization, isProgrammeTheme } from "../shared/themes.js";
+import { isMusicTuning, isMusicVisualization, isProgrammeTheme, sameMusicTuning } from "../shared/themes.js";
 import { loadCatalogue, parseCatalogue } from "./catalogue.js";
 import { GameFeed, type FeedOptions } from "./game-feed.js";
 import { LiveDirector, validateProfile } from "./live-director.js";
@@ -13,7 +13,7 @@ import type { Recap } from "./recap.js";
 import type { Selection, Store } from "./store.js";
 
 export type SelectionCommand = "select-game" | "enter-demo" | "clear-selection";
-export type AppearanceCommand = "set-theme" | "set-visualization";
+export type AppearanceCommand = "set-theme" | "set-visualization" | "set-music-tuning";
 export interface BroadcastOptions extends FeedOptions {
   now?: () => number;
   cataloguePath?: string;
@@ -74,7 +74,7 @@ export class Broadcast {
       this.options = { ...options, wallNow: () => wall + Math.floor(performance.now() - mono) };
     }
     this.selection = store.loadSelection();
-    this.appearance = { theme: store.programmeTheme(), visualization: store.musicVisualization() };
+    this.appearance = { theme: store.programmeTheme(), visualization: store.musicVisualization(), musicTuning: store.musicTuning() };
     const cached = store.loadCatalogue<Catalogue>();
     let catalogue: Catalogue;
     this.catalogueWarning = null;
@@ -403,22 +403,29 @@ export class Broadcast {
     if (command === "set-theme") {
       if (!isProgrammeTheme(value)) throw new CommandError(400, "Unknown programme theme");
       next.theme = value;
-    } else {
+    } else if (command === "set-visualization") {
       if (!isMusicVisualization(value)) throw new CommandError(400, "Unknown music visualizer");
       next.visualization = value;
+    } else {
+      if (!isMusicTuning(value)) throw new CommandError(400, "Invalid music visualizer tuning");
+      next.musicTuning = { sensitivity: value.sensitivity, dynamism: value.dynamism };
     }
-    const request = JSON.stringify({ command, value });
+    const request = JSON.stringify({ command, value: command === "set-music-tuning" ? next.musicTuning : value });
     const prior = this.store.directionCommand(id);
     if (prior && prior.epoch === epoch && prior.request === request) return true;
     if (this.store.getCommand(id)) throw new CommandError(409, "Command ID already used");
     if (epoch !== this.selection.epoch) throw new CommandError(409, "Selection changed");
+    const themeChanged = next.theme !== this.appearance.theme;
+    const visualizationChanged = next.visualization !== this.appearance.visualization;
+    const tuningChanged = !sameMusicTuning(next.musicTuning, this.appearance.musicTuning);
     this.store.withTransaction(() => {
       this.store.queueControl(id, epoch, request, this.wallNow(), null);
-      if (next.theme !== this.appearance.theme) this.store.saveProgrammeTheme(next.theme);
-      if (next.visualization !== this.appearance.visualization) this.store.saveMusicVisualization(next.visualization);
+      if (themeChanged) this.store.saveProgrammeTheme(next.theme);
+      if (visualizationChanged) this.store.saveMusicVisualization(next.visualization);
+      if (tuningChanged) this.store.saveMusicTuning(next.musicTuning);
       this.store.finishControl(id, "applied");
     });
-    if (this.appearance.theme !== next.theme || this.appearance.visualization !== next.visualization) {
+    if (themeChanged || visualizationChanged || tuningChanged) {
       this.appearance = next;
       this.current = { ...this.current, ...next, sequence: ++this.sequence };
       this.publish();

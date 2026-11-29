@@ -1,9 +1,30 @@
 import {
-  defaultMusicVisualization, defaultProgrammeTheme, isMusicVisualization, musicVisualizations,
-  programmeThemes, type MusicVisualization, type ProgrammeTheme,
+  defaultMusicTuning, defaultMusicVisualization, defaultProgrammeTheme, isMusicVisualization,
+  musicTuningLimits, musicVisualizations, programmeThemes,
+  type MusicTuning, type MusicVisualization, type ProgrammeTheme,
 } from "../shared/themes.js";
 import { escape as e } from "./board.js";
 import type { AudioInputSource, AudioInputStatus } from "./programme-audio-input.js";
+
+const musicTuningControls = {
+  sensitivity: { label: "Sensitivity", description: "How strongly the visuals react to music." },
+  dynamism: { label: "Dynamism", description: "Lower is slower and smoother. Higher is faster and snappier." },
+} satisfies Record<keyof MusicTuning, { label: string; description: string }>;
+const musicTuningKeys = Object.keys(musicTuningControls) as (keyof MusicTuning)[];
+
+function musicTuningControl(key: keyof MusicTuning): string {
+  const id = `music-${key}`;
+  const { label, description } = musicTuningControls[key];
+  const { min, max, step } = musicTuningLimits[key];
+  const value = defaultMusicTuning[key];
+  return `<div class="music-tuning-control">
+    <label for="${id}">${label}</label>
+    <span id="${id}-value" class="music-tuning-value" aria-hidden="true">${value}%</span>
+    <input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"
+      aria-describedby="${id}-detail" aria-valuetext="${value}%">
+    <p id="${id}-detail">${description}</p>
+  </div>`;
+}
 
 export function programmeThemeControls(): string {
   return `<section class="theme-selector" aria-labelledby="programme-theme-heading">
@@ -24,6 +45,10 @@ export function programmeThemeControls(): string {
         ${musicVisualizations.map(visualization => `<option value="${visualization.id}">${e(visualization.label)}</option>`).join("")}
       </select>
       <p id="music-visualization-detail"></p>
+      <fieldset class="music-tuning" id="music-tuning" aria-label="Visualizer tuning" disabled>
+        ${musicTuningKeys.map(musicTuningControl).join("")}
+        <button type="button" id="music-tuning-reset" disabled>Reset tuning</button>
+      </fieldset>
       <fieldset class="music-sources" id="music-sources" aria-label="Audio sources" disabled>
         <label for="programme-audio-device">Audio input</label>
         <select id="programme-audio-device" disabled><option value="">Default audio input</option></select>
@@ -50,12 +75,24 @@ function audioButton(app: HTMLElement, action: AudioInputSource | "disconnect"):
   return app.querySelector<HTMLButtonElement>(`[data-audio-action="${action}"]`)!;
 }
 
+function tuningSlider(app: HTMLElement, key: keyof MusicTuning): HTMLInputElement {
+  return app.querySelector<HTMLInputElement>(`#music-${key}`)!;
+}
+
+function updateTuningValue(app: HTMLElement, slider: HTMLInputElement): void {
+  const value = `${slider.value}%`;
+  slider.setAttribute("aria-valuetext", value);
+  const output = app.querySelector<HTMLElement>(`#${slider.id}-value`)!;
+  if (output.textContent !== value) output.textContent = value;
+}
+
 export function bindProgrammeTheme(
   app: HTMLElement,
   choose: (theme: ProgrammeTheme) => void,
   changeVisualizer: (visualization: MusicVisualization) => void,
   connectAudio: (source: AudioInputSource, deviceId?: string) => void,
   disconnectAudio: () => void,
+  changeTuning: (tuning: MusicTuning) => void,
 ): void {
   for (const { id } of programmeThemes) {
     const button = themeButton(app, id);
@@ -66,6 +103,28 @@ export function bindProgrammeTheme(
   const visualizer = app.querySelector<HTMLSelectElement>("#music-visualization")!;
   visualizer.addEventListener("change", () => {
     if (isMusicVisualization(visualizer.value)) changeVisualizer(visualizer.value);
+  });
+  const sensitivity = tuningSlider(app, "sensitivity");
+  const dynamism = tuningSlider(app, "dynamism");
+  for (const slider of [sensitivity, dynamism]) {
+    slider.addEventListener("input", () => {
+      slider.dataset.adjusting = "";
+      updateTuningValue(app, slider);
+    });
+    slider.addEventListener("change", () => {
+      delete slider.dataset.adjusting;
+      changeTuning({ sensitivity: sensitivity.valueAsNumber, dynamism: dynamism.valueAsNumber });
+    });
+    slider.addEventListener("blur", () => { delete slider.dataset.adjusting; });
+  }
+  app.querySelector<HTMLButtonElement>("#music-tuning-reset")!.addEventListener("click", () => {
+    for (const key of musicTuningKeys) {
+      const slider = tuningSlider(app, key);
+      delete slider.dataset.adjusting;
+      slider.value = String(defaultMusicTuning[key]);
+      updateTuningValue(app, slider);
+    }
+    changeTuning({ ...defaultMusicTuning });
   });
   const device = app.querySelector<HTMLSelectElement>("#programme-audio-device")!;
   for (const source of ["share", "input"] as const) {
@@ -81,7 +140,8 @@ export function bindProgrammeTheme(
 }
 
 export function updateProgrammeTheme(app: HTMLElement, currentTheme: ProgrammeTheme, disabled: boolean,
-  currentVisualization: MusicVisualization = defaultMusicVisualization, audioAvailable = true): void {
+  currentVisualization: MusicVisualization = defaultMusicVisualization, audioAvailable = true,
+  tuning: MusicTuning = defaultMusicTuning): void {
   for (const { id } of programmeThemes) {
     const button = themeButton(app, id);
     button.setAttribute("aria-pressed", String(id === currentTheme));
@@ -97,6 +157,32 @@ export function updateProgrammeTheme(app: HTMLElement, currentTheme: ProgrammeTh
   const detail = app.querySelector<HTMLElement>("#music-visualization-detail")!;
   const description = musicVisualizations.find(entry => entry.id === visualizer.value)?.description ?? "";
   if (detail.textContent !== description) detail.textContent = description;
+  const tuningControls = app.querySelector<HTMLFieldSetElement>("#music-tuning")!;
+  const focused = document.activeElement;
+  if (disabled && !tuningControls.disabled && focused && tuningControls.contains(focused)) {
+    // Disabling a focused range during a save drops keyboard focus in Chromium.
+    tuningControls.dataset.restoreFocus = focused.id;
+  }
+  tuningControls.disabled = disabled;
+  for (const key of musicTuningKeys) {
+    const slider = tuningSlider(app, key);
+    if (disabled || slider.dataset.adjusting !== undefined) continue;
+    const value = String(tuning[key]);
+    if (slider.value !== value) {
+      slider.value = value;
+      updateTuningValue(app, slider);
+    }
+  }
+  const reset = app.querySelector<HTMLButtonElement>("#music-tuning-reset")!;
+  reset.disabled = musicTuningKeys.every(key => tuning[key] === defaultMusicTuning[key]);
+  if (!disabled && tuningControls.dataset.restoreFocus) {
+    const id = tuningControls.dataset.restoreFocus;
+    delete tuningControls.dataset.restoreFocus;
+    if (currentTheme === "pulse" && document.activeElement === document.body) {
+      const control = document.getElementById(id);
+      (control === reset && reset.disabled ? tuningSlider(app, "sensitivity") : control)?.focus();
+    }
+  }
 }
 
 export function updateProgrammeAudio(app: HTMLElement, status: AudioInputStatus, capabilities: Record<AudioInputSource, boolean>): void {

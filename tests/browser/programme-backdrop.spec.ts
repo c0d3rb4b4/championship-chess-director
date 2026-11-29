@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { MusicFrame } from "../../src/shared/themes.js";
 import { rehearsal } from "../support/unattended.js";
 
-test("motion themes and a music source update the preview and independent programme", async ({ browser }) => {
+test("motion themes, music and visualizer tuning update the preview and independent programme", async ({ browser }) => {
   const app = await rehearsal(0, "pgn");
   const operator = await browser.newPage();
   const viewer = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -11,6 +11,12 @@ test("motion themes and a music source update the preview and independent progra
   const canvases = outputs.map(output => output.locator("canvas.programme-backdrop"));
   const boards = outputs.map(output => output.getByTestId("actual-board"));
   const visualizer = operator.getByRole("combobox", { name: "Visualizer", exact: true });
+  const sensitivity = operator.getByRole("slider", { name: "Sensitivity", exact: true });
+  const dynamism = operator.getByRole("slider", { name: "Dynamism", exact: true });
+  const assertTuning = (sensitivity: number, dynamism: number) =>
+    expect.poll(async () => (await app.snapshot()).musicTuning).toEqual({ sensitivity, dynamism });
+  const orbitMetric = (name: "Radius" | "Speed") => canvases[1].evaluate((canvas, name) =>
+    Number((canvas as HTMLCanvasElement).dataset[`testOrbit${name}`]), name);
   const connect = operator.getByRole("button", { name: "Connect audio input", exact: true });
   const disconnect = operator.getByRole("button", { name: "Disconnect audio", exact: true });
   const assertTheme = (theme: string) =>
@@ -40,6 +46,25 @@ test("motion themes and a music source update the preview and independent progra
         },
       });
     });
+    await viewer.addInitScript(() => {
+      const ellipse = CanvasRenderingContext2D.prototype.ellipse;
+      let previous: { time: number; angle: number } | undefined;
+      CanvasRenderingContext2D.prototype.ellipse = function (...args) {
+        const [, , radius, , , angle] = args;
+        if (this.canvas.classList.contains("programme-backdrop") && radius >= 123 && radius <= 146) {
+          // Orbit's second ring uses the frequency band containing the test tone.
+          const time = performance.now();
+          this.canvas.dataset.testOrbitRadius = String(radius);
+          if (previous && time - previous.time >= 20) {
+            const delta = angle - previous.angle;
+            const arc = Math.atan2(Math.sin(delta), Math.cos(delta));
+            this.canvas.dataset.testOrbitSpeed = String(arc * 1000 / (time - previous.time));
+          }
+          previous = { time, angle };
+        }
+        return ellipse.call(this, ...args);
+      };
+    });
     await navigation();
     await operator.getByRole("combobox", { name: "Championship game" }).selectOption(app.game.id);
     await operator.getByRole("button", { name: "Take Game 1 to programme" }).click();
@@ -60,9 +85,12 @@ test("motion themes and a music source update the preview and independent progra
     await operator.getByRole("button", { name: "Pulse", exact: true }).click();
     await assertTheme("pulse");
     await expect(visualizer).toHaveValue("spectrum");
+    await expect(sensitivity).toHaveValue("100");
+    await expect(dynamism).toHaveValue("100");
+    await assertTuning(100, 100);
     await assertAudio("ambient");
-    await visualizer.selectOption("waveform");
-    await Promise.all(outputs.map(output => expect(output).toHaveAttribute("data-visualization", "waveform")));
+    await visualizer.selectOption("orbit");
+    await Promise.all(outputs.map(output => expect(output).toHaveAttribute("data-visualization", "orbit")));
 
     await Promise.all([
       operator.waitForRequest(request => {
@@ -72,6 +100,22 @@ test("motion themes and a music source update the preview and independent progra
       }),
       connect.click(),
     ]);
+    await assertAudio("active");
+    await expect.poll(() => orbitMetric("Radius")).toBeGreaterThan(139);
+
+    await sensitivity.press("Home");
+    await assertTuning(25, 100);
+    await expect.poll(() => orbitMetric("Radius")).toBeLessThan(130);
+    await sensitivity.press("End");
+    await assertTuning(250, 100);
+    await expect.poll(() => orbitMetric("Radius")).toBeGreaterThan(139);
+
+    await dynamism.press("Home");
+    await assertTuning(250, 25);
+    await expect.poll(() => orbitMetric("Speed")).toBeLessThan(0.08);
+    await dynamism.press("End");
+    await assertTuning(250, 200);
+    await expect.poll(() => orbitMetric("Speed")).toBeGreaterThan(0.20);
     await assertAudio("active");
     await Promise.all(outputs.map(output => expect(output).toHaveAttribute("data-instance", live.scene.instance)));
     await Promise.all(boards.map(board => expect(board).toHaveAttribute("data-test-original-board", "")));
@@ -86,8 +130,16 @@ test("motion themes and a music source update the preview and independent progra
     await app.restart();
     await navigation();
     await assertTheme("pulse");
-    await expect(visualizer).toHaveValue("waveform");
+    await expect(visualizer).toHaveValue("orbit");
+    await expect(sensitivity).toHaveValue("250");
+    await expect(dynamism).toHaveValue("200");
+    await assertTuning(250, 200);
     await assertAudio("ambient");
+
+    await operator.getByRole("button", { name: "Reset tuning", exact: true }).click();
+    await assertTuning(100, 100);
+    await expect(sensitivity).toHaveValue("100");
+    await expect(dynamism).toHaveValue("100");
   } finally {
     await Promise.all([operator, viewer].map(page => page.close()));
     await app.close();

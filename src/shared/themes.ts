@@ -25,6 +25,31 @@ export function isMusicVisualization(value: unknown): value is MusicVisualizatio
   return musicVisualizations.some(visualization => visualization.id === value);
 }
 
+export interface MusicTuning {
+  sensitivity: number;
+  dynamism: number;
+}
+
+export const defaultMusicTuning: Readonly<MusicTuning> = { sensitivity: 100, dynamism: 100 };
+export const musicTuningLimits = {
+  sensitivity: { min: 25, max: 250, step: 5 },
+  dynamism: { min: 25, max: 200, step: 5 },
+} as const;
+
+export function isMusicTuning(value: unknown): value is MusicTuning {
+  if (typeof value !== "object" || value === null) return false;
+  const fields = value as Partial<MusicTuning>;
+  return (["sensitivity", "dynamism"] as const).every(field => {
+    const amount = fields[field];
+    const { min, max, step } = musicTuningLimits[field];
+    return typeof amount === "number" && Number.isInteger(amount) && amount >= min && amount <= max && (amount - min) % step === 0;
+  });
+}
+
+export function sameMusicTuning(a?: MusicTuning, b?: MusicTuning): boolean {
+  return a?.sensitivity === b?.sensitivity && a?.dynamism === b?.dynamism;
+}
+
 export const musicBandCount = 12;
 export const musicEnvelopeCount = 24;
 export const musicFrameTimeoutMs = 3500;

@@ -1,4 +1,4 @@
-import { musicBandCount, musicEnvelopeCount, musicFrameTimeoutMs, type MusicFrame, type MusicVisualization, type ProgrammeTheme } from "../shared/themes.js";
+import { defaultMusicTuning, musicBandCount, musicEnvelopeCount, musicFrameTimeoutMs, sameMusicTuning, type MusicFrame, type MusicTuning, type MusicVisualization, type ProgrammeTheme } from "../shared/themes.js";
 import { reducedMotion } from "./programme-motion.js";
 
 const width = 960;
@@ -8,20 +8,33 @@ const bands = new Float32Array(musicBandCount);
 const envelope = new Float32Array(musicEnvelopeCount);
 let level = 0;
 let incoming: { frame: MusicFrame; time: number } | undefined;
-let output: { stage: HTMLElement; theme: ProgrammeTheme; visualization: MusicVisualization } | undefined;
+let output: { stage: HTMLElement; theme: ProgrammeTheme; visualization: MusicVisualization; tuning: MusicTuning } | undefined;
 let canvas: HTMLCanvasElement | undefined;
 let context: CanvasRenderingContext2D | null = null;
 let animationFrame = 0;
 let lastPaint = 0;
+let pulseClock: { phase: number; at: number; rate: number } | undefined;
 
 export function setBackdropAudio(frame: MusicFrame | null): void {
   incoming = frame ? { frame, time: performance.now() } : undefined;
 }
 
-function soften(values: Float32Array, target: number[] | undefined, response: number) {
+function audioTarget(value: number | undefined, gain: number) {
+  return Math.min(1, (value ?? 0) * gain);
+}
+
+function soften(values: Float32Array, target: number[] | undefined, gain: number, response: number) {
   for (let i = 0; i < values.length; i++) {
-    values[i] += ((target?.[i] ?? 0) - values[i]) * response;
+    values[i] += (audioTarget(target?.[i], gain) - values[i]) * response;
   }
+}
+
+function pulseTime(timestamp: number, wallTime: number, rate: number) {
+  if (!pulseClock) pulseClock = { phase: wallTime, at: timestamp, rate };
+  const phase = pulseClock.phase + (timestamp - pulseClock.at) * pulseClock.rate / 1000;
+  // Carry the current phase forward so a speed change does not jump to a new position.
+  if (pulseClock.rate !== rate) pulseClock = { phase, at: timestamp, rate };
+  return phase;
 }
 
 function bloom(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, tint: string) {
@@ -107,20 +120,22 @@ function orbit(ctx: CanvasRenderingContext2D, time: number) {
 const visualizers = { spectrum, waveform, orbit };
 
 function paint(ctx: CanvasRenderingContext2D, timestamp: number) {
-  // Use the same ambient phase in the preview and programme browsers.
-  const time = Date.now() / 1000;
+  const wallTime = Date.now() / 1000;
   ctx.clearRect(0, 0, width, height);
   const packet = output?.theme === "pulse" && incoming && timestamp - incoming.time <= musicFrameTimeoutMs
     ? incoming.frame : undefined;
   const audioState = packet ? "active" : "ambient";
   if (canvas!.dataset.audio !== audioState) canvas!.dataset.audio = audioState;
   if (output?.theme === "meridian") {
-    meridian(ctx, time);
+    meridian(ctx, wallTime);
   } else if (output?.theme === "pulse") {
-    const response = 1 - Math.exp(-Math.min(timestamp - lastPaint, 125) / 150);
-    soften(bands, packet?.bands, response);
-    soften(envelope, packet?.envelope, response);
-    level += ((packet?.level ?? 0) - level) * response;
+    const gain = output.tuning.sensitivity / 100;
+    const rate = output.tuning.dynamism / 100;
+    const time = pulseTime(timestamp, wallTime, rate);
+    const response = 1 - Math.exp(-Math.min(timestamp - lastPaint, 125) * rate / 150);
+    soften(bands, packet?.bands, gain, response);
+    soften(envelope, packet?.envelope, gain, response);
+    level += (audioTarget(packet?.level, gain) - level) * response;
     bloom(ctx, 760 + Math.sin(time * .23) * 72, 410, 300 + level * 90, `rgba(132, 119, 228, ${.15 + level * .17})`);
     visualizers[output.visualization](ctx, time);
   }
@@ -142,6 +157,7 @@ function updateBackdrop() {
     envelope.fill(0);
     level = 0;
     lastPaint = 0;
+    pulseClock = undefined;
     return;
   }
   if (!canvas) {
@@ -158,9 +174,12 @@ function updateBackdrop() {
   if (!animationFrame) animationFrame = requestAnimationFrame(animate);
 }
 
-export function setProgrammeBackdrop(stage: HTMLElement, theme: ProgrammeTheme, visualization: MusicVisualization): void {
-  if (output?.stage === stage && output.theme === theme && output.visualization === visualization) return;
-  output = { stage, theme, visualization };
+export function setProgrammeBackdrop(stage: HTMLElement, theme: ProgrammeTheme, visualization: MusicVisualization,
+  tuning: MusicTuning = defaultMusicTuning): void {
+  if (output?.stage === stage && output.theme === theme && output.visualization === visualization &&
+      (theme !== "pulse" || sameMusicTuning(output.tuning, tuning))) return;
+  if (theme !== "pulse") pulseClock = undefined;
+  output = { stage, theme, visualization, tuning };
   updateBackdrop();
 }
 

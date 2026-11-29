@@ -137,6 +137,32 @@
 .music-controls select:disabled { opacity: .6; }
 .music-controls p { margin-top: 5px; color: #c7c2b9; }
 
+.music-tuning {
+  margin: 12px 0 0;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid #46433e;
+  min-width: 0;
+}
+.music-tuning-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  margin-bottom: 8px;
+}
+.music-tuning-value { color: #ffb4d2; font-variant-numeric: tabular-nums; }
+.music-tuning-control :is(input, p) { grid-column: 1 / -1; }
+.music-tuning-control input {
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  accent-color: #ff9dc5;
+}
+.music-tuning-control input:focus-visible { outline: 2px solid #f6f3ed; outline-offset: 2px; }
+.music-tuning-control p { margin-top: 0; font-size: 12px; }
+.control-room .music-tuning button { padding: 5px 8px; font-size: 12px; }
+
 .music-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .control-room .music-actions button { padding: 6px 8px; font-size: 13px; }
 .control-room .music-actions button:is(:disabled, [aria-disabled="true"]) { opacity: .55; cursor: default; border-color: #65615c; }

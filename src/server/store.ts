@@ -2,7 +2,10 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { LiveDirector } from "./live-director.js";
 import type { DirectorState } from "./director.js";
 import type { Command, EngineId, LiveAnalysis, ReleasedPosition } from "../shared/types.js";
-import { defaultMusicVisualization, defaultProgrammeTheme, isMusicVisualization, isProgrammeTheme, type MusicVisualization, type ProgrammeTheme } from "../shared/themes.js";
+import {
+  defaultMusicTuning, defaultMusicVisualization, defaultProgrammeTheme, isMusicTuning, isMusicVisualization, isProgrammeTheme,
+  type MusicTuning, type MusicVisualization, type ProgrammeTheme,
+} from "../shared/themes.js";
 
 export interface Selection {
   mode: "real" | "demo";
@@ -84,6 +87,7 @@ export class Store {
         CREATE TABLE IF NOT EXISTS cadence_profile (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_theme (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_visualization (id INTEGER PRIMARY KEY CHECK(id=1), preset TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS programme_music_tuning (id INTEGER PRIMARY KEY CHECK(id=1), sensitivity INTEGER NOT NULL, dynamism INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS journal_counts (epoch INTEGER PRIMARY KEY, rows INTEGER NOT NULL);
         INSERT OR IGNORE INTO journal_counts SELECT epoch,count(*) FROM feed_events GROUP BY epoch;
         CREATE TRIGGER IF NOT EXISTS count_feed_insert AFTER INSERT ON feed_events BEGIN
@@ -278,6 +282,15 @@ export class Store {
 
   saveMusicVisualization(preset: MusicVisualization) {
     this.statement("INSERT OR REPLACE INTO programme_visualization VALUES (1,?)").run(preset);
+  }
+
+  musicTuning(): MusicTuning {
+    const tuning = this.statement("SELECT sensitivity, dynamism FROM programme_music_tuning WHERE id=1").get();
+    return isMusicTuning(tuning) ? tuning : defaultMusicTuning;
+  }
+
+  saveMusicTuning({ sensitivity, dynamism }: MusicTuning) {
+    this.statement("INSERT OR REPLACE INTO programme_music_tuning VALUES (1,?,?)").run(sensitivity, dynamism);
   }
 
   latestIdentity(epoch: number) {
