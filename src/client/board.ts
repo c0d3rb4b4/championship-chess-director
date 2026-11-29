@@ -30,16 +30,16 @@ function materials(id: string): string {
     <stop stop-color="#afb5ba"/><stop offset=".44" stop-color="#e2e5e7"/><stop offset="1" stop-color="#c2c8cc"/>
   </linearGradient>
   <pattern id="${id}-silver" width="100" height="100" patternUnits="userSpaceOnUse">
-    <rect width="100" height="100" fill="#c9ced2"/>
+    <rect width="100" height="100" fill="var(--board-light, #c9ced2)"/>
     <rect class="plate-sheen" width="100" height="100" fill="url(#${id}-plate)"/>
     <g class="plate-grain">${silverGrain}</g>
-    <rect x=".45" y=".45" width="99.1" height="99.1" fill="none" stroke="#878f96" stroke-width=".9"/>
+    <rect x=".45" y=".45" width="99.1" height="99.1" fill="none" stroke="var(--board-light-rule, #878f96)" stroke-width=".9"/>
     <g class="plate-fasteners">${fasteners}</g>
   </pattern>
   <pattern id="${id}-graphite" width="100" height="100" patternUnits="userSpaceOnUse">
-    <rect width="100" height="100" fill="#565d62"/>
+    <rect width="100" height="100" fill="var(--board-dark, #565d62)"/>
     <g class="plate-grain">${graphiteGrain}</g>
-    <rect x=".45" y=".45" width="99.1" height="99.1" fill="none" stroke="#40474b" stroke-width=".9"/>
+    <rect x=".45" y=".45" width="99.1" height="99.1" fill="none" stroke="var(--board-dark-rule, #40474b)" stroke-width=".9"/>
   </pattern>`;
 }
 
@@ -56,12 +56,12 @@ export function board(frame: BoardFrame, id: "actual" | "analysis" | "replay"): 
       const y = row * 100;
       const dark = (row + col) % 2 === 1;
       const material = dark ? "graphite" : "silver";
-      const coordinateInk = dark ? "#f2f5f7" : "#29363f";
+      const coordinateInk = dark ? "var(--board-on-dark, #f2f5f7)" : "var(--board-on-light, #29363f)";
       cells += `<rect x="${x}" y="${y}" width="100" height="100" fill="url(#${id}-${material})"/>`;
       if (square === frame.from || square === frame.to) {
         highlights += `<g data-last-move-square="${square}" data-material="${material}">
-          <rect x="${x}" y="${y}" width="100" height="100" fill="${dark ? "#6f93ae" : "#7194af"}" opacity=".54"/>
-          <rect x="${x + 1.5}" y="${y + 1.5}" width="97" height="97" fill="none" stroke="${dark ? "#a5bdd0" : "#526f84"}" stroke-width="2"/>
+          <rect x="${x}" y="${y}" width="100" height="100" fill="var(--board-move-fill, ${dark ? "#6f93ae" : "#7194af"})" opacity=".54"/>
+          <rect x="${x + 1.5}" y="${y + 1.5}" width="97" height="97" fill="none" stroke="var(--board-move-stroke, ${dark ? "#a5bdd0" : "#526f84"})" stroke-width="2"/>
         </g>`;
       }
       if (col === 0)

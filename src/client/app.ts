@@ -2,11 +2,13 @@ import { leelaEvaluation, leelaWdlScore } from "./leela-evaluation.js";
 import { evaluationBar, pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
 import { syncProgrammeCues } from "./programme-cues.js";
 import { bindDirection, directionControls, updateDirection } from "./direction-controls.js";
+import { bindProgrammeTheme, programmeThemeControls, updateProgrammeTheme } from "./theme-controls.js";
 import { liveView, livePanel, type BoardProgramme } from "./live-view.js";
 import { recapLabels } from "./recap.js";
 import { statisticsPanel } from "./statistics.js";
 import { board, escape as e } from "./board.js";
 import { cutProgrammeMotion, interruptPanel, reducedMotion, revealPanel, switchSpotlight } from "./programme-motion.js";
+import { defaultProgrammeTheme, programmeThemes, type ProgrammeTheme } from "../shared/themes.js";
 import type {
   Command,
   EngineView,
@@ -275,6 +277,7 @@ function operatorShell(): void {
         <p id="command-status" role="status" aria-live="polite"></p>
       </section>
       <aside class="inspector">
+        ${programmeThemeControls()}
         <section class="round-controls">
           <h2>Game selection</h2>
           <label for="round-choice">Championship game</label>
@@ -326,6 +329,7 @@ function operatorShell(): void {
       ),
     );
   bindDirection(app, () => latest?.mode === "REAL" ? latest : undefined, () => controls, setCommandStatus, operatorDetails);
+  bindProgrammeTheme(app, theme => void changeProgrammeTheme(theme));
   app.querySelector("#round-choice")!.addEventListener("change", renderSelector);
   app.querySelector("#take-game")!.addEventListener("click", () => void changeSelection("select-game"));
   app.querySelector("#enter-demo")!.addEventListener("click", () => void changeSelection("enter-demo"));
@@ -422,6 +426,7 @@ function renderOperator(s: BroadcastSnapshot): void {
   if (s.mode === "DEMO") renderDemoOperator(s);
   else renderRealOperator(s);
   renderSelector();
+  updateProgrammeTheme(app, s.theme ?? defaultProgrammeTheme, pending || !connected);
 }
 
 function showMode(mode: BroadcastSnapshot["mode"]): void {
@@ -517,6 +522,35 @@ async function changeSelection(command: "select-game" | "enter-demo" | "clear-se
     if (latest) renderOperator(latest);
   }
 }
+
+async function changeProgrammeTheme(theme: ProgrammeTheme): Promise<void> {
+  if (pending || !connected || !latest || theme === latest.theme) return;
+  const { streamId, selectionEpoch } = latest;
+  pending = true;
+  renderOperator(latest);
+  setCommandStatus("Switching programme theme…");
+  try {
+    const response = await fetch("/api/operator/command", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: crypto.randomUUID(), command: "set-theme", selectionEpoch, value: theme }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? "Theme change rejected");
+    if (latest.streamId !== streamId || latest.streamId !== result.programme.streamId) {
+      setCommandStatus("Programme reconnected. Check the current theme.");
+      return;
+    }
+    accept(result.programme);
+    const current = programmeThemes.find(option => option.id === latest?.theme);
+    setCommandStatus(`Programme theme set to ${current?.label ?? "Classic"}.`);
+  } catch (error) {
+    setCommandStatus(error instanceof Error ? error.message : "Theme change failed");
+  } finally {
+    pending = false;
+    renderOperator(latest);
+  }
+}
+
 async function sendCommand(command: Command): Promise<void> {
   if (pending || !latest || latest.mode !== "DEMO") return;
   pending = true;
@@ -577,6 +611,7 @@ function accept(s: BroadcastSnapshot): void {
   const newStream = latest && latest.streamId !== s.streamId;
   if (latest && !newStream && s.sequence <= latest.sequence) return;
   const previous = latest;
+  const previousStage = operator ? null : app.querySelector<HTMLElement>(".programme");
   latest = s;
   if (newStream || previous?.mode !== s.mode) {
     cutProgrammeMotion();
@@ -640,7 +675,15 @@ function accept(s: BroadcastSnapshot): void {
       setText(".waiting-clock", countdownLabel(waiting.remainingSeconds!));
     }
   }
-  if (!operator) syncProgrammeCues(app.querySelector(".programme"), connected ? s.cues : undefined);
+  if (!operator) {
+    const stage = app.querySelector<HTMLElement>(".programme");
+    const theme = s.theme ?? defaultProgrammeTheme;
+    if (stage && stage.dataset.theme !== theme) stage.dataset.theme = theme;
+    const themeOnlyCueUpdate = stage === previousStage && previous?.theme !== s.theme &&
+      previous?.cues?.nowMs === s.cues?.nowMs && previous?.cues?.moveAtMs === s.cues?.moveAtMs &&
+      previous?.cues?.panel?.startMs === s.cues?.panel?.startMs && previous?.cues?.panel?.endMs === s.cues?.panel?.endMs;
+    if (!themeOnlyCueUpdate) syncProgrammeCues(stage, connected ? s.cues : undefined);
+  }
 }
 async function resnapshot(): Promise<void> {
   if (recovering) return;

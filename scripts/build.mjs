@@ -12,8 +12,8 @@ await build({
   sourcemap: true,
 });
 await build({
-  entryPoints: ["src/client/app.ts"],
-  outfile: "dist/public/app.js",
+  entryPoints: ["src/client/app.ts", "src/client/styles.css"],
+  outdir: "dist/public",
   bundle: true,
   platform: "browser",
   target: "es2022",
@@ -21,6 +21,5 @@ await build({
   sourcemap: true,
 });
 await copyFile("src/client/index.html", "dist/public/index.html");
-await copyFile("src/client/styles.css", "dist/public/styles.css");
 await cp("node_modules/flag-icons/flags/4x3", "dist/public/flags", { recursive: true });
 await copyFile("node_modules/flag-icons/LICENSE", "dist/public/flags/LICENSE");

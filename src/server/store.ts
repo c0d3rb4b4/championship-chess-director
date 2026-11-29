@@ -2,6 +2,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { LiveDirector } from "./live-director.js";
 import type { DirectorState } from "./director.js";
 import type { Command, EngineId, LiveAnalysis, ReleasedPosition } from "../shared/types.js";
+import { defaultProgrammeTheme, isProgrammeTheme, type ProgrammeTheme } from "../shared/themes.js";
 
 export interface Selection {
   mode: "real" | "demo";
@@ -81,6 +82,7 @@ export class Store {
       });
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS cadence_profile (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS programme_theme (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS journal_counts (epoch INTEGER PRIMARY KEY, rows INTEGER NOT NULL);
         INSERT OR IGNORE INTO journal_counts SELECT epoch,count(*) FROM feed_events GROUP BY epoch;
         CREATE TRIGGER IF NOT EXISTS count_feed_insert AFTER INSERT ON feed_events BEGIN
@@ -257,6 +259,15 @@ export class Store {
 
   saveProfile(profile: LiveDirector["state"]["profile"]) {
     this.statement("INSERT OR REPLACE INTO cadence_profile VALUES (1,?)").run(JSON.stringify(profile));
+  }
+
+  programmeTheme(): ProgrammeTheme {
+    const theme = this.statement("SELECT theme FROM programme_theme WHERE id=1").get()?.theme;
+    return isProgrammeTheme(theme) ? theme : defaultProgrammeTheme;
+  }
+
+  saveProgrammeTheme(theme: ProgrammeTheme) {
+    this.statement("INSERT OR REPLACE INTO programme_theme VALUES (1,?)").run(theme);
   }
 
   latestIdentity(epoch: number) {

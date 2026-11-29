@@ -12,9 +12,11 @@ npm run dev
 ```
 
 - Programme: **http://127.0.0.1:3000/programme** — fixed 1920 × 1080 composition, uniformly scaled, no controls or audio.
-- Operator: **http://127.0.0.1:3000/operator** — game selector, shared programme preview, authority status and rehearsal controls.
+- Operator: **http://127.0.0.1:3000/operator** — game selector, shared programme preview, theme selector, authority status and rehearsal controls.
 
 The server binds to loopback only. Keep it running while using OBS. `npm run dev` builds both bundles and starts the persistent server; rerun it after code changes. For a built checkout, `npm start` starts without rebuilding. `PORT=3100 npm run dev` selects another port.
+
+Under **Programme theme** in `/operator`, choose **Classic** for the original silver and graphite look or **After Dark** for violet and lime. The change applies immediately to the preview and all open programme windows, including OBS. It carries across games and server restarts.
 
 ## Select a championship game
 

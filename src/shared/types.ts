@@ -1,3 +1,5 @@
+import type { ProgrammeTheme } from "./themes.js";
+
 export type EngineId = "sesse" | "leela";
 export type Command =
   | "restart"
@@ -229,6 +231,7 @@ export interface WaitingProgramme {
 export interface RealProgramme {
   cues?: ProgrammeCues;
   mode: "REAL";
+  theme: ProgrammeTheme;
   streamId?: string;
   sequence: number;
   selectionEpoch: number;
@@ -245,7 +248,7 @@ export interface RealProgramme {
   summary: (GameSummary & { observedAt: string }) | null;
 }
 
-export type BroadcastSnapshot = RealProgramme | (ProgrammeSnapshot & { selectionEpoch?: number; streamId?: string });
+export type BroadcastSnapshot = RealProgramme | (ProgrammeSnapshot & { theme: ProgrammeTheme; selectionEpoch?: number; streamId?: string });
 
 export interface SelectionControls {
   selectionEpoch: number;

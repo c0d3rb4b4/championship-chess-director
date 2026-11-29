@@ -2,7 +2,7 @@ import type { BoardProgramme } from "./live-view.js";
 import { escape as e } from "./board.js";
 import type { FinishedRecap, GameNumbers } from "../shared/types.js";
 
-const colours = ["#f5f2e9", "#a4c9da", "#e4ac76"];
+const colours = ["var(--chart-first, #f5f2e9)", "var(--chart-second, #a4c9da)", "var(--chart-third, #e4ac76)"];
 const number = (value: number) => value.toLocaleString("en-GB", { maximumFractionDigits: 2 });
 export function timeUsed(ms: number) {
   const seconds = Math.round(ms / 1000);
@@ -37,7 +37,7 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
     Math.round(i * (labels.length - 1) / Math.max(1, labelCount - 1)));
   const y = (n: number) => 178 - 135 * (Math.max(low, Math.min(high, n))-low) / (high-low);
   const ticks = [low, (low+high)/2, high].map(n =>
-    `<path d="M117 ${y(n)}h685" stroke="#505451"/><text x="108" y="${y(n)+6}" text-anchor="end">${label(n)}</text>`).join("");
+    `<path d="M117 ${y(n)}h685" stroke="var(--chart-rule, #505451)"/><text x="108" y="${y(n)+6}" text-anchor="end">${label(n)}</text>`).join("");
   const lines = series.map((line,j) => {
     let path = "";
     const dots = line.values.map((value,i) => {
