@@ -1,5 +1,11 @@
 # Portrait review at phone size
 
+## Evaluation rail alignment
+
+The Pulse fixture shows **SF +1.37** on the same position in both orientations. In landscape the badge shares both edges with the evaluation bar. In portrait the source, score and unit share its left edge and the turn aligns with the board’s right edge. The bar spans exactly eight ranks in both frames.
+
+[Landscape, 1280 × 720](rail-1280x720.jpg) · [Portrait, 720 × 1280](rail-720x1280.jpg)
+
 ## Design revision
 
 Compare the first version of PR #41 (left, `6240f8a`) with the revised vertical broadcast (right). The three pairs use identical positions and clocks.

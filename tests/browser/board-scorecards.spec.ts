@@ -109,3 +109,54 @@ test("an equal evaluation splits at rank four with the readout above the board",
     await page.screenshot({ path: `test-results/provider-screenshots/scorecards/equal-evaluation-${height}.jpg`, quality: 86 });
   }
 });
+
+test("evaluation readout aligns with the rail in landscape and portrait", { tag: "@review-captures" }, async ({ page }) => {
+  const director = new Director();
+  const snapshot = { ...director.advanceTo(6000), theme: "pulse" as const };
+  const sf = snapshot.engines.find(engine => engine.id === "sesse")!;
+  sf.pawns = 1.37;
+  sf.score = "+1.37";
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const send = await programmeStream(page, snapshot);
+  await page.route("**/api/programme", route => route.fulfill({ json: snapshot }));
+  await page.goto("/programme");
+
+  const rail = page.locator(".board-evaluation");
+  const readout = rail.locator(".board-eval-readout");
+  const board = page.getByTestId("actual-board");
+  for (const [width, height] of [[1280, 720], [720, 1280], [320, 569]]) {
+    const portrait = width < height;
+    await page.setViewportSize({ width, height });
+    await expect(page.locator("#app")).toHaveAttribute("data-orientation", portrait ? "portrait" : "landscape");
+    for (const score of ["+1.37", "-12.34", "M-12"]) {
+      sf.score = score;
+      sf.pawns = score.startsWith("M") ? undefined : Number(score);
+      await send({ ...snapshot, sequence: ++snapshot.sequence });
+      await expect(readout.locator("b")).toHaveText(score);
+      const track = (await rail.boundingBox())!;
+      const label = (await readout.boundingBox())!;
+      const squares = (await board.boundingBox())!;
+      expect(track.y).toBeCloseTo(squares.y, 1);
+      expect(track.height).toBeCloseTo(squares.height, 1);
+      expect(label.x).toBeCloseTo(track.x, 1);
+      expect(label.y + label.height).toBeLessThan(squares.y);
+      if (portrait) {
+        const turn = (await page.locator(".event p").boundingBox())!;
+        expect(label.x + label.width).toBeLessThan(turn.x);
+        expect(turn.x + turn.width).toBeCloseTo(squares.x + squares.width, 1);
+      } else {
+        expect(label.width).toBeCloseTo(track.width, 1);
+        const text = await readout.locator("b").evaluate(node => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getBoundingClientRect().toJSON();
+        });
+        expect(text.left).toBeGreaterThanOrEqual(track.x);
+        expect(text.right).toBeLessThanOrEqual(track.x + track.width);
+      }
+      if (score === "+1.37") await page.screenshot({
+        path: `test-results/provider-screenshots/scorecards/rail-${width}x${height}.jpg`, quality: 93,
+      });
+    }
+  }
+});

@@ -2,6 +2,7 @@
 #app[data-orientation="portrait"] {
   --secondary: 42px;
   --primary: 49px;
+  --rail-width: 14px;
   --focal: 64px;
   .programme { font-family: var(--display); }
   .programme-header {
@@ -104,6 +105,8 @@
 /* The board, the player straps and the analysis desk share one measure. */
 #app[data-orientation="portrait"] {
   .programme {
+    --board-left: 180px;
+    --board-side: 744px;
     --accent: var(--theme-secondary, var(--lime, #9bdfc9));
     --line-accent: var(--theme-accent, #e7bd89);
     --desk: var(--theme-panel, #17242b);
@@ -123,7 +126,7 @@
   .event h1 { display: flex; align-items: center; gap: 28px; }
   .round-label { font: 600 46px/1 var(--display); letter-spacing: .015em; color: var(--quiet); }
   .headline-san { border-left: 2px solid var(--rule); padding-left: 28px; font: 500 79px/.97 var(--serif); }
-  .event p { position: absolute; top: 100%; margin-top: 19px; font-size: var(--secondary); color: var(--quiet); }
+  .event p { position: absolute; right: 0; top: 100%; margin-top: 19px; font-size: var(--secondary); color: var(--quiet); }
   .broadcast-label :is(.demo-badge,strong) {
     display: inline-flex; align-items: center; gap: 12px; background: none; padding: 0;
     font: 700 40px/1 var(--display); letter-spacing: .065em; color: var(--paper);
@@ -132,7 +135,8 @@
     content: ""; width: 17px; height: 17px; border-radius: 50%; background: var(--accent);
   }
   .broadcast-label .demo-badge::before { background: var(--line-accent); }
-  .large-actual { --board-side: 744px; left: 180px; top: 205px; width: var(--board-side); }
+  .large-actual { left: var(--board-left); top: 205px; width: var(--board-side); transform: translate(0); }
+  .programme:has(.large-actual) .event p { right: calc(100% + 48px - var(--board-left) - var(--board-side)); }
   .players { gap: 6px; }
   .player, .live-player {
     color: var(--paper); background: transparent; padding: 4px 0; min-height: 62px;
@@ -143,15 +147,15 @@
   .player-piece { width: 18px; height: 18px; border-radius: 50%; border-color: var(--quiet); }
   .player-identity { gap: 13px; }
   .player-flag { width: 36px; height: 27px; }
-  .board-evaluation { width: 14px; border: 1px solid var(--rule); }
+  .board-evaluation { width: var(--rail-width); border: 1px solid var(--rule); }
   .board-eval-readout {
-    background: transparent; padding: 0; gap: 10px; color: var(--paper);
+    background: transparent; min-width: 0; padding: 0; gap: 10px; color: var(--paper);
     display: flex; align-items: baseline; font-weight: 650;
   }
   .board-eval-source,.rail-unit:not(:empty) { font-weight: 500; color: var(--quiet); }
-  /* Put the score above the player strap, aligned with the squares' right edge. */
-  :is(.large-actual,.live-board-stack,.waiting-replay) .board-eval-readout {
-    left: auto; right: calc(0px - var(--board-side) - 8px); bottom: calc(100% + 81px);
+  /* The wider phone readout starts at the outside edge of the rail. */
+  :is(.live-board-stack,.waiting-replay) .board-eval-readout {
+    left: -1px; right: auto; bottom: calc(100% + 81px);
   }
   .comparison-panel { inset-inline: 48px; top: calc(anchor(--actual bottom) + 28px); gap: 18px; }
   .comparison-panel:has(.paired-engine) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
@@ -209,7 +213,7 @@
   .pending-panel .last-move strong, .live-score > strong { font: 500 92px/1 var(--serif); }
   .pending-panel .last-move span, .analysis-status span { color: var(--quiet); }
   .engine-absence { margin: 20px 0; border-top: 2px solid var(--rule); padding: 18px 0; background: none; }
-  .programme:has(.engine-absence) .large-actual { --board-side: 862px; left: 125px; }
+  .programme:has(.engine-absence) { --board-side: 862px; --board-left: 125px; }
   .comparison-panel:has(:is(.phone-chart,.game-numbers)) { top: calc(anchor(--actual bottom) + 24px); }
   .comparison-panel > :is(.stat-panel,.recap-stats), .live-sheet .recap-stats {
     padding: 14px 0 0; border-top: 2px solid var(--rule); background: transparent; box-shadow: none;
@@ -237,7 +241,8 @@
   }
   .mini-actual .board-slug { color: var(--accent); }
   /* Its transformed board group keeps this line below the slug even when a long name wraps. */
-  .mini-actual .board-eval-readout { position: fixed; top: 64px; left: 0; right: auto; bottom: auto; }
+  .actual-game .board-eval-readout { position: fixed; top: -64px; left: calc(-1.041667% - var(--rail-width)); right: auto; bottom: auto; }
+  .mini-actual .board-eval-readout { top: 64px; }
   .mini-actual .player[data-side="b"] { padding: 56px 0 0; }
   .mini-actual .player { min-height: 0; }
   .mini-actual .player strong { margin-left: 0; }
