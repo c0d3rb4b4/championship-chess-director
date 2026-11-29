@@ -38,12 +38,32 @@ test("match-day rehearsal from countdown through replay, including cold selectio
         const history = sans.slice(0, livePly), position = new Chess(startFen);
         history.forEach(san => position.move(san));
         return Response.json({ position: { history, fen: position.fen(), player_w: live.white.name, player_b: live.black.name },
+          ...(url.pathname.startsWith("/history/") && { score_history: Object.fromEntries(
+            history.map((_, ply) => [ply, ["cp", (ply % 3 - 1) * 25]])) }),
           pv: [position.moves()[0]], score: ["cp", 42], depth: 18 }, { headers: { "x-rglm": "v1" } });
       }
       return new Response(url.pathname.includes(live.binding!.roundId)
         ? score(live, livePly, liveResult) : score(archive, sans.length, finalResult, { opening: false }));
     },
-    openSocket() { throw Error("Leela offline in fixture"); },
+    openSocket() {
+      class Socket extends EventTarget {
+        frame(body: object) { this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(body) })); }
+        send() {
+          const board = new Chess(startFen);
+          const rows = [startFen, ...sans.slice(0, livePly).map(san => board.move(san).after)];
+          queueMicrotask(() => this.frame({ positions: rows.map((fen, ply) => ({
+            gameId: 7, ply, fen, scoreW: 200 + 10 * ply, scoreD: 630 - 20 * ply, scoreB: 170 + 10 * ply,
+          })) }));
+        }
+        close() {}
+      }
+      const socket = new Socket();
+      if (liveResult !== "*") queueMicrotask(() => socket.frame({ games: [{ gameId: 7,
+        feedUrl: `https://lichess.org/broadcast/test/round/${live.binding!.roundId}/${live.binding!.chapterId}`,
+        player1: { fideId: live.white.id }, player2: { fideId: live.black.id },
+      }] }));
+      return socket;
+    },
   });
   let app = start();
   const listen = async (port = 0) => {
@@ -171,9 +191,9 @@ test("match-day rehearsal from countdown through replay, including cold selectio
     await sd.emulateMedia({ reducedMotion: "reduce" });
     tick(finishedAt + 57_000);
     await showing(live.id, "evaluation");
-    await expect(view[1].getByText("Observed during play")).toBeVisible();
-    await expect(view[1].getByRole("img", { name: "White evaluation · pawns" }).locator("circle")).toHaveCount(1);
-    await expect(view[1].getByRole("img", { name: "Leela · Probability (%)" })).toHaveCount(0);
+    await expect(view[1].getByText("Stockfish 7/7 · Leela 7/7 positions")).toBeVisible();
+    await expect(view[1].getByRole("img", { name: "White evaluation · pawns" }).locator("circle")).toHaveCount(7);
+    await expect(view[1].getByRole("img", { name: "Leela · Probability (%)" }).locator("circle")).toHaveCount(21);
     expect(await view[1].locator(".live-sheet").evaluate(node => getComputedStyle(node).animationName)).toBe("none");
     await stills("evaluation");
     await sd.emulateMedia({ reducedMotion: "no-preference" });

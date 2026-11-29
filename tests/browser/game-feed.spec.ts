@@ -27,6 +27,10 @@ for (const seconds of [0, 60]) test(`selected feed through both viewers and prev
   await writeFile(cataloguePath, JSON.stringify(catalogue));
   const pending: ServerResponse[] = [], analysis: ServerResponse[] = [];
   const server = createServer((req, res) => {
+    if (req.url!.startsWith("/history/")) {
+      res.writeHead(404).end();
+      return;
+    }
     if (req.url!.startsWith("/api/broadcast/round/") && !req.url!.includes("wIwJtPqz")) {
       res.writeHead(404).end();
       return;

@@ -19,7 +19,7 @@
       "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "white": {"id": "14205483", "name": "Javokhir Sindarov", "country": "UZ"},
       "black": {"id": "46616543", "name": "Gukesh D", "country": "IN"},
-      "binding": {"roundId": "xLgOJ6cb", "chapterId": "j7pdr7s2", "pgnRound": "1.1", "events": ["FIDE World Chess Championship Match"]}
+      "binding": {"roundId": "xLgOJ6cb", "chapterId": "j7pdr7s2", "pgnRound": "1.1", "sessePlayers": {"white": "Sindarov", "black": "Gukesh D"}, "events": ["FIDE World Chess Championship Match"]}
     },
     {
       "id": "game-2",
@@ -29,7 +29,7 @@
       "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "white": {"id": "46616543", "name": "Gukesh D", "country": "IN"},
       "black": {"id": "14205483", "name": "Javokhir Sindarov", "country": "UZ"},
-      "binding": {"roundId": "L3j03TZq", "chapterId": "p6HX9bPF", "pgnRound": "2.1", "events": ["FIDE World Chess Championship Match"]}
+      "binding": {"roundId": "L3j03TZq", "chapterId": "p6HX9bPF", "pgnRound": "2.1", "sessePlayers": {"white": "Gukesh D", "black": "Sindarov"}, "events": ["FIDE World Chess Championship Match"]}
     },
     {
       "id": "game-3",

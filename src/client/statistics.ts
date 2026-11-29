@@ -19,7 +19,7 @@ export function numbersPanel(white: GameNumbers, black: GameNumbers, opening?: s
     ${opening ? `<div class="recap-detail"><span>Opening · PGN</span><strong>${e(opening)}</strong></div>` : ""}</article>`;
 }
 
-interface Series { name: string; values: (number | null)[] }
+interface Series { name: string; values: (number | null)[]; mates?: ({ distance: number; white: boolean } | undefined)[] }
 
 // All series in a plot share an axis and unit. Null breaks the line.
 function chart(labels: string[], series: Series[], unit: string, scale: "pawns" | "time" | "percentage"): string {
@@ -41,6 +41,13 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
   const lines = series.map((line,j) => {
     let path = "";
     const dots = line.values.map((value,i) => {
+      const mate = line.mates?.[i];
+      if (mate !== undefined) {
+        const edge = y(mate.white ? high : low);
+        const side = mate.white ? "White" : "Black";
+        const description = mate.distance ? `${side} mates in ${mate.distance}` : `${side} delivered mate`;
+        return `<path data-mate="${mate.distance}" d="M${x(i)} ${edge}l-5 ${mate.white ? 8 : -8}h10z"><title>${e(labels[i])} · ${description}</title></path>`;
+      }
       if (value === null) return "";
       path += `${i === 0 || line.values[i-1] === null ? "M" : "L"}${x(i)} ${y(value)} `;
       if (value > high || value < low) {
@@ -122,11 +129,17 @@ export function recapTime(recap: FinishedRecap, think = ""): string {
 export function recapEvaluation(recap: FinishedRecap): string {
   const labels = recap.samples.map(sample => sample.label);
   const pawns = recap.samples.map(sample => sample.pawns ?? null);
+  const mates = recap.samples.map(({ mate, mover }) => mate === undefined ? undefined :
+    { distance: Math.abs(mate), white: mate > 0 || (mate === 0 && mover === "w") });
   const wdl = ["White win", "Draw", "Black win"].map((name, i) => ({
     name, values: recap.samples.map(sample => sample.wdl?.[i] ?? null),
   }));
-  return `<section class="recap-stats"><h2>Evaluation history</h2><p class="recap-sub">Observed during play</p>
-    ${pawns.some(value => value !== null) ? chart(labels, [{ name: "Stockfish · Sesse", values: pawns }], "White evaluation · pawns", "pawns") : ""}
-    ${wdl[0].values.some(value => value !== null) ? chart(labels, wdl, "Leela · Probability (%)", "percentage") : ""}
+  const stockfishCount = recap.samples.filter(sample => sample.pawns !== undefined || sample.mate !== undefined).length;
+  const leelaCount = recap.samples.filter(sample => sample.wdl).length;
+  const coverage = [stockfishCount && `Stockfish ${stockfishCount}/${labels.length}`,
+    leelaCount && `Leela ${leelaCount}/${labels.length}`].filter(Boolean).join(" · ");
+  return `<section class="recap-stats"><h2>Evaluation history</h2><p class="recap-sub">${coverage} positions</p>
+    ${stockfishCount ? chart(labels, [{ name: "Stockfish · Sesse", values: pawns, mates }], "White evaluation · pawns", "pawns") : ""}
+    ${leelaCount ? chart(labels, wdl, "Leela · Probability (%)", "percentage") : ""}
     <p class="axis-label">Played move</p></section>`;
 }

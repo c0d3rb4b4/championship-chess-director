@@ -3,7 +3,8 @@ import type { EngineId, LiveAnalysis, RealProgramme, SelectionControls } from ".
 import { AuthorityHttpError, BindingError, fetchGameRecord, fetchThinkTime, gamePosition, gameSummary } from "./game-summary.js";
 import { followAnalysis, type SesseSession, type AnalysisTransport } from "./providers/live-analysis.js";
 import type { AuthorityState, Store } from "./store.js";
-import { Recap } from "./recap.js";
+import type { HistoryPoint } from "./providers/score-history.js";
+import { commonPlies, Recap } from "./recap.js";
 
 export interface FeedOptions extends AnalysisTransport {
   wallNow?: () => number;
@@ -22,6 +23,9 @@ export class GameFeed {
   rootAt = 0;
   moveAtMs?: number;
   facts?: Recap["facts"];
+  private releasedRecap?: Recap;
+  private historyCursor = 0;
+  private readonly recordedScores = new Map<number, HistoryPoint>();
   private releasedRoot?: number;
   readonly delay: number;
   private readonly lifetime = new AbortController();
@@ -53,19 +57,26 @@ export class GameFeed {
       const position = eligible?.state.position;
       this.rootAt = eligible?.eligible ?? 0;
       this.moveAtMs = eligible?.state.moveAtMs;
-      this.recap = undefined;
-      this.facts = undefined;
-      if (eligible && position?.moves.length && !position.summary.result) {
-        this.facts = new Recap(this.game.id, position, eligible.eligible,
-          this.store.recapJournal(this.epoch, this.identity, eligible.id, eligible.eligible)).facts;
-      }
-      if (eligible && position?.summary.result) {
-        const finishedAt = eligible.state.finishedAt ?? this.store.finalRelease(this.epoch, this.identity, position) ?? eligible.eligible;
-        this.recap = new Recap(this.game.id, position, finishedAt,
-          this.store.recapJournal(this.epoch, this.identity, eligible.id, finishedAt));
+      this.releasedRecap = this.recap = undefined;
+      this.historyCursor = 0;
+      if (eligible && position && (position.moves.length || position.summary.result)) {
+        const finishedAt = position.summary.result
+          ? eligible.state.finishedAt ?? this.store.finalRelease(this.epoch, this.identity, position) ?? eligible.eligible
+          : eligible.eligible;
+        this.releasedRecap = new Recap(this.game.id, position, finishedAt,
+          this.store.recapJournal(this.epoch, this.identity, eligible.id, eligible.eligible));
+        if (position.summary.result) this.recap = this.releasedRecap;
       }
       this.releasedRoot = eligible?.id;
     }
+    if (eligible && this.releasedRecap) {
+      const batches = this.store.historyAfter(eligible.id, this.historyCursor, now);
+      if (batches.length) {
+        this.releasedRecap.applyHistory(batches.flatMap(batch => batch.points));
+        this.historyCursor = batches.at(-1)!.id;
+      }
+    }
+    this.facts = this.recap ? undefined : this.releasedRecap?.facts;
     this.releaseAt = this.store.nextRelease(this.epoch, this.identity, now);
     let analysis = eligible ? this.store.analysisAt(eligible.id, now) : {};
     // Root changes, new sources and invalidations bypass value coalescing.
@@ -84,6 +95,8 @@ export class GameFeed {
   private accept(state: AuthorityState, raw: string, now: number, eligible: number) {
     const id = this.store.feedEvent(this.epoch, this.identity, "authority", null, now, eligible, raw, state);
     if (state.interrupted || this.raw?.state.position?.revision !== state.position?.revision) this.wire = {};
+    const prefix = commonPlies(this.raw?.state.position?.moves ?? [], state.position?.moves ?? []);
+    for (const ply of this.recordedScores.keys()) if (ply > prefix) this.recordedScores.delete(ply);
     this.raw = { id, state, eligible };
     this.engines?.abort();
     this.engines = undefined;
@@ -110,6 +123,22 @@ export class GameFeed {
     this.store.feedEvent(this.epoch, this.identity, source, root, now, eligible, JSON.stringify(raw), value);
     if (value) this.engineValues[source] = value;
     else delete this.engineValues[source];
+    this.releaseAt = Math.min(this.releaseAt, eligible);
+  }
+
+  private history(root: number, points: HistoryPoint[]) {
+    if (root !== this.raw?.id || this.lifetime.signal.aborted) return;
+    const changes = points.filter(({ ply, pawns, mate, wdl }) => {
+      const old = this.recordedScores.get(ply);
+      return wdl ? !old?.wdl || wdl.some((v, i) => v !== old.wdl![i]) : pawns !== old?.pawns || mate !== old?.mate;
+    });
+    if (!changes.length) return;
+    const now = this.clock(), eligible = now + this.delay;
+    this.store.feedEvent(this.epoch, this.identity, "history", root, now, eligible, null, changes);
+    for (const point of changes) {
+      const old = this.recordedScores.get(point.ply);
+      this.recordedScores.set(point.ply, point.wdl ? { ...old, ...point } : { ...point, wdl: old?.wdl });
+    }
     this.releaseAt = Math.min(this.releaseAt, eligible);
   }
 
@@ -162,15 +191,23 @@ export class GameFeed {
       this.status = "verified";
       this.diagnostic = null;
       this.failures = 0;
-      if (!this.engines && decoded.moves.length && !summary.result) {
-        this.sources.sesse = this.game.binding?.sessePlayers ? "Awaiting matching analysis" : "Round mapping unverified";
-        this.sources.leela = "Awaiting matching analysis";
+      if (!this.engines && decoded.moves.length) {
+        const pending = summary.result ? "Checking score history" : "Awaiting matching analysis";
+        this.sources.sesse = this.game.binding?.sessePlayers ? pending : "Round mapping unverified";
+        this.sources.leela = pending;
         this.engines = new AbortController();
         const root = this.raw!.id;
         // Previously persisted observations can be cleared by the first fresh response after restart.
         this.engineValues = this.store.analysisAt(root, Number.MAX_SAFE_INTEGER);
         followAnalysis(this.game, decoded, this.engines.signal, this.options,
-          (source, value, raw) => this.engine(root, source, value, raw), this.wire);
+          (source, value, raw) => {
+            if (!summary.result) this.engine(root, source, value, raw);
+            else if (typeof raw === "string" && this.raw?.id === root) this.sources[source] = raw;
+          }, this.wire, points => {
+            this.history(root, points);
+            if (summary.result && points.length && this.raw?.id === root)
+              this.sources[points[0].wdl ? "leela" : "sesse"] = "Matched score history";
+          });
       }
       const root = this.raw?.id, position = this.raw?.state.position;
       if (root !== undefined && position?.clocks && !position.clockRunning && !summary.result &&
