@@ -111,3 +111,62 @@ test("a migrated G1 summary stays timestamped until a full PGN is available, and
     } finally { broadcast.stop(); store.close(); }
   }
 });
+
+test("late-join score history respects delay, survives restart and drops the corrected suffix", async () => {
+  const { Chess } = await import("chess.js");
+  const store = new Store(":memory:");
+  const board = new Chess();
+  const play = ["e4", "e5", "Nf3"];
+  const positions = [board.fen(), ...play.map(move => board.move(move).after)];
+  let now = 100, moves = "1. e4 e5 2. Nf3", online = true;
+  let socket!: Socket;
+  class Socket extends EventTarget {
+    send() {}
+    close() {}
+    sendFrame(data: object) { this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(data) })); }
+  }
+  const start = () => new GameFeed(store, 1, "late-take", game, {
+    wallNow: () => now, delayMs: 2000, pollMs: 15_000,
+    request: async url => {
+      if (new URL(String(url)).hostname !== "analysis.sesse.net") return new Response(pgn(moves, "*"));
+      if (!online) return new Response(null, { status: 503 });
+      return Response.json({ position: { history: play, fen: positions[3],
+        player_w: game.binding!.sessePlayers!.white, player_b: game.binding!.sessePlayers!.black },
+        score_history: { 0: ["cp", 12], 1: ["cp", 0], 2: ["cp", -17] }, pv: ["Nc6"], score: ["cp", 23] },
+      { headers: { "x-rglm": "1" } });
+    },
+    openSocket: () => socket = new Socket(),
+  });
+  let feed = start();
+  const pawns = () => feed.facts?.samples.map(point => point.pawns);
+  try {
+    await setImmediate();
+    now = 1100;
+    socket.sendFrame({ games: [{ gameId: 7, feedUrl: chapter,
+      player1: { fideId: game.white.id }, player2: { fideId: game.black.id } }] });
+    const frame = { positions: positions.map((fen, ply) => ({ fen, ply, gameId: 7,
+      scoreW: 100 + 10 * ply, scoreD: 750, scoreB: 150 - 10 * ply })) };
+    socket.sendFrame(frame);
+    feed.tick();
+    assert.equal(feed.facts, undefined);
+    now = 2100; feed.tick();
+    assert.deepEqual(pawns(), [.12, 0, -.17, .23]);
+    assert.equal(feed.released.analysis?.sesse?.pawns, .23);
+    assert.equal(feed.facts!.samples.some(point => point.wdl), false);
+    now = 3100; feed.tick();
+    assert.deepEqual(feed.facts!.samples[1].wdl, [11, 75, 14]);
+    assert.deepEqual(feed.released.analysis?.leela?.wdl, [13, 75, 12]);
+    const authority = store.authorityAt(1, "late-take", now)!;
+    assert.equal(store.historyAfter(authority.id, 0, now).length, 2);
+    socket.sendFrame(frame);
+    assert.equal(store.historyAfter(authority.id, 0, Infinity).length, 2);
+    feed.stop(); online = false; feed = start();
+    await setImmediate();
+    assert.deepEqual(pawns(), [.12, 0, -.17, .23]);
+    assert.deepEqual(feed.facts!.samples[0].wdl, [10, 75, 15]);
+    moves = "1. e4 c5"; now += 15_000; feed.tick(); await setImmediate();
+    now += 2000; feed.tick();
+    assert.deepEqual(pawns(), [.12, 0, undefined]);
+    assert.deepEqual(feed.facts!.samples.map(point => point.wdl), [[10,75,15], [11,75,14], undefined]);
+  } finally { feed.stop(); store.close(); }
+});

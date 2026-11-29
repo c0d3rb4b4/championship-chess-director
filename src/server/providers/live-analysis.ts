@@ -1,13 +1,17 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { CatalogueGame } from "../../shared/catalogue.js";
 import type { EngineId, LiveAnalysis } from "../../shared/types.js";
-import { outcomes } from "../statistics.js";
-import { count, providerFenMatches, wirePositions, type Game } from "./game.js";
+import { LeelaPositions, type HistoryPoint, type ReportHistory } from "./score-history.js";
+import { count, type Game } from "./game.js";
 import { LeelaReplay } from "./leela.js";
-import { SesseReplay, whiteScore } from "./sesse.js";
+import { fetchSesseHistory, SesseReplay, whiteScore } from "./sesse.js";
 import { leelaUrl, listenToLeela, sesseUrl, type CaptureSocket } from "./transport.js";
 
-export interface SesseSession { decoder?: SesseReplay; base?: string }
+export interface SesseSession {
+  decoder?: SesseReplay;
+  base?: string;
+  archiveChecks?: Map<number, number>;
+}
 
 export interface AnalysisTransport {
   request?: typeof fetch;
@@ -17,12 +21,12 @@ export interface AnalysisTransport {
 
 // A root owns both sessions. Aborting it fences late HTTP responses and socket callbacks.
 export function followAnalysis(selected: CatalogueGame, game: Game, signal: AbortSignal, transport: AnalysisTransport,
-    report: (source: EngineId, analysis: LiveAnalysis | null, raw: unknown) => void, wire: SesseSession = {}) {
+    report: (source: EngineId, analysis: LiveAnalysis | null, raw: unknown) => void, wire: SesseSession = {}, reportHistory: ReportHistory = () => {}) {
   const binding = selected.binding!;
   const request = transport.request ?? fetch;
-  async function run(source: EngineId, read: () => Promise<void>, retryMs: number) {
+  async function run(source: EngineId, read: () => Promise<void | boolean>, retryMs: number) {
     while (!signal.aborted) {
-      try { await read(); }
+      try { if (await read()) return; }
       catch (error) {
         if (!signal.aborted) {
           if (source === "sesse") { wire.base = undefined; wire.decoder = undefined; }
@@ -35,8 +39,38 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
   const aliases = binding.sessePlayers;
   if (aliases) void run("sesse", async () => {
     const mapped = { ...game, binding: { ...game.binding, sessePlayers: aliases } };
+    if (game.result) return fetchSesseHistory(mapped, request, signal, reportHistory);
     const decoder = wire.decoder ??= new SesseReplay(mapped);
     decoder.setGame(mapped);
+    let checkingArchive = false;
+    const missing = new Set<number>();
+    const checks = wire.archiveChecks ??= new Map<number, number>();
+    function receiveHistory(points: HistoryPoint[]) {
+      reportHistory(points);
+      // Keep live polling independent of archive latency. Try an absent position
+      // at most once a minute across ordinary moves on this same verified line.
+      const supplied = new Set(points.map(p => p.ply));
+      for (const ply of supplied) missing.delete(ply);
+      if (checkingArchive || signal.aborted) return;
+      const now = Date.now();
+      for (let ply = 0; ply < game.moves.length; ply++) {
+        if (!supplied.has(ply) && now >= (checks.get(ply) ?? 0)) {
+          missing.add(ply);
+          checks.set(ply, now + 60_000);
+        }
+      }
+      if (missing.size) {
+        checkingArchive = true;
+        void fetchSesseHistory(mapped, request, signal, rows => {
+          if (signal.aborted) return;
+          reportHistory(rows);
+          for (const row of rows) checks.set(row.ply, Infinity);
+        }, missing).catch(() => { /* The live poll remains authoritative. */ }).finally(() => {
+          missing.clear();
+          checkingArchive = false;
+        });
+      }
+    }
     while (!signal.aborted) {
       const url = new URL(sesseUrl);
       if (wire.base !== undefined) url.searchParams.set("ims", wire.base);
@@ -46,7 +80,7 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
       if (!version) throw Error("Missing Sesse version");
       const body = await response.json();
       if (signal.aborted) return;
-      const update = decoder.receive(version, wire.base, body, Date.now());
+      const update = decoder.receive(version, wire.base, body, Date.now(), receiveHistory);
       wire.base = version;
       const p = update?.principal, score = p?.score;
       report("sesse", p ? { line: p.pv, depth: p.depth, whiteScore: whiteScore(score), work: update.nodes, historyVerified: true,
@@ -54,16 +88,16 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
       if (transport.waitForSessePoll) await transport.waitForSessePoll(signal);
       else await sleep(1000, undefined, { signal });
     }
-  }, 15_000);
+  }, game.result ? 60_000 : 15_000);
+  if (game.result && !binding.leelaFields?.rootWdl) return;
   void run("leela", async () => {
     const socket = (transport.openSocket ?? (url => new WebSocket(url)))(leelaUrl);
-    const expected = [{ fen: game.binding.startFen, doublePush: undefined, uci: undefined }, ...wirePositions(game)];
-    const matched = new Set<number>();
-    let verifiedWdl: LiveAnalysis["wdl"], oneMillion: LiveAnalysis["leelaOneMillionWdl"];
+    const positions = new LeelaPositions(game);
+    const complete = new AbortController();
     let total: number | undefined, evalId: number | undefined;
     let selectedId: number | undefined;
     let receive: ReturnType<LeelaReplay["subscribe"]> | undefined;
-    await listenToLeela(socket, signal, body => {
+    await listenToLeela(socket, AbortSignal.any([signal, complete.signal]), body => {
       if (signal.aborted) return;
       if (!receive) {
         const matches = (Array.isArray(body.games) ? body.games : []).filter(entry => {
@@ -77,26 +111,17 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
         receive = new LeelaReplay().subscribe(gameId, game);
         socket.send(JSON.stringify({ gameId, ply: game.moves.length }));
       }
-      const update = receive(body);
-      for (const row of Array.isArray(body.positions) ? body.positions : []) {
-        if (row.gameId !== selectedId || !Number.isInteger(row.ply) || row.ply < 0 || row.ply >= expected.length) continue;
-        const position = expected[row.ply];
-        if (!("fen" in row) && !matched.has(row.ply)) continue;
-        if (("fen" in row && !providerFenMatches(row.fen, position.fen, position.doublePush)) ||
-            (row.ply && row.moveUci !== undefined && row.moveUci !== position.uci)) {
-          matched.clear();
-          verifiedWdl = oneMillion = undefined;
-          total = undefined;
-        } else {
-          matched.add(row.ply);
-          if (row.ply === game.moves.length && binding.leelaFields?.rootWdl &&
-              ["scoreW", "scoreD", "scoreB"].some(k => k in row))
-            verifiedWdl = outcomes({ values: [row.scoreW, row.scoreD, row.scoreB], scale: 1000, perspective: "white", scope: "root" }, false);
-          if (row.ply === game.moves.length && binding.leelaFields?.oneMillionWdl &&
-              ["scoreW1m", "scoreD1m", "scoreB1m"].some(k => k in row))
-            oneMillion = outcomes({ values: [row.scoreW1m, row.scoreD1m, row.scoreB1m], scale: 1000, perspective: "white", scope: "root" }, false);
-        }
+      const history = positions.receive(selectedId!, body.positions);
+      const verifiedWdl = binding.leelaFields?.rootWdl ? history.current?.wdl : undefined;
+      const oneMillion = binding.leelaFields?.oneMillionWdl ? history.current?.oneMillion : undefined;
+      if (body.positions && binding.leelaFields?.rootWdl) {
+        reportHistory(history.points);
       }
+      if (game.result) {
+        if (history.verified && history.points.length === game.moves.length + 1) complete.abort();
+        return;
+      }
+      const update = receive(body);
       if (evalId !== update?.evalId) total = undefined;
       evalId = update?.evalId;
       for (const row of Array.isArray(body.evaluations) ? body.evaluations : []) {
@@ -106,9 +131,8 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
       const candidates = update?.candidates.filter(c => c.evalId === evalId) ?? [];
       const best = candidates.reduce<typeof candidates[number] | undefined>((a, b) =>
         !a || (b.nodes ?? -1) > (a.nodes ?? -1) ? b : a, undefined);
-      const fullHistory = game.moves.every((_, index) => matched.has(index + 1));
       const value: LiveAnalysis | null = best || verifiedWdl || oneMillion ? { line: best?.pv ?? [] } : null;
-      if (value && fullHistory) value.historyVerified = true;
+      if (value && history.verified) value.historyVerified = true;
       if (value && oneMillion) value.leelaOneMillionWdl = oneMillion;
       if (value && verifiedWdl) value.wdl = verifiedWdl;
       if (value && best) {
@@ -125,5 +149,6 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
       }
       report("leela", value?.historyVerified ? value : null, body);
     });
-  }, 5000);
+    return complete.signal.aborted;
+  }, game.result ? 60_000 : 5000);
 }

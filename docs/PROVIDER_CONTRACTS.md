@@ -31,6 +31,12 @@ Leela's published deep position fields `scoreW`, `scoreD` and `scoreB` give Whit
 
 The comparison table uses Sesse’s score on each named principal or refutation line, including mate distances and bounds. For Leela, the candidateWdl binding enables the signed White evaluation derived from the named variation’s own White/draw/Black tuple on the displayed evaluation scale. A same-evaluation partial update may retain its candidate tuple. A new evaluation ID requires fresh evidence. Missing scores display a dash.
 
+### Historical evaluations
+
+Sesse indexes `score_history` by completed half-moves. Key zero describes the starting position. The separate top-level `score` describes the current position. The selected round’s player aliases, full SAN line and final FEN bind the response before any scores are accepted. Finished games read Sesse’s FEN-keyed position archive. The final file usually includes the series, and missing plies can have individual files. The graph shows exact centipawn scores in pawns, tablebase draws at zero, and mate scores with edge markers. [Remoteglot producer](https://github.com/madnight/remoteglot/blob/master/remoteglot.pl)
+
+Leela sends historical `positions` with the current game subscription. The graph uses each verified ply’s deep White/draw/Black tuple, including the initial position when available. During a fresh Game 5 selection on 29 November at 15:14 UTC, both sources supplied 23 of 23 positions through 11…b5. A cold Game 3 selection recovered 121 of 121 Leela positions and 117 of 121 Sesse scores. Per-position gaps remain visible in that engine’s series.
+
 ## Production evidence to collect on the feed host
 
 1. Record capture time in UTC, endpoint, revision or version header, event, round, authority ID, both players and colours, starting FEN and both analysis mappings. Confirm permission before committing provider payloads. Private captures can be replayed locally.

@@ -197,6 +197,7 @@ export interface RecapSide extends GameNumbers {
 }
 
 export interface RecapSample {
+  mate?: number;
   label: string;
   mover?: "w" | "b";
   elapsedMs?: number;

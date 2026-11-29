@@ -119,7 +119,7 @@ test("real selections, retries, late replies and restored snapshots share one au
     }
     assert.equal((await host.command(game4)).status, 200);
     assert.equal((await host.real()).game?.id, "game-3");
-    assert.equal(upstream.calls.length, 2);
+    assert.equal(upstream.calls.filter(call => new URL(call.url).hostname === "lichess.org").length, 2);
 
     await host.app.close();
     host = await launch(db, upstream.request);

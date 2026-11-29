@@ -89,7 +89,7 @@ test("finished rundown is reproducible, preserves gaps and replays every accepte
 });
 
 test("zero-ply results, final-root-only samples and corrected suffixes stay factual", () => {
-  const empty = new Recap(game.id, position([], true), 0, { roots: [], samples: [] });
+  const empty = new Recap(game.id, position([], true), 0, { roots: [], samples: [], history: [] });
   assert.equal(empty.at(120_000).page, "result");
   const moves = sans.slice(0, 3);
   const final = position(moves, true, 2);
@@ -99,13 +99,14 @@ test("zero-ply results, final-root-only samples and corrected suffixes stay fact
     { id: 2, position: position(moves.slice(0, 1), false, 2), interrupted: false },
     { id: 1, position: position(moves.slice(0, 2)), interrupted: false },
   ];
-  const recap = new Recap(game.id, final, 0, { roots, samples: [
+  const recap = new Recap(game.id, final, 0, { roots, history: [{ root: 1, points: [{ ply: 2, wdl: [10, 80, 10] }] }], samples: [
     { root: 3, source: "sesse", analysis: { line: ["gxh1=Q"], pawns: .75 } },
     { root: 1, source: "sesse", analysis: { line: ["bxa8=Q"], pawns: 10 } },
   ] });
   assert.equal(recap.at(42_000).page, "replay");
   const samples = recap.at(42_000).samples;
   assert.equal(samples[2].pawns, undefined);
+  assert.equal(samples[2].wdl, undefined);
   assert.equal(samples[3].pawns, .75);
 });
 
@@ -116,7 +117,7 @@ test("a Black-to-move setup counts en passant and keeps its PGN full-move number
   const actual = boardFrame(game);
   const recap = new Recap("black-first", { startFen, actual, moves: ["exd3"], revision: 1,
     summary: { result: "0-1", plies: 1, lastSan: "exd3", fen: actual.fen, observedAt: new Date(0).toISOString() } },
-  0, { roots: [], samples: [] });
+  0, { roots: [], samples: [], history: [] });
   assert.equal(recap.at(30_000).black.captures, 1);
   assert.equal(recap.at(30_000).white.moves, 0);
   assert.equal(recap.at(44_000).replay?.frame.moveLabel, "19...exd3");

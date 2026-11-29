@@ -98,11 +98,15 @@ export type Game = ReturnType<typeof decodeGame>;
 export function providerFenMatches(fen: unknown, expected: string, san: string | undefined) {
   if (fen === expected) return true;
   if (typeof fen !== "string" || !san || !/^[a-h][45]$/.test(san)) return false;
+  return fen === enPassantFen(expected, san);
+}
+
+export function enPassantFen(expected: string, san: string) {
   // The caller supplies the proven double push, never an inferred pawn destination.
   const fields = expected.split(" ");
-  if (fields[3] !== "-") return false;
+  if (fields[3] !== "-") return;
   fields[3] = san[0] + (san[1] === "4" ? "3" : "6");
-  return fen === fields.join(" ");
+  return fields.join(" ");
 }
 
 export function wirePositions(game: Game) {

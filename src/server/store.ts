@@ -1,4 +1,5 @@
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import type { HistoryPoint } from "./providers/score-history.js";
 import type { LiveDirector } from "./live-director.js";
 import type { DirectorState } from "./director.js";
 import type { Command, EngineId, LiveAnalysis, ReleasedPosition } from "../shared/types.js";
@@ -189,8 +190,8 @@ export class Store {
     return Number(this.statement("SELECT delay_ms FROM feed_sessions WHERE epoch = ?").get(epoch)!.delay_ms);
   }
 
-  feedEvent(epoch: number, identity: string, source: "authority" | "archive" | EngineId, root: number | null,
-      received: number, eligible: number, raw: string | null, payload: AuthorityState | LiveAnalysis | null) {
+  feedEvent(epoch: number, identity: string, source: "authority" | "archive" | "history" | EngineId, root: number | null,
+      received: number, eligible: number, raw: string | null, payload: AuthorityState | LiveAnalysis | HistoryPoint[] | null) {
     return Number(this.statement(`INSERT INTO feed_events
       (epoch, identity, source, root, received_ms, eligible_ms, raw, payload)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(epoch, identity, source, root, received, eligible, raw, JSON.stringify(payload)).lastInsertRowid);
@@ -233,13 +234,24 @@ export class Store {
       .all(epoch, identity, finalId, finishedAt).map(row => ({ id: Number(row.id),
         ...JSON.parse(String(row.payload)) as AuthorityState }));
     const samples = this.statement(`SELECT e.root, e.source, e.payload FROM feed_events e JOIN feed_events a ON a.id = e.root
-      WHERE a.epoch = ? AND a.identity = ? AND a.id <= ? AND e.eligible_ms <= ? AND e.payload != 'null'
+      WHERE a.epoch = ? AND a.identity = ? AND a.id <= ? AND e.source IN ('leela','sesse') AND e.eligible_ms <= ? AND e.payload != 'null'
       AND e.eligible_ms < COALESCE((SELECT eligible_ms FROM feed_events n WHERE n.epoch = a.epoch
         AND n.identity = a.identity AND n.source = 'authority' AND n.id > a.id ORDER BY n.id LIMIT 1), ?)
       ORDER BY e.id DESC`).all(epoch, identity, finalId, finishedAt, finishedAt + 1).map(row => ({
         root: Number(row.root), source: row.source as EngineId, analysis: JSON.parse(String(row.payload)) as LiveAnalysis,
       }));
-    return { roots, samples };
+    const history = this.statement(`SELECT root, payload FROM feed_events WHERE epoch = ? AND identity = ?
+      AND source = 'history' AND root < ? AND eligible_ms <= ? ORDER BY id`)
+      .all(epoch, identity, finalId, finishedAt).map(row => ({
+        root: Number(row.root), points: JSON.parse(String(row.payload)) as HistoryPoint[],
+      }));
+    return { roots, samples, history };
+  }
+
+  historyAfter(root: number, afterId: number, cutoff: number) {
+    return this.statement(`SELECT id, payload FROM feed_events WHERE root = ? AND source = 'history'
+      AND id > ? AND eligible_ms <= ? ORDER BY id`).all(root, afterId, cutoff)
+      .map(row => ({ id: Number(row.id), points: JSON.parse(String(row.payload)) as HistoryPoint[] }));
   }
 
   previousFinal(identity: string, epoch: number) {
@@ -249,7 +261,7 @@ export class Store {
 
   analysisAt(root: number, cutoff: number) {
     const rows = this.statement(`SELECT source, payload, MAX(id) FROM feed_events
-      WHERE root = ? AND eligible_ms <= ? GROUP BY source`).all(root, cutoff);
+      WHERE root = ? AND eligible_ms <= ? AND source IN ('sesse','leela') GROUP BY source`).all(root, cutoff);
     return Object.fromEntries(rows.filter(row => row.payload !== "null").map(row =>
       [row.source, JSON.parse(String(row.payload)) as LiveAnalysis]));
   }

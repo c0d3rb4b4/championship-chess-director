@@ -109,3 +109,62 @@ test("same-evaluation Leela patches preserve omitted work and require a fresh ma
   assert.equal(receive({ positions: [{ ...ids, fen: binding.startFen }] }), undefined);
   assert.equal(receive({ positions: [{ ...ids, nodes: 120 }] }), undefined);
 });
+
+test("Sesse score_history uses the position before each move, including zero and sparse versioned updates", () => {
+  const authority = decodeGame(binding, "event-pgn", "r1", pgn.replace(/\*$/, "e5 2. Nf3 Nc6 3. Bb5 a6 *"));
+  const snapshot = {
+    position: { player_w: "Alpha", player_b: "Beta", fen: authority.fen, history: authority.moves },
+    pv: ["Ba4"], score: ["cp", -36],
+    score_history: { 0: ["cp", 13], 1: ["cp", 0], 2: ["d", null], 3: ["m", -4], 4: ["cp", 12, "≥"],
+      5: ["cp", "bad"], 6: ["cp", 999], "-1": ["cp", 999], "01": ["cp", 999] },
+  };
+  const decoder = new SesseReplay(authority);
+  const history = [{ ply: 0, pawns: .13 }, { ply: 1, pawns: 0 }, { ply: 2, pawns: 0 }, { ply: 3, mate: -4 }];
+  const root = decoder.receive("1", undefined, snapshot, 0, points => assert.deepEqual(points, [...history, { ply: 6, pawns: -.36 }]));
+  assert.equal(root?.principal.score?.value, -.36);
+  decoder.receive("2", "1", [[["score_history", "5"], ["cp", -23]]], 1, points =>
+    assert.deepEqual(points, [...history, { ply: 5, pawns: -.23 }, { ply: 6, pawns: -.36 }]));
+  decoder.receive("3", "2", [[["position", "history"], []]], 2, () => assert.fail("Wrong authority path"));
+});
+
+test("Leela history assembles game-bound root tuples across frames and releases only a proven prefix", async () => {
+  const { LeelaPositions } = await import("../src/server/providers/score-history.js");
+  const { wirePositions } = await import("../src/server/providers/game.js");
+  const authority = decodeGame(binding, "event-pgn", "r1", pgn.replace(/\*$/, "e5 *"));
+  const [one, two] = wirePositions(authority);
+  const positions = new LeelaPositions(authority);
+  const read = (...rows: object[]) => positions.receive(8, rows);
+  const scores = { scoreW: 200, scoreD: 650, scoreB: 150 };
+  const start = { gameId: 8, ply: 0, fen: binding.startFen, ...scores };
+  const last = { gameId: 8, ply: 2, fen: two.fen, moveUci: two.uci, ...scores };
+  assert.deepEqual(read({ ...start, gameId: 9 }, last).points, []);
+  assert.deepEqual(read(start).points, [{ ply: 0, wdl: [20, 65, 15] }]);
+  const first = { gameId: 8, ply: 1, fen: one.fen, moveUci: one.uci, ...scores };
+  assert.equal(read(first).points.length, 3);
+  assert.deepEqual(read({ gameId: 8, ply: 1, scoreW: 180, scoreD: 670 }).points[1], { ply: 1, wdl: [18, 67, 15] });
+  assert.deepEqual(read({ ...first, moveUci: "d2d4" }).points, [{ ply: 0, wdl: [20, 65, 15] }]);
+  assert.equal(read({ ...start, fen: two.fen }, first, last).verified, false);
+  assert.equal(read(start, { ...first, scoreW: -1 }).points.some(p => p.ply === 1), false);
+});
+
+test("a cold Sesse archive reads only missing positions and checks their full path", async () => {
+  const { fetchSesseHistory } = await import("../src/server/providers/sesse.js");
+  const { wirePositions } = await import("../src/server/providers/game.js");
+  const record = decodeGame(binding, "event-pgn", "r1", pgn.replace(/\*$/, "e5 2. Nf3 *"));
+  const path = [binding.startFen, ...wirePositions(record).map(p => p.fen)];
+  const lookedUp: number[] = [];
+  const values = new Map<number, number | undefined>();
+  const found = await fetchSesseHistory(record, async input => {
+    const ply = Number(new URL(String(input)).pathname.match(/move(\d+)-/)![1]);
+    lookedUp.push(ply);
+    // A transposition or a different round at the same FEN cannot fill a gap.
+    const history = ply === 2 ? ["d4", "d5"] : record.moves.slice(0, ply);
+    return Response.json({ position: { player_w: "Alpha", player_b: "Beta", history, fen: path[ply] },
+      score: ["cp", 10 * ply], ...(ply === 3 && { score_history: { 0: ["cp", 16] } }) });
+  }, new AbortController().signal, points => {
+    for (const point of points) values.set(point.ply, point.pawns);
+  });
+  assert.ok(found);
+  assert.deepEqual([...values], [[0, .16], [3, .3], [1, .1]]);
+  assert.deepEqual([...new Set(lookedUp)], [3, 2, 1]);
+});

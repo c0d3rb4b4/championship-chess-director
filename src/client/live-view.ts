@@ -39,6 +39,7 @@ export function livePanel(s: BoardProgramme): string | undefined {
     const samples = [...facts.samples];
     const i = samples.length - 1;
     samples[i] = { ...samples[i], pawns: s.real?.analysis?.sesse?.pawns ?? samples[i].pawns,
+      mate: s.real?.analysis?.sesse?.pawns !== undefined ? undefined : samples[i].mate,
       wdl: s.real?.analysis?.leela?.wdl ?? samples[i].wdl };
     return recapEvaluation({ ...facts, samples, page: "evaluation" });
   }
