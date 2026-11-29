@@ -48,6 +48,11 @@ test("capture board-side player rows and both evaluation bars", { tag: "@review-
         expect(bounds.x).toBeCloseTo(board.x, 1);
         expect(bounds.width).toBeCloseTo(board.width, 1);
       }
+      const readout = page.locator(".board-eval-readout");
+      await expect(readout).toBeInViewport({ ratio: .999 });
+      const label = (await readout.boundingBox())!;
+      expect(label.y + label.height).toBeLessThan(board.y);
+      expect(label.x + label.width).toBeLessThan(board.x);
       const top = (await black.boundingBox())!;
       expect(top.y + top.height).toBeLessThan(board.y);
       expect((await white.boundingBox())!.y).toBeGreaterThan(board.y + board.height);
@@ -70,4 +75,37 @@ test("capture board-side player rows and both evaluation bars", { tag: "@review-
   await expect(page.locator(".board-evaluation b")).toHaveText("-0.88");
   await expect(page.locator(".board-evaluation i")).toBeVisible();
   await page.screenshot({ path: dir + "/demo-exd4-720.png" });
+});
+
+test("an equal evaluation splits at rank four with the readout above the board", { tag: "@review-captures" }, async ({ page }) => {
+  const snapshot = { ...new Director().advanceTo(6000), theme: "pulse" };
+  const stockfish = snapshot.engines.find(engine => engine.id === "sesse")!;
+  stockfish.pawns = 0;
+  stockfish.score = "+0.00";
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/api/programme", route => route.fulfill({ json: snapshot }));
+  await programmeStream(page, snapshot);
+  await page.goto("/programme");
+  const bar = page.locator(".board-evaluation");
+  await expect(bar.locator("b")).toHaveText("+0.00");
+  await expect(bar.locator(".board-eval-source")).toHaveText("SF");
+
+  for (const height of [1080, 720]) {
+    await page.setViewportSize({ width: height * 16 / 9, height });
+    const board = page.getByTestId("actual-board");
+    await expect.poll(async () => (await board.boundingBox())!.width).toBeCloseTo(768 * height / 1080, 1);
+    const squares = (await board.boundingBox())!;
+    const track = (await bar.boundingBox())!;
+    const fill = (await bar.locator("i").boundingBox())!;
+    expect(track.y).toBeCloseTo(squares.y, 1);
+    expect(track.y + track.height).toBeCloseTo(squares.y + squares.height, 1);
+    expect(fill.y).toBeCloseTo(squares.y + squares.height / 2, 1);
+    const splitVisible = await bar.evaluate(element => {
+      const fill = element.querySelector("i")!;
+      const bounds = fill.getBoundingClientRect();
+      return document.elementFromPoint(bounds.x + bounds.width / 2, bounds.top + 2) === fill;
+    });
+    expect(splitVisible).toBe(true);
+    await page.screenshot({ path: `test-results/provider-screenshots/scorecards/equal-evaluation-${height}.jpg`, quality: 86 });
+  }
 });

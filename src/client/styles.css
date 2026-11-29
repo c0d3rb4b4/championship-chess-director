@@ -588,12 +588,13 @@ p {
 .board-evaluation:has(i) { background: #20201f; }
 .board-evaluation i { position: absolute; bottom: 0; width: 100%; background: var(--paper); }
 .board-evaluation::after { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px solid #888; }
-.board-evaluation b, .board-eval-source {
-  position: absolute; left: 50%; transform: translateX(-50%); z-index: 1;
-  color: #fff; background: #282827; padding: 2px; font: 700 21px/1 var(--display);
+.board-eval-readout {
+  position: absolute; bottom: calc(100% + 9px); right: -1px;
+  display: grid; justify-items: center; gap: 1px;
+  width: max-content; min-width: calc(100% + 2px); padding: 3px 2px;
+  background: #282827; color: #fff; font: 700 21px/1 var(--display); white-space: nowrap;
 }
-.board-evaluation b { top: 50%; transform: translate(-50%, -50%); white-space: nowrap; }
-.board-eval-source { top: 4px; font-size: 18px; }
+.board-eval-source { font-size: 16px; }
 
 /* After Dark keeps the programme geometry and changes only its visual treatment. */
 .programme[data-theme="after-dark"] {
@@ -669,7 +670,7 @@ p {
   background: repeating-linear-gradient(135deg, #362647 0 5px, #49355b 5px 10px);
 }
 .programme[data-theme="after-dark"] .board-evaluation:has(i) { background: #2e1f3b; }
-.programme[data-theme="after-dark"] :is(.board-evaluation b, .board-eval-source) { background: #38264a; }
+.programme[data-theme="after-dark"] .board-eval-readout { background: #38264a; }
 .programme[data-theme="after-dark"] .panel-timer { background: var(--rule); }
 .programme[data-theme="after-dark"] .panel-timer i { background: var(--lime); }
 .programme[data-theme="after-dark"] .move-cue-ring { border-color: var(--red); }

@@ -70,7 +70,7 @@ export function evaluationBar(score: string, pawns: number | undefined, turn: st
   const fill = fallback?.whitePercent ?? share;
   return `<aside class="board-evaluation" role="img" aria-label="${source} · ${scope} · ${metric}: ${e(label)}">
     ${fill === undefined ? "" : `<i style="height:${fill}%"></i>`}
-    <span class="board-eval-source">${fallback ? "LC0" : "SF"}</span><b>${e(boardScore)}</b></aside>`;
+    <span class="board-eval-readout"><span class="board-eval-source">${fallback ? "LC0" : "SF"}</span><b>${e(boardScore)}</b></span></aside>`;
 }
 function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
   const pawns = score && /^[+−-]?\d+(?:\.\d+)?$/.test(score) ? Number(score.replace("−", "-")) : undefined;

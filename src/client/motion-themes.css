@@ -215,7 +215,7 @@
   background: repeating-linear-gradient(135deg, var(--theme-eval) 0 5px, var(--theme-dark-card) 5px 10px);
 }
 
-.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(.board-evaluation:has(i), .board-evaluation b, .board-eval-source) {
+.programme:is([data-theme="meridian"], [data-theme="pulse"]) :is(.board-evaluation:has(i), .board-eval-readout) {
   background: var(--theme-eval);
 }
 
