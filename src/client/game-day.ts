@@ -1,3 +1,4 @@
+import type { leelaEvaluation } from "./leela-evaluation.js";
 import type { BoardFrame, RealProgramme, SelectionControls } from "../shared/types.js";
 import { board, escape as e } from "./board.js";
 import { finishedPanel } from "./recap.js";
@@ -51,7 +52,8 @@ export function whitePawnShare(pawns: number): number {
   // The centre is equal and each half covers five pawns.
   return 50 + Math.max(-5, Math.min(5, pawns)) * 10;
 }
-export function evaluationBar(score: string, pawns: number | undefined, turn: string, scope: "actual position" | "replay position"): string {
+export function evaluationBar(score: string, pawns: number | undefined, turn: string,
+    scope: "actual position" | "replay position", leela?: ReturnType<typeof leelaEvaluation>): string {
   let share: number | undefined;
   if (pawns !== undefined && Number.isFinite(pawns)) share = whitePawnShare(pawns);
   else if (/^M-?\d+$/.test(score)) {
@@ -60,10 +62,15 @@ export function evaluationBar(score: string, pawns: number | undefined, turn: st
   } else if (score === "1–0") share = 100;
   else if (score === "0–1") share = 0;
   else if (score === "Draw" || score === "Tablebase draw") share = 50;
-  const label = score === "—" ? "Awaiting evaluation" : score;
-  return `<aside class="board-evaluation" role="img" aria-label="Stockfish · ${scope} · White evaluation: ${e(label)}">
-    ${share === undefined ? "" : `<i style="height:${share}%"></i>`}
-    <span class="board-eval-source">SF</span><b>${e(score === "Tablebase draw" ? "Draw" : score)}</b></aside>`;
+  const fallback = share === undefined ? leela : undefined;
+  const source = fallback ? "Leela (LC0)" : "Stockfish";
+  const metric = fallback?.label ?? "White evaluation";
+  const label = fallback?.score ?? (score === "—" ? "Awaiting evaluation" : score);
+  const boardScore = fallback?.compactScore ?? fallback?.score ?? (score === "Tablebase draw" ? "Draw" : score);
+  const fill = fallback?.whitePercent ?? share;
+  return `<aside class="board-evaluation" role="img" aria-label="${source} · ${scope} · ${metric}: ${e(label)}">
+    ${fill === undefined ? "" : `<i style="height:${fill}%"></i>`}
+    <span class="board-eval-source">${fallback ? "LC0" : "SF"}</span><b>${e(boardScore)}</b></aside>`;
 }
 function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
   const pawns = score && /^[+−-]?\d+(?:\.\d+)?$/.test(score) ? Number(score.replace("−", "-")) : undefined;

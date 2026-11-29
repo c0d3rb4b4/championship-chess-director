@@ -53,6 +53,20 @@ for (const feeds of ["pgn","sesse","leela","both"] as Feeds[]) test(`unattended 
         await pages[1].waitForTimeout(1100);
         await Promise.all(pages.map(p => p.screenshot({ path: `${directory}/${scene.kind === "spotlight" ? "spotlight" : panel}-${p.viewportSize()!.height}.jpg`, quality: 88 })));
       }
+      if (t === 12000) for (const v of views) {
+        const bar = v.locator(".board-evaluation");
+        if (feeds === "leela") {
+          await expect(bar).toHaveAttribute("aria-label", /Leela \(LC0\) · actual position · White eval · 1M nodes/);
+          await expect(bar.locator("b")).toHaveText("+0.18");
+          await expect(bar.locator("i")).toBeVisible();
+          await expect(bar).toBeInViewport({ ratio: .999 });
+        } else if (feeds === "pgn") {
+          await expect(bar.locator("i")).toHaveCount(0);
+        } else {
+          await expect(bar.locator(".board-eval-source")).toHaveText("SF");
+          await expect(bar.locator("b")).toHaveText("+0.23");
+        }
+      }
       if (video && t === 12000) for (const v of views) {
         await expect(v.locator(".sesse tbody td:last-child")).toHaveText("+0.23");
         await expect(v.locator(".leela tbody td:last-child")).toHaveText("+0.41");

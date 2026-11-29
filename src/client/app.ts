@@ -153,9 +153,11 @@ function programmeHeader(s: BoardProgramme): string {
        <div class="broadcast-label">${s.real ? `<strong>${s.real.interrupted ? "Game feed interrupted" : e(s.actual.moveLabel)}</strong>` : '<span class="demo-badge">DEMO</span>'}</div></header>`;
 }
 function boardEvaluation(s: BoardProgramme): string {
-  const engine = s.engines.find(engine => engine.id === "sesse");
-  const score = engine?.score || "—";
-  return evaluationBar(score, engine?.pawns, s.game.turn, "actual position");
+  const stockfish = s.engines.find(engine => engine.id === "sesse");
+  const leela = s.engines.find(engine => engine.id === "leela");
+  const rootOutcomes = leela?.conditionalSan ? undefined : leela?.wdl;
+  const fallback = leelaEvaluation(leela?.leelaOneMillionWdl, rootOutcomes);
+  return evaluationBar(stockfish?.score || "—", stockfish?.pawns, s.game.turn, "actual position", fallback);
 }
 function programme(s: BoardProgramme, support: string): string {
   const spotlight = s.scene.kind === "spotlight";
