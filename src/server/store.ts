@@ -3,8 +3,9 @@ import type { LiveDirector } from "./live-director.js";
 import type { DirectorState } from "./director.js";
 import type { Command, EngineId, LiveAnalysis, ReleasedPosition } from "../shared/types.js";
 import {
-  defaultMusicTuning, defaultMusicVisualization, defaultProgrammeTheme, isMusicTuning, isMusicVisualization, isProgrammeTheme,
-  type MusicTuning, type MusicVisualization, type ProgrammeTheme,
+  defaultMusicTuning, defaultMusicVisualization, defaultProgrammeTheme, defaultPulsePhase,
+  isMusicTuning, isMusicVisualization, isProgrammeTheme,
+  type MusicTuning, type MusicVisualization, type ProgrammeTheme, type PulsePhaseAnchor,
 } from "../shared/themes.js";
 
 export interface Selection {
@@ -88,6 +89,7 @@ export class Store {
         CREATE TABLE IF NOT EXISTS programme_theme (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_visualization (id INTEGER PRIMARY KEY CHECK(id=1), preset TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_music_tuning (id INTEGER PRIMARY KEY CHECK(id=1), sensitivity INTEGER NOT NULL, dynamism INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS programme_pulse_phase (id INTEGER PRIMARY KEY CHECK(id=1), wall_ms INTEGER NOT NULL, phase_ms REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS journal_counts (epoch INTEGER PRIMARY KEY, rows INTEGER NOT NULL);
         INSERT OR IGNORE INTO journal_counts SELECT epoch,count(*) FROM feed_events GROUP BY epoch;
         CREATE TRIGGER IF NOT EXISTS count_feed_insert AFTER INSERT ON feed_events BEGIN
@@ -291,6 +293,16 @@ export class Store {
 
   saveMusicTuning({ sensitivity, dynamism }: MusicTuning) {
     this.statement("INSERT OR REPLACE INTO programme_music_tuning VALUES (1,?,?)").run(sensitivity, dynamism);
+  }
+
+  pulsePhase(): PulsePhaseAnchor {
+    const row = this.statement("SELECT wall_ms, phase_ms FROM programme_pulse_phase WHERE id=1").get();
+    if (!row || typeof row.wall_ms !== "number" || typeof row.phase_ms !== "number") return defaultPulsePhase;
+    return { wallMs: row.wall_ms, phaseMs: row.phase_ms };
+  }
+
+  savePulsePhase({ wallMs, phaseMs }: PulsePhaseAnchor) {
+    this.statement("INSERT OR REPLACE INTO programme_pulse_phase VALUES (1,?,?)").run(wallMs, phaseMs);
   }
 
   latestIdentity(epoch: number) {

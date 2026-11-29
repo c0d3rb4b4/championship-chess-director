@@ -1,9 +1,10 @@
-import type { MusicTuning, MusicVisualization, ProgrammeTheme } from "./themes.js";
+import type { MusicTuning, MusicVisualization, ProgrammeTheme, PulsePhaseAnchor } from "./themes.js";
 
 export interface ProgrammeAppearance {
   theme: ProgrammeTheme;
   visualization: MusicVisualization;
   musicTuning: MusicTuning;
+  pulsePhase: PulsePhaseAnchor;
 }
 
 export type EngineId = "sesse" | "leela";

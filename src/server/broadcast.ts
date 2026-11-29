@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { BroadcastOperator, BroadcastSnapshot, Command, FinishedRecap, ProgrammeAppearance, RealProgramme, SelectionControls, WaitingProgramme } from "../shared/types.js";
 import type { Catalogue, CatalogueGame } from "../shared/catalogue.js";
-import { isMusicTuning, isMusicVisualization, isProgrammeTheme, sameMusicTuning } from "../shared/themes.js";
+import { isMusicTuning, isMusicVisualization, isProgrammeTheme, pulsePhaseAt, sameMusicTuning } from "../shared/themes.js";
 import { loadCatalogue, parseCatalogue } from "./catalogue.js";
 import { GameFeed, type FeedOptions } from "./game-feed.js";
 import { LiveDirector, validateProfile } from "./live-director.js";
@@ -74,7 +74,10 @@ export class Broadcast {
       this.options = { ...options, wallNow: () => wall + Math.floor(performance.now() - mono) };
     }
     this.selection = store.loadSelection();
-    this.appearance = { theme: store.programmeTheme(), visualization: store.musicVisualization(), musicTuning: store.musicTuning() };
+    this.appearance = {
+      theme: store.programmeTheme(), visualization: store.musicVisualization(),
+      musicTuning: store.musicTuning(), pulsePhase: store.pulsePhase(),
+    };
     const cached = store.loadCatalogue<Catalogue>();
     let catalogue: Catalogue;
     this.catalogueWarning = null;
@@ -418,11 +421,18 @@ export class Broadcast {
     const themeChanged = next.theme !== this.appearance.theme;
     const visualizationChanged = next.visualization !== this.appearance.visualization;
     const tuningChanged = !sameMusicTuning(next.musicTuning, this.appearance.musicTuning);
+    const speedChanged = next.musicTuning.dynamism !== this.appearance.musicTuning.dynamism;
+    if (speedChanged) {
+      // Use the wall clock shared with the browser, independent of the game's presentation clock.
+      const wallMs = Date.now();
+      next.pulsePhase = { wallMs, phaseMs: pulsePhaseAt(this.appearance.pulsePhase, wallMs, this.appearance.musicTuning.dynamism) };
+    }
     this.store.withTransaction(() => {
       this.store.queueControl(id, epoch, request, this.wallNow(), null);
       if (themeChanged) this.store.saveProgrammeTheme(next.theme);
       if (visualizationChanged) this.store.saveMusicVisualization(next.visualization);
       if (tuningChanged) this.store.saveMusicTuning(next.musicTuning);
+      if (speedChanged) this.store.savePulsePhase(next.pulsePhase);
       this.store.finishControl(id, "applied");
     });
     if (themeChanged || visualizationChanged || tuningChanged) {

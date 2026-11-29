@@ -1,4 +1,7 @@
-import { defaultMusicTuning, musicBandCount, musicEnvelopeCount, musicFrameTimeoutMs, sameMusicTuning, type MusicFrame, type MusicTuning, type MusicVisualization, type ProgrammeTheme } from "../shared/themes.js";
+import {
+  defaultMusicTuning, defaultPulsePhase, musicBandCount, musicEnvelopeCount, musicFrameTimeoutMs, pulsePhaseAt, sameMusicTuning,
+  type MusicFrame, type MusicTuning, type MusicVisualization, type ProgrammeTheme, type PulsePhaseAnchor,
+} from "../shared/themes.js";
 import { reducedMotion } from "./programme-motion.js";
 
 const width = 960;
@@ -8,12 +11,11 @@ const bands = new Float32Array(musicBandCount);
 const envelope = new Float32Array(musicEnvelopeCount);
 let level = 0;
 let incoming: { frame: MusicFrame; time: number } | undefined;
-let output: { stage: HTMLElement; theme: ProgrammeTheme; visualization: MusicVisualization; tuning: MusicTuning } | undefined;
+let output: { stage: HTMLElement; theme: ProgrammeTheme; visualization: MusicVisualization; tuning: MusicTuning; phase: PulsePhaseAnchor } | undefined;
 let canvas: HTMLCanvasElement | undefined;
 let context: CanvasRenderingContext2D | null = null;
 let animationFrame = 0;
 let lastPaint = 0;
-let pulseClock: { phase: number; at: number; rate: number } | undefined;
 
 export function setBackdropAudio(frame: MusicFrame | null): void {
   incoming = frame ? { frame, time: performance.now() } : undefined;
@@ -27,14 +29,6 @@ function soften(values: Float32Array, target: number[] | undefined, gain: number
   for (let i = 0; i < values.length; i++) {
     values[i] += (audioTarget(target?.[i], gain) - values[i]) * response;
   }
-}
-
-function pulseTime(timestamp: number, wallTime: number, rate: number) {
-  if (!pulseClock) pulseClock = { phase: wallTime, at: timestamp, rate };
-  const phase = pulseClock.phase + (timestamp - pulseClock.at) * pulseClock.rate / 1000;
-  // Carry the current phase forward so a speed change does not jump to a new position.
-  if (pulseClock.rate !== rate) pulseClock = { phase, at: timestamp, rate };
-  return phase;
 }
 
 function bloom(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, tint: string) {
@@ -120,18 +114,18 @@ function orbit(ctx: CanvasRenderingContext2D, time: number) {
 const visualizers = { spectrum, waveform, orbit };
 
 function paint(ctx: CanvasRenderingContext2D, timestamp: number) {
-  const wallTime = Date.now() / 1000;
+  const wallMs = Date.now();
   ctx.clearRect(0, 0, width, height);
   const packet = output?.theme === "pulse" && incoming && timestamp - incoming.time <= musicFrameTimeoutMs
     ? incoming.frame : undefined;
   const audioState = packet ? "active" : "ambient";
   if (canvas!.dataset.audio !== audioState) canvas!.dataset.audio = audioState;
   if (output?.theme === "meridian") {
-    meridian(ctx, wallTime);
+    meridian(ctx, wallMs / 1000);
   } else if (output?.theme === "pulse") {
     const gain = output.tuning.sensitivity / 100;
     const rate = output.tuning.dynamism / 100;
-    const time = pulseTime(timestamp, wallTime, rate);
+    const time = pulsePhaseAt(output.phase, wallMs, output.tuning.dynamism) / 1000;
     const response = 1 - Math.exp(-Math.min(timestamp - lastPaint, 125) * rate / 150);
     soften(bands, packet?.bands, gain, response);
     soften(envelope, packet?.envelope, gain, response);
@@ -157,7 +151,6 @@ function updateBackdrop() {
     envelope.fill(0);
     level = 0;
     lastPaint = 0;
-    pulseClock = undefined;
     return;
   }
   if (!canvas) {
@@ -175,11 +168,11 @@ function updateBackdrop() {
 }
 
 export function setProgrammeBackdrop(stage: HTMLElement, theme: ProgrammeTheme, visualization: MusicVisualization,
-  tuning: MusicTuning = defaultMusicTuning): void {
+  tuning: MusicTuning = defaultMusicTuning, phase: PulsePhaseAnchor = defaultPulsePhase): void {
   if (output?.stage === stage && output.theme === theme && output.visualization === visualization &&
-      (theme !== "pulse" || sameMusicTuning(output.tuning, tuning))) return;
-  if (theme !== "pulse") pulseClock = undefined;
-  output = { stage, theme, visualization, tuning };
+      (theme !== "pulse" || (sameMusicTuning(output.tuning, tuning) &&
+        output.phase.wallMs === phase.wallMs && output.phase.phaseMs === phase.phaseMs))) return;
+  output = { stage, theme, visualization, tuning, phase };
   updateBackdrop();
 }
 

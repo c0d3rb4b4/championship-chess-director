@@ -730,7 +730,7 @@ function accept(s: BroadcastSnapshot): void {
       if (theme !== "pulse" && stage.dataset.visualization !== undefined) delete stage.dataset.visualization;
     }
     if (!programmeAudioAvailable(s)) setBackdropAudio(null);
-    if (stage && (s.mode === "DEMO" || s.state !== "hold")) setProgrammeBackdrop(stage, theme, visualization, s.musicTuning);
+    if (stage && (s.mode === "DEMO" || s.state !== "hold")) setProgrammeBackdrop(stage, theme, visualization, s.musicTuning, s.pulsePhase);
     else clearProgrammeBackdrop();
     const appearanceOnlyCueUpdate = stage === previousStage &&
       (previous?.theme !== s.theme || previous?.visualization !== s.visualization || !sameMusicTuning(previous?.musicTuning, s.musicTuning)) &&

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import type { MusicFrame } from "../../src/shared/themes.js";
 import { rehearsal } from "../support/unattended.js";
 
@@ -142,6 +142,82 @@ test("motion themes, music and visualizer tuning update the preview and independ
     await expect(dynamism).toHaveValue("100");
   } finally {
     await Promise.all([operator, viewer].map(page => page.close()));
+    await app.close();
+  }
+});
+
+test("Pulse animation stays in phase when a programme window opens or refreshes", async ({ browser }) => {
+  const app = await rehearsal(0, "pgn");
+  const operator = await browser.newPage();
+  const viewer = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const preview = operator.frameLocator('iframe[title="Programme preview"]').locator("canvas.programme-backdrop");
+  const programme = viewer.locator("canvas.programme-backdrop");
+  const slowSpeed = 0.15 * 0.25;
+  const wrapAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+  const sample = (canvas: Locator) => canvas.evaluate(el => {
+    const { testOrbitAngle, testOrbitAt, testOrbitSpeed } = (el as HTMLCanvasElement).dataset;
+    return { angle: Number(testOrbitAngle), at: Number(testOrbitAt), speed: Number(testOrbitSpeed) };
+  });
+  const assertSharedPhase = () => expect.poll(async () => {
+    const [a, b] = await Promise.all([sample(preview), sample(programme)]);
+    const projectedAngle = a.angle + (b.at - a.at) * slowSpeed / 1000;
+    return Math.abs(wrapAngle(projectedAngle - b.angle));
+  }).toBeLessThan(0.03);
+
+  try {
+    function observeOrbit() {
+      const ellipse = CanvasRenderingContext2D.prototype.ellipse;
+      CanvasRenderingContext2D.prototype.ellipse = function (...args) {
+        // The first Orbit ring has a fixed radius when no audio source is connected.
+        if (this.canvas.classList.contains("programme-backdrop") && args[2] === 94) {
+          const { dataset } = this.canvas;
+          const now = Date.now();
+          const previous = Number(dataset.testOrbitAt);
+          if (now - previous >= 20) {
+            const delta = args[5] - Number(dataset.testOrbitAngle);
+            dataset.testOrbitSpeed = String(Math.atan2(Math.sin(delta), Math.cos(delta)) * 1000 / (now - previous));
+          }
+          dataset.testOrbitAngle = String(args[5]);
+          dataset.testOrbitAt = String(now);
+        }
+        return ellipse.call(this, ...args);
+      };
+    }
+    await Promise.all([operator.addInitScript(observeOrbit), viewer.addInitScript(observeOrbit)]);
+    await operator.goto(`${app.base}/operator`);
+    await operator.getByRole("button", { name: "Pulse", exact: true }).click();
+    await operator.getByRole("combobox", { name: "Visualizer", exact: true }).selectOption("orbit");
+    await expect(preview).toHaveAttribute("data-test-orbit-angle", /\d/);
+    const before = await sample(preview);
+
+    await operator.getByRole("slider", { name: "Dynamism", exact: true }).press("Home");
+    await expect(operator.locator("#command-status")).toHaveText("Visualizer tuning updated.");
+    await expect.poll(async () => (await sample(preview)).speed).toBeCloseTo(slowSpeed, 2);
+    const after = await sample(preview);
+    const elapsed = (after.at - before.at) / 1000;
+    const change = wrapAngle(after.angle - before.angle);
+    expect(change).toBeGreaterThanOrEqual(elapsed * slowSpeed - 0.02);
+    expect(change).toBeLessThanOrEqual(elapsed * 0.15 + 0.02);
+
+    // Wait for enough slow motion to distinguish a shared phase from a fresh wall-clock phase.
+    await expect.poll(async () => wrapAngle((await sample(preview)).angle - after.angle)).toBeGreaterThan(0.05);
+    await viewer.goto(`${app.base}/programme`);
+    await expect(programme).toHaveAttribute("data-test-orbit-angle", /\d/);
+    await assertSharedPhase();
+
+    await viewer.reload();
+    await expect(programme).toHaveAttribute("data-test-orbit-angle", /\d/);
+    await assertSharedPhase();
+
+    const beforeRestart = await sample(programme);
+    await app.restart();
+    await viewer.reload();
+    await expect(programme).toHaveAttribute("data-test-orbit-angle", /\d/);
+    const afterRestart = await sample(programme);
+    const projected = beforeRestart.angle + (afterRestart.at - beforeRestart.at) * slowSpeed / 1000;
+    expect(Math.abs(wrapAngle(projected - afterRestart.angle))).toBeLessThan(0.03);
+  } finally {
+    await Promise.all([operator.close(), viewer.close()]);
     await app.close();
   }
 });

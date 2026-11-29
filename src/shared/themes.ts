@@ -50,6 +50,17 @@ export function sameMusicTuning(a?: MusicTuning, b?: MusicTuning): boolean {
   return a?.sensitivity === b?.sensitivity && a?.dynamism === b?.dynamism;
 }
 
+export interface PulsePhaseAnchor {
+  wallMs: number;
+  phaseMs: number;
+}
+
+export const defaultPulsePhase: Readonly<PulsePhaseAnchor> = { wallMs: 0, phaseMs: 0 };
+
+export function pulsePhaseAt(anchor: PulsePhaseAnchor, wallMs: number, dynamism: number): number {
+  return anchor.phaseMs + (wallMs - anchor.wallMs) * dynamism / 100;
+}
+
 export const musicBandCount = 12;
 export const musicEnvelopeCount = 24;
 export const musicFrameTimeoutMs = 3500;
