@@ -3,9 +3,9 @@ import type { LiveDirector } from "./live-director.js";
 import type { DirectorState } from "./director.js";
 import type { Command, EngineId, LiveAnalysis, ReleasedPosition } from "../shared/types.js";
 import {
-  defaultMusicTuning, defaultMusicVisualization, defaultProgrammeTheme, defaultPulsePhase,
-  isMusicTuning, isMusicVisualization, isProgrammeTheme,
-  type MusicTuning, type MusicVisualization, type ProgrammeTheme, type PulsePhaseAnchor,
+  defaultMusicTuning, defaultMusicVisualization, defaultProgrammeTheme, defaultPulsePalette, defaultPulsePhase,
+  isMusicTuning, isMusicVisualization, isProgrammeTheme, isPulsePalette,
+  type MusicTuning, type MusicVisualization, type ProgrammeTheme, type PulsePalette, type PulsePhaseAnchor,
 } from "../shared/themes.js";
 
 export interface Selection {
@@ -87,6 +87,7 @@ export class Store {
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS cadence_profile (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_theme (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS programme_pulse_palette (id INTEGER PRIMARY KEY CHECK(id=1), palette TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_visualization (id INTEGER PRIMARY KEY CHECK(id=1), preset TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_music_tuning (id INTEGER PRIMARY KEY CHECK(id=1), sensitivity INTEGER NOT NULL, dynamism INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_pulse_phase (id INTEGER PRIMARY KEY CHECK(id=1), wall_ms INTEGER NOT NULL, phase_ms REAL NOT NULL);
@@ -275,6 +276,15 @@ export class Store {
 
   saveProgrammeTheme(theme: ProgrammeTheme) {
     this.statement("INSERT OR REPLACE INTO programme_theme VALUES (1,?)").run(theme);
+  }
+
+  pulsePalette(): PulsePalette {
+    const palette = this.statement("SELECT palette FROM programme_pulse_palette WHERE id=1").get()?.palette;
+    return isPulsePalette(palette) ? palette : defaultPulsePalette;
+  }
+
+  savePulsePalette(palette: PulsePalette) {
+    this.statement("INSERT OR REPLACE INTO programme_pulse_palette VALUES (1,?)").run(palette);
   }
 
   musicVisualization(): MusicVisualization {

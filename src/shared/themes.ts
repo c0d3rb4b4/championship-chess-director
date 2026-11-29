@@ -2,7 +2,7 @@ export const programmeThemes = [
   { id: "classic", label: "Classic", description: "Silver and graphite" },
   { id: "after-dark", label: "After Dark", description: "Violet and electric lime" },
   { id: "meridian", label: "Meridian", description: "Teal with drifting aurora" },
-  { id: "pulse", label: "Pulse", description: "Cobalt and rose, with music" },
+  { id: "pulse", label: "Pulse", description: "Music-reactive backgrounds" },
 ] as const;
 
 export type ProgrammeTheme = (typeof programmeThemes)[number]["id"];
@@ -10,6 +10,19 @@ export const defaultProgrammeTheme = "classic" satisfies ProgrammeTheme;
 
 export function isProgrammeTheme(value: unknown): value is ProgrammeTheme {
   return programmeThemes.some(theme => theme.id === value);
+}
+
+export const pulsePalettes = [
+  { id: "cobalt-rose", label: "Cobalt & Rose", description: "Cobalt blue with rose accents" },
+  { id: "graphite", label: "Graphite", description: "Classic-inspired charcoal, silver and muted red" },
+  { id: "ember", label: "Ember", description: "Warm charcoal with copper and amber accents" },
+] as const;
+
+export type PulsePalette = (typeof pulsePalettes)[number]["id"];
+export const defaultPulsePalette = "cobalt-rose" satisfies PulsePalette;
+
+export function isPulsePalette(value: unknown): value is PulsePalette {
+  return pulsePalettes.some(palette => palette.id === value);
 }
 
 export const musicVisualizations = [

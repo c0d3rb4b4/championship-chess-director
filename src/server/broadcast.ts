@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { BroadcastOperator, BroadcastSnapshot, Command, FinishedRecap, ProgrammeAppearance, RealProgramme, SelectionControls, WaitingProgramme } from "../shared/types.js";
 import type { Catalogue, CatalogueGame } from "../shared/catalogue.js";
-import { isMusicTuning, isMusicVisualization, isProgrammeTheme, pulsePhaseAt, sameMusicTuning } from "../shared/themes.js";
+import { isMusicTuning, isMusicVisualization, isProgrammeTheme, isPulsePalette, pulsePhaseAt, sameMusicTuning } from "../shared/themes.js";
 import { loadCatalogue, parseCatalogue } from "./catalogue.js";
 import { GameFeed, type FeedOptions } from "./game-feed.js";
 import { LiveDirector, validateProfile } from "./live-director.js";
@@ -13,7 +13,7 @@ import type { Recap } from "./recap.js";
 import type { Selection, Store } from "./store.js";
 
 export type SelectionCommand = "select-game" | "enter-demo" | "clear-selection";
-export type AppearanceCommand = "set-theme" | "set-visualization" | "set-music-tuning";
+export type AppearanceCommand = "set-theme" | "set-visualization" | "set-music-tuning" | "set-pulse-palette";
 export interface BroadcastOptions extends FeedOptions {
   now?: () => number;
   cataloguePath?: string;
@@ -75,7 +75,7 @@ export class Broadcast {
     }
     this.selection = store.loadSelection();
     this.appearance = {
-      theme: store.programmeTheme(), visualization: store.musicVisualization(),
+      theme: store.programmeTheme(), pulsePalette: store.pulsePalette(), visualization: store.musicVisualization(),
       musicTuning: store.musicTuning(), pulsePhase: store.pulsePhase(),
     };
     const cached = store.loadCatalogue<Catalogue>();
@@ -406,6 +406,9 @@ export class Broadcast {
     if (command === "set-theme") {
       if (!isProgrammeTheme(value)) throw new CommandError(400, "Unknown programme theme");
       next.theme = value;
+    } else if (command === "set-pulse-palette") {
+      if (!isPulsePalette(value)) throw new CommandError(400, "Unknown Pulse colour palette");
+      next.pulsePalette = value;
     } else if (command === "set-visualization") {
       if (!isMusicVisualization(value)) throw new CommandError(400, "Unknown music visualizer");
       next.visualization = value;
@@ -419,6 +422,7 @@ export class Broadcast {
     if (this.store.getCommand(id)) throw new CommandError(409, "Command ID already used");
     if (epoch !== this.selection.epoch) throw new CommandError(409, "Selection changed");
     const themeChanged = next.theme !== this.appearance.theme;
+    const paletteChanged = next.pulsePalette !== this.appearance.pulsePalette;
     const visualizationChanged = next.visualization !== this.appearance.visualization;
     const tuningChanged = !sameMusicTuning(next.musicTuning, this.appearance.musicTuning);
     const speedChanged = next.musicTuning.dynamism !== this.appearance.musicTuning.dynamism;
@@ -430,12 +434,13 @@ export class Broadcast {
     this.store.withTransaction(() => {
       this.store.queueControl(id, epoch, request, this.wallNow(), null);
       if (themeChanged) this.store.saveProgrammeTheme(next.theme);
+      if (paletteChanged) this.store.savePulsePalette(next.pulsePalette);
       if (visualizationChanged) this.store.saveMusicVisualization(next.visualization);
       if (tuningChanged) this.store.saveMusicTuning(next.musicTuning);
       if (speedChanged) this.store.savePulsePhase(next.pulsePhase);
       this.store.finishControl(id, "applied");
     });
-    if (themeChanged || visualizationChanged || tuningChanged) {
+    if (themeChanged || paletteChanged || visualizationChanged || tuningChanged) {
       this.appearance = next;
       this.current = { ...this.current, ...next, sequence: ++this.sequence };
       this.publish();

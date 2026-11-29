@@ -18,9 +18,9 @@ The server binds to loopback only. Keep it running while using OBS. `npm run dev
 
 ## Programme themes and music
 
-Choose a **Programme theme** in `/operator`. **Classic** uses silver and graphite, **After Dark** uses violet and lime, **Meridian** has a slow teal aurora, and **Pulse** uses cobalt and rose with a music-reactive background. Changes apply immediately to the preview and all open programme windows, including OBS. The theme and visualizer choices carry across games and server restarts.
+Choose a **Programme theme** in `/operator`. **Classic** uses silver and graphite, **After Dark** uses violet and lime, **Meridian** has a slow teal aurora, and **Pulse** has a music-reactive background with selectable colours. Changes apply immediately to the preview and all open programme windows, including OBS. The theme, palette and visualizer choices carry across games and server restarts.
 
-1. Choose **Pulse**, then select **Spectrum** (frequency bars), **Waveform** (an audio-energy ribbon) or **Orbit** (a radial halo).
+1. Choose **Pulse**. Use **Colour palette** to switch between **Cobalt & Rose**, the darker Classic-inspired **Graphite**, and the warm copper tones of **Ember**. Each palette works with **Spectrum** (frequency bars), **Waveform** (an audio-energy ribbon) and **Orbit** (a radial halo).
 2. For music in your browser, click **Share tab audio**, select the music tab, and enable audio sharing if the picker offers it. For a desktop player or a mixer, select an audio input and click **Connect audio input**. A virtual loopback input can deliver audio from another app. Device names may appear after you grant permission. [Browser audio-sharing behavior](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia)
 3. Keep `/operator` open while the source is connected. Bring it to the foreground if browser throttling slows the response. Mix the music into your stream through an OBS audio source. The programme browser source stays silent. [OBS audio sources](https://obsproject.com/kb/audio-sources/)
 

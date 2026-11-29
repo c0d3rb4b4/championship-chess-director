@@ -46,6 +46,68 @@
     radial-gradient(ellipse at 94% 115%, #322341, transparent 61%) #111523;
 }
 
+.programme[data-theme="pulse"][data-pulse-palette="graphite"] {
+  --paper: #efeeeb;
+  --ink: #242522;
+  --quiet: #bbc0c5;
+  --rule: #474c51;
+  --red: #ec7770;
+  --theme-accent: #e98e88;
+  --theme-secondary: #bcc5cd;
+  --theme-light-card: #d8dbdc;
+  --theme-dark-card: #242629;
+  --theme-panel: #16181be8;
+  --theme-eval: #202224;
+  --board-light: #c9ced2;
+  --board-dark: #565d62;
+  --board-light-rule: #878f96;
+  --board-dark-rule: #40474b;
+  --board-on-light: #29363f;
+  --board-on-dark: #f2f5f7;
+  --board-move-fill: #9aafb9;
+  --board-move-stroke: #5f7782;
+  --pulse-glow: 133, 140, 154;
+  --pulse-spectrum-top: 185, 196, 208;
+  --pulse-spectrum-bottom: 192, 120, 115;
+  --pulse-wave-left: 185, 196, 208;
+  --pulse-wave-right: 215, 145, 138;
+  --pulse-orbit-even: 213, 139, 132;
+  --pulse-orbit-odd: 185, 196, 208;
+  background: radial-gradient(ellipse at 80% -10%, #24272c, transparent 64%),
+    radial-gradient(ellipse at 94% 115%, #231b1d, transparent 61%) #0b0c0e;
+}
+
+.programme[data-theme="pulse"][data-pulse-palette="ember"] {
+  --paper: #fff2de;
+  --ink: #2d1b16;
+  --quiet: #d9b8a7;
+  --rule: #704c46;
+  --red: #ff8178;
+  --theme-accent: #ffae72;
+  --theme-secondary: #eda19b;
+  --theme-light-card: #efd8bd;
+  --theme-dark-card: #331d22;
+  --theme-panel: #2c1a1ee8;
+  --theme-eval: #352023;
+  --board-light: #e0b99b;
+  --board-dark: #78514b;
+  --board-light-rule: #b88a72;
+  --board-dark-rule: #533431;
+  --board-on-light: #3d251b;
+  --board-on-dark: #fff2de;
+  --board-move-fill: #ffb572;
+  --board-move-stroke: #884b28;
+  --pulse-glow: 180, 99, 63;
+  --pulse-spectrum-top: 255, 174, 114;
+  --pulse-spectrum-bottom: 217, 106, 104;
+  --pulse-wave-left: 255, 174, 114;
+  --pulse-wave-right: 237, 144, 139;
+  --pulse-orbit-even: 237, 144, 139;
+  --pulse-orbit-odd: 255, 174, 114;
+  background: radial-gradient(ellipse at 80% -10%, #411c23, transparent 64%),
+    radial-gradient(ellipse at 94% 115%, #391d18, transparent 61%) #160e10;
+}
+
 .programme:is([data-theme="meridian"], [data-theme="pulse"]) {
   --chart-first: var(--theme-accent);
   --chart-second: var(--theme-secondary);

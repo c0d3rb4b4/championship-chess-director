@@ -1,7 +1,8 @@
-import type { MusicTuning, MusicVisualization, ProgrammeTheme, PulsePhaseAnchor } from "./themes.js";
+import type { MusicTuning, MusicVisualization, ProgrammeTheme, PulsePalette, PulsePhaseAnchor } from "./themes.js";
 
 export interface ProgrammeAppearance {
   theme: ProgrammeTheme;
+  pulsePalette: PulsePalette;
   visualization: MusicVisualization;
   musicTuning: MusicTuning;
   pulsePhase: PulsePhaseAnchor;

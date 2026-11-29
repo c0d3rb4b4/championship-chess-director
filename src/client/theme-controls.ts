@@ -1,7 +1,7 @@
 import {
-  defaultMusicTuning, defaultMusicVisualization, defaultProgrammeTheme, isMusicVisualization,
-  musicTuningLimits, musicVisualizations, programmeThemes,
-  type MusicTuning, type MusicVisualization, type ProgrammeTheme,
+  defaultMusicTuning, defaultMusicVisualization, defaultProgrammeTheme, defaultPulsePalette,
+  isMusicVisualization, isPulsePalette, musicTuningLimits, musicVisualizations, programmeThemes, pulsePalettes,
+  type MusicTuning, type MusicVisualization, type ProgrammeTheme, type PulsePalette,
 } from "../shared/themes.js";
 import { escape as e } from "./board.js";
 import type { AudioInputSource, AudioInputStatus } from "./programme-audio-input.js";
@@ -40,6 +40,16 @@ export function programmeThemeControls(): string {
       </button>`).join("")}
     </div>
     <div class="music-controls" id="music-controls" hidden>
+      <div class="music-palette-field">
+        <label for="pulse-palette">Colour palette</label>
+        <div class="music-palette-row">
+          <select id="pulse-palette" aria-describedby="pulse-palette-detail" disabled>
+            ${pulsePalettes.map(palette => `<option value="${palette.id}">${e(palette.label)}</option>`).join("")}
+          </select>
+          <span class="music-palette-swatch" id="pulse-palette-swatch" data-palette="${defaultPulsePalette}" aria-hidden="true"></span>
+        </div>
+        <p id="pulse-palette-detail"></p>
+      </div>
       <label for="music-visualization">Visualizer</label>
       <select id="music-visualization" aria-describedby="music-visualization-detail" disabled>
         ${musicVisualizations.map(visualization => `<option value="${visualization.id}">${e(visualization.label)}</option>`).join("")}
@@ -93,6 +103,7 @@ export function bindProgrammeTheme(
   connectAudio: (source: AudioInputSource, deviceId?: string) => void,
   disconnectAudio: () => void,
   changeTuning: (tuning: MusicTuning) => void,
+  changePalette: (palette: PulsePalette) => void,
 ): void {
   for (const { id } of programmeThemes) {
     const button = themeButton(app, id);
@@ -103,6 +114,10 @@ export function bindProgrammeTheme(
   const visualizer = app.querySelector<HTMLSelectElement>("#music-visualization")!;
   visualizer.addEventListener("change", () => {
     if (isMusicVisualization(visualizer.value)) changeVisualizer(visualizer.value);
+  });
+  const palette = app.querySelector<HTMLSelectElement>("#pulse-palette")!;
+  palette.addEventListener("change", () => {
+    if (isPulsePalette(palette.value)) changePalette(palette.value);
   });
   const sensitivity = tuningSlider(app, "sensitivity");
   const dynamism = tuningSlider(app, "dynamism");
@@ -141,7 +156,7 @@ export function bindProgrammeTheme(
 
 export function updateProgrammeTheme(app: HTMLElement, currentTheme: ProgrammeTheme, disabled: boolean,
   currentVisualization: MusicVisualization = defaultMusicVisualization, audioAvailable = true,
-  tuning: MusicTuning = defaultMusicTuning): void {
+  tuning: MusicTuning = defaultMusicTuning, currentPalette: PulsePalette = defaultPulsePalette): void {
   for (const { id } of programmeThemes) {
     const button = themeButton(app, id);
     button.setAttribute("aria-pressed", String(id === currentTheme));
@@ -150,6 +165,19 @@ export function updateProgrammeTheme(app: HTMLElement, currentTheme: ProgrammeTh
   app.querySelector<HTMLElement>("#music-controls")!.hidden = currentTheme !== "pulse";
   app.querySelector<HTMLFieldSetElement>("#music-sources")!.disabled = !audioAvailable;
   app.querySelector<HTMLElement>("#programme-audio-availability")!.hidden = audioAvailable;
+  const palette = app.querySelector<HTMLSelectElement>("#pulse-palette")!;
+  if (!disabled && palette.value !== currentPalette) palette.value = currentPalette;
+  if (disabled && !palette.disabled && document.activeElement === palette) palette.dataset.restoreFocus = "";
+  palette.disabled = disabled;
+  const swatch = app.querySelector<HTMLElement>("#pulse-palette-swatch")!;
+  if (swatch.dataset.palette !== palette.value) swatch.dataset.palette = palette.value;
+  const paletteDetail = app.querySelector<HTMLElement>("#pulse-palette-detail")!;
+  const paletteDescription = pulsePalettes.find(entry => entry.id === palette.value)?.description ?? "";
+  if (paletteDetail.textContent !== paletteDescription) paletteDetail.textContent = paletteDescription;
+  if (!disabled && palette.dataset.restoreFocus !== undefined) {
+    delete palette.dataset.restoreFocus;
+    if (currentTheme === "pulse" && document.activeElement === document.body) palette.focus();
+  }
   const visualizer = app.querySelector<HTMLSelectElement>("#music-visualization")!;
   // Keep the user's draft visible during the accepted command round-trip.
   if (!disabled && visualizer.value !== currentVisualization) visualizer.value = currentVisualization;
