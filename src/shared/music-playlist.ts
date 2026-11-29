@@ -6,7 +6,7 @@ export interface MusicTrack {
 }
 
 export interface MusicPlaylist {
-  tracks: MusicTrack[];
+  readonly tracks: readonly MusicTrack[];
   startedAt: number;
 }
 

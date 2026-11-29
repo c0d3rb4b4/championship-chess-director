@@ -84,3 +84,66 @@ test("folder playback drives Pulse, announces each track for ten seconds and wra
     await app.close();
   }
 });
+
+test("unsupported tracks and media errors preserve the shared clock across programme windows", async ({ browser }) => {
+  const app = await musicServer();
+  const context = await browser.newContext();
+  try {
+    await writeFile(join(app.directory, "Opening.wav"), tone(4, 220));
+    await writeFile(join(app.directory, "Theme.wav"), tone(4, 440));
+    const [reference, limited, interrupted] = await Promise.all(Array.from({ length: 3 }, () => context.newPage()));
+    // Distinguish the two PCM tracks by MIME alias to model one browser lacking
+    // a codec. All three windows receive exactly the same manifest.
+    let start!: () => void;
+    const ready = new Promise<void>(ok => { start = ok; });
+    await context.route("**/api/music", async route => {
+      await ready;
+      const response = await route.fetch();
+      const playlist = await response.json();
+      playlist.tracks[0].type = "audio/x-wav";
+      await route.fulfill({ json: playlist });
+    });
+    for (const page of [reference, limited, interrupted]) {
+      await page.addInitScript(lacksCodec => {
+        const canPlay = HTMLMediaElement.prototype.canPlayType;
+        HTMLMediaElement.prototype.canPlayType = function(type) {
+          if (type === "audio/x-wav") return lacksCodec ? "" : "probably";
+          return canPlay.call(this, type);
+        };
+        const create = AudioContext.prototype.createMediaElementSource;
+        AudioContext.prototype.createMediaElementSource = function(audio) {
+          // Sample the element used by the real player at the time of each assertion.
+          Object.defineProperty(window, "musicOffset", { get: () => audio.currentTime });
+          return create.call(this, audio);
+        };
+      }, page === limited);
+    }
+    let openingRequests = 0;
+    await interrupted.route("**/music/Opening.wav", route =>
+      ++openingRequests === 1 ? route.fulfill({ status: 503 }) : route.continue());
+    await Promise.all([reference, limited, interrupted].map(async page => {
+      await page.goto(app.base + "/programme");
+      await page.getByTestId("programme").click();
+    }));
+    start();
+    const bubble = (page: typeof reference) => page.locator(".music-bubble");
+    await expect(bubble(reference)).toContainText("Opening");
+    await expect.poll(() => openingRequests).toBe(1);
+    for (const page of [limited, interrupted]) await expect(bubble(page)).toBeHidden();
+
+    for (const page of [reference, limited, interrupted]) await expect(bubble(page)).toContainText("Theme");
+    await expect.poll(async () => {
+      const positions = await Promise.all([reference, limited, interrupted].map(page =>
+        page.evaluate(() => Reflect.get(window, "musicOffset") as number)));
+      return Math.max(...positions) - Math.min(...positions);
+    }).toBeLessThan(0.5);
+
+    await expect(bubble(reference)).toContainText("Opening");
+    await expect(bubble(interrupted)).toContainText("Opening");
+    await expect(bubble(limited)).toBeHidden();
+    expect(openingRequests).toBeGreaterThanOrEqual(2);
+  } finally {
+    await context.close();
+    await app.close();
+  }
+});

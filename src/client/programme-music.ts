@@ -12,6 +12,7 @@ export class ProgrammeMusic {
   private playlist?: MusicPlaylist;
   private streamId?: string;
   private current?: ReturnType<typeof trackAt>;
+  private skippedStart?: number;
   private announced?: number;
   private hideTimer?: number;
   private timer?: number;
@@ -32,10 +33,10 @@ export class ProgrammeMusic {
     this.audio.addEventListener("playing", () => this.playing());
     this.audio.addEventListener("ended", () => this.sync());
     this.audio.addEventListener("error", () => {
-      if (!this.current || !this.playlist || !this.audio.error) return;
-      this.playlist.tracks = this.playlist.tracks.filter(track => track !== this.current!.track);
-      this.stopTrack();
-      this.sync();
+      if (this.current && this.audio.error) {
+        this.skippedStart = this.current.start;
+        this.stopTrack();
+      }
     });
     if (this.preview) {
       // The control-room iframe is pointer-transparent. Unlock its silent graph
@@ -63,6 +64,7 @@ export class ProgrammeMusic {
     }
     this.held = held;
     this.streamId = streamId;
+    this.skippedStart = undefined;
     this.playlist = undefined;
     this.stopTrack();
     window.clearInterval(this.timer);
@@ -75,7 +77,7 @@ export class ProgrammeMusic {
       if (!response.ok) throw new Error("Music folder unavailable");
       const playlist: MusicPlaylist = await response.json();
       if (this.streamId !== streamId) return;
-      this.playlist = { ...playlist, tracks: playlist.tracks.filter(track => this.audio.canPlayType(track.type)) };
+      this.playlist = playlist;
       if (!this.playlist.tracks.length) return;
       this.sync();
       this.timer = window.setInterval(() => this.sync(), 250);
@@ -93,12 +95,17 @@ export class ProgrammeMusic {
       window.clearInterval(this.timer);
       return;
     }
+    if (position.start === this.skippedStart) return;
     if (position.start === this.current?.start && position.track === this.current.track) {
       if (!this.audio.paused && !this.audio.seeking && Math.abs(this.audio.currentTime * 1000 - position.offset) > 1200)
         this.align();
       return;
     }
     this.stopTrack();
+    if (!this.audio.canPlayType(position.track.type)) {
+      this.skippedStart = position.start;
+      return;
+    }
     this.current = position;
     this.audio.src = position.track.url;
     this.play();

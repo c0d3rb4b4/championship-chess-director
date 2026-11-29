@@ -23,7 +23,7 @@ Choose a **Programme theme** in `/operator`. **Classic** uses silver and graphit
 
 Put audio files directly in the repository’s `music/` folder and restart the server after changing the files. Both programme URLs play the folder in a loop, in natural filename order (for example, `2` before `10`). MP3, M4A, Ogg/Opus, FLAC, WAV, AAC and audio WebM are supported when the file has a readable duration and the browser can decode it. The folder starts empty.
 
-Each programme window joins the current song at the same point. The operator preview follows silently. A small **Now playing** bubble shows the track title for ten seconds when playback starts. It uses the filename without its extension when the track has no title tag. If your browser blocks autoplay, click **Play music** once in that programme window. Emergency HOLD silences the playlist until the programme resumes.
+Each programme window joins the current song at the same point. If a window cannot play a track, it stays silent for that slot and joins the next track on schedule. A failed file is tried again on the next loop. The operator preview follows silently. A small **Now playing** bubble shows the track title for ten seconds when playback starts. It uses the filename without its extension when the track has no title tag. If your browser blocks autoplay, click **Play music** once in that programme window. Emergency HOLD silences the playlist until the programme resumes.
 
 Choose **Pulse** to have the background respond directly to the playing track. **Colour palette** switches between **Cobalt & Rose**, the darker **Graphite**, and **Ember**. Each works with **Spectrum** (frequency bars), **Waveform** (an audio-energy ribbon) and **Orbit** (a radial halo).
 
