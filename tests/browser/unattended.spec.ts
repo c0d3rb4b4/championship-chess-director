@@ -72,10 +72,14 @@ for (const feeds of ["pgn","sesse","leela","both"] as Feeds[]) test(`unattended 
         await expect(v.locator(".sesse tbody td:last-child")).toHaveText("+0.23");
         await expect(v.locator(".leela tbody td:last-child")).toHaveText("+0.41");
         const [sf, lc, chances] = await Promise.all([".pawn-score", ".leela-eval", ".leela .wdl"].map(selector => v.locator(selector).boundingBox()));
-        expect(lc!.x + lc!.width).toBeCloseTo(sf!.x + sf!.width, 0);
-        if (await v.evaluate(el => el.parentElement?.dataset.orientation === "portrait"))
+        if (await v.evaluate(el => el.parentElement?.dataset.orientation === "portrait")) {
+          expect(lc!.x).toBeGreaterThan(sf!.x + sf!.width);
+          expect(lc!.y).toBeCloseTo(sf!.y, 0);
           expect(chances!.y).toBeGreaterThanOrEqual(lc!.y + lc!.height);
-        else expect(chances!.x + chances!.width).toBeLessThan(lc!.x);
+        } else {
+          expect(lc!.x + lc!.width).toBeCloseTo(sf!.x + sf!.width, 0);
+          expect(chances!.x + chances!.width).toBeLessThan(lc!.x);
+        }
         await expect(v.locator(".leela-eval")).toContainText("White eval · 1M nodes");
         await expect(v.locator(".leela .wdl-values")).toContainText("30%");
       }
@@ -153,7 +157,7 @@ for (const delay of [0,60000]) test(`all released in-play graphics yield on both
       const kind = label === "entrance" || label === "PV step" ? "spotlight" : label === "emphasis" ? "actual-move" : "thinking";
       expect(prior.scene.kind, label).toEqual(kind);
       if (kind === "thinking" && label !== "exit") expect(prior.panel).toBe(label);
-      for (const v of views) await expect(v.locator(".played-moves b")).toHaveText(["e4","e5"]);
+      await Promise.all(views.map(v => expect(v.locator(".played-moves b")).toHaveText(["e4","e5"])));
       if (label === "entrance" || label === "exit")
         expect(await views[0].locator(".actual-game").evaluate(el => el.getAnimations().some(a => a.playState === "running")),label).toBe(true);
       const film = !delay && label === "entrance";

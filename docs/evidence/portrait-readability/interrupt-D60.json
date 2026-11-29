@@ -3,10 +3,10 @@
     "label": "emphasis",
     "delay": 60000,
     "paints": [
-      21,
-      27,
-      30,
-      30
+      22,
+      19,
+      28,
+      25
     ],
     "reducedMotion720": false
   },
@@ -14,10 +14,10 @@
     "label": "comparison",
     "delay": 60000,
     "paints": [
-      40,
+      38,
       36,
-      33,
-      41
+      35,
+      33
     ],
     "reducedMotion720": false
   },
@@ -25,10 +25,10 @@
     "label": "time",
     "delay": 60000,
     "paints": [
+      23,
       27,
-      34,
-      28,
-      39
+      36,
+      30
     ],
     "reducedMotion720": false
   },
@@ -36,9 +36,9 @@
     "label": "history",
     "delay": 60000,
     "paints": [
-      29,
-      31,
-      30,
+      32,
+      27,
+      39,
       31
     ],
     "reducedMotion720": false
@@ -48,9 +48,9 @@
     "delay": 60000,
     "paints": [
       29,
-      35,
-      28,
-      39
+      29,
+      31,
+      31
     ],
     "reducedMotion720": false
   },
@@ -58,10 +58,10 @@
     "label": "PV step",
     "delay": 60000,
     "paints": [
-      33,
-      32,
-      32,
-      38
+      35,
+      21,
+      52,
+      34
     ],
     "reducedMotion720": true
   },
@@ -69,10 +69,10 @@
     "label": "exit",
     "delay": 60000,
     "paints": [
-      34,
-      31,
       33,
-      31
+      29,
+      29,
+      29
     ],
     "reducedMotion720": false
   },
@@ -80,10 +80,10 @@
     "label": "numbers",
     "delay": 60000,
     "paints": [
-      39,
-      54,
-      39,
-      34
+      41,
+      41,
+      62,
+      36
     ],
     "reducedMotion720": false
   }

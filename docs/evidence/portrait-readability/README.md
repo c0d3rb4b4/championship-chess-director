@@ -1,6 +1,14 @@
 # Portrait review at phone size
 
-Each paired JPEG shows the same released fixture on main (left, `2b00d45`) and on the implementation branch (right). Display the image at its intrinsic width: for example, each half of the 640 px image is a 320 px video. Each still includes the complete frame. The phone images are Lanczos reductions of the 720 × 1280 capture. [Fixture positions, clocks, frames, scenes and source dimensions](fixtures.json)
+## Design revision
+
+Compare the first version of PR #41 (left, `6240f8a`) with the revised vertical broadcast (right). The three pairs use identical positions and clocks.
+
+[Live engine comparison, 320 px](revision-live-320.jpg) · [Hypothetical line, 360 px](revision-spotlight-360.jpg) · [Final result, 320 px](revision-result-320.jpg)
+
+## Main-branch baseline
+
+Each paired JPEG below shows the same released fixture on main (left, `2b00d45`) and on the implementation branch (right). Display the image at its intrinsic width: for example, each half of the 640 px image is a 320 px video. Each still includes the complete frame. The phone images are Lanczos reductions of the 720 × 1280 capture. [Fixture positions, clocks, frames, scenes and source dimensions](fixtures.json)
 
 | Fixture | 320 px | 360 px | 390 px |
 | --- | --- | --- | --- |

@@ -68,11 +68,15 @@ test("portrait keeps the board, scorecards, analysis, statistics and move interr
     expect(readout.y + readout.height).toBeLessThan(board.y);
     const black = await bounds(page.getByRole("group", { name: "Black", exact: true }));
     const white = await bounds(page.getByRole("group", { name: "White", exact: true }));
+    expect(readout.y + readout.height).toBeLessThan(black.y);
     expect(black.y + black.height).toBeLessThanOrEqual(board.y);
     expect(white.y).toBeGreaterThanOrEqual(board.y + board.height);
     for (const selector of [".sesse table", ".leela table", ".wdl-values", ".leela-eval", ".played-moves ol"]) {
       await bounds(page.locator(selector));
     }
+    const outcomes = await bounds(page.locator(".leela .wdl"));
+    const moves = await bounds(page.locator(".played-moves"));
+    expect(outcomes.y + outcomes.height).toBeLessThan(moves.y);
     await page.screenshot({ path: `${media}/comparison-${width}.jpg`, quality: 88 });
   }
 
@@ -93,6 +97,8 @@ test("portrait keeps the board, scorecards, analysis, statistics and move interr
   expect(live.x + live.width <= line.x || line.x + line.width <= live.x ||
     live.y + live.height <= line.y || line.y + line.height <= live.y).toBe(true);
   await bounds(page.locator(".variation-rail"));
+  const footer = await bounds(page.locator(".played-moves"));
+  expect(footer.y - line.y - line.height).toBeGreaterThan(4);
   await page.screenshot({ path: `${media}/spotlight-720.jpg`, quality: 88, animations: "disabled" });
 
   const played = director.command("release-move");

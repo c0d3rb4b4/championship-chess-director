@@ -72,22 +72,22 @@ function player(s: BoardProgramme, side: "w" | "b"): string {
       <strong data-clock="${side}">${clock(ms)}</strong>
     </div>`;
 }
-function outcomeEstimate(values: [number, number, number], candidate?: string): string {
+function outcomeEstimate(values: [number, number, number], candidate?: string, paired = false): string {
   const labels = ["White win", "Draw", "Black win"];
   return `<div class="wdl" aria-label="Leela outcome estimate${candidate ? ` after ${e(candidate)}` : " for the current position"}">
-    ${candidate ? `<div class="outcome-scope">After ${e(candidate)}</div>` : ""}
+    ${paired ? `<div class="outcome-scope">Leela outcomes${candidate ? " · after " + e(candidate) : ""}</div>` : candidate ? `<div class="outcome-scope">After ${e(candidate)}</div>` : ""}
     <div class="wdl-values">${values.map((value, i) => `<div><span>${labels[i]}</span><strong>${value}%</strong></div>`).join("")}</div>
     <div class="wdl-bar" aria-hidden="true">${values.map((value) => `<i style="width:${value}%"></i>`).join("")}</div>
   </div>`;
 }
 
-function engineSheet(engine: EngineView, detail = false): string {
+function engineSheet(engine: EngineView, detail = false, paired = false): string {
   const portrait = isPortrait();
   const evaluation = engine.id === "leela" && leelaEvaluation(engine.leelaOneMillionWdl, engine.wdl);
   const leelaBar = evaluation ? `<div class="leela-eval"><div><span>${evaluation.label}</span><strong>${e(evaluation.score)}</strong></div>
     <div class="eval-track" role="img" aria-label="${evaluation.label} ${e(evaluation.score)}"><i style="width:${evaluation.whitePercent}%"></i></div></div>` : "";
   const stats = engine.id === "leela"
-    ? `<div class="leela-summary">${engine.wdl ? outcomeEstimate(engine.wdl, engine.conditionalSan) : ""}${leelaBar}</div>`
+    ? `<div class="leela-summary">${engine.wdl ? outcomeEstimate(engine.wdl, engine.conditionalSan, portrait && paired) : ""}${leelaBar}</div>`
     : engine.pawns !== undefined && Number.isFinite(engine.pawns) ? pawnEstimate(engine.pawns, engine.score) : engine.score && engine.score !== "—"
       ? `<div class="pawn-score"><div><span>White eval</span><strong>${e(engine.score)}</strong></div></div>` : "";
   if (portrait) {
@@ -95,12 +95,16 @@ function engineSheet(engine: EngineView, detail = false): string {
     const status = engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status;
     const rows = engine.candidates.slice(0, 3).map((line, i) => {
       const score = line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "Pending";
-      const continuation = detail || i === 0 ? line.moves.slice(1, detail ? 5 : 3).join(" ") : "";
-      return `<tr><th scope="row">${e(line.moves[0])}</th><td>${e(continuation)}</td><td>${e(score)}</td></tr>`;
+      const continuation = !paired && (detail || i === 0) ? line.moves.slice(1, detail ? 5 : 3).join(" ") : "";
+      return `<tr><th scope="row">${e(line.moves[0])}</th>${paired ? "" : `<td>${e(continuation)}</td>`}<td>${e(score)}</td></tr>`;
     }).join("");
-    return `<section class="engine-sheet ${engine.id} phone-engine"><header><h2>${name}</h2>
+    const caption = paired ? (engine.id === "leela" ? "White line eval" : "Candidates")
+      : engine.id === "leela" ? "Candidate · signed White eval" : "";
+    const leadLine = paired ? engine.candidates[0]?.moves.slice(0, 3) : undefined;
+    return `<section class="engine-sheet ${engine.id} phone-engine${paired ? " paired-engine" : ""}"><header><h2>${name}</h2>
       ${status ? `<p>${e(status)}</p>` : ""}${stats}</header>
-      ${rows ? `<table aria-label="${name} candidates">${engine.id === "leela" ? "<caption>Candidate · signed White eval</caption>" : ""}<tbody>${rows}</tbody></table>` : ""}</section>`;
+      ${rows ? `<table aria-label="${name} candidates">${caption ? `<caption>${caption}</caption>` : ""}<tbody>${rows}</tbody></table>` : ""}
+      ${leadLine && leadLine.length > 1 ? `<p class="lead-continuation">${e(leadLine.join(" "))}</p>` : ""}</section>`;
   }
   const rows = engine.candidates.slice(0, 3).map((line, i) =>
     `<tr><td>${i + 1}</td><th scope="row">${e(line.moves[0])}</th><td>${e(line.moves.slice(1, 5).join("  "))}</td><td>${e(line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "—")}</td></tr>`
@@ -176,7 +180,7 @@ function supportingPanel(s: BoardProgramme): string {
   return s.panel !== "comparison" ? statisticsPanel(s) : waiting
       ? `<div class="pending-panel"><div class="last-move"><span>Last move</span><strong>${e(s.actual.moveLabel)}</strong></div>
            <div class="analysis-status"><span>${s.engines.map(engine => e(engine.name)).join(" / ")}</span><h2>Updating for this position</h2></div></div>`
-      : s.engines.map(engine => engineSheet(engine)).join("");
+      : s.engines.map(engine => engineSheet(engine, false, s.engines.length === 2)).join("");
 }
 function spotlightContents(s: BoardProgramme): string {
   const index = s.scene.frameIndex ?? 0;
@@ -184,7 +188,7 @@ function spotlightContents(s: BoardProgramme): string {
   const engine = s.engines.find(engine => engine.id === s.scene.source);
   const portrait = isPortrait();
   const windowStart = portrait ? Math.max(0, Math.min(index - 2, frames.length - 4)) : 0;
-  return `<section class="analysis-region"><h2>ANALYSIS LINE NOT PLAYED</h2>
+  return `<section class="analysis-region"><h2>${portrait ? "Hypothetical line" : "ANALYSIS LINE NOT PLAYED"}</h2>
         <div class="analysis-board" data-frame="${index}">${board(frames[index], "analysis")}</div></section>
       <aside class="variation-rail"><header><div class="variation-head"><h2>${e(portrait && engine?.id === "leela" ? "Leela line" : engine?.name ?? s.scene.source ?? "Variation")}</h2><strong>${e(s.scene.evaluation ?? (portrait ? "Pending" : "…"))}</strong></div>
           <span>${portrait ? `${index}/${frames.length - 1} · Local Stockfish<br>White eval · pawns` : `${index} / ${frames.length - 1} plies · Local Stockfish · White eval`}</span></header>
@@ -198,7 +202,7 @@ function supportingScene(s: BoardProgramme, content: string): string {
     : `<section class="comparison-panel${s.real ? " directed-panel" : ""}" aria-label="${e(s.scene.title)}">${content}</section>`;
 }
 function programmeHeader(s: BoardProgramme): string {
-  if (isPortrait()) return `<header class="programme-header"><div class="event"><h1>${e(s.game.round)} · ${e(s.actual.moveLabel.replace("...", "…"))}</h1>
+  if (isPortrait()) return `<header class="programme-header"><div class="event"><h1><span class="round-label">${e(s.game.round)}</span><span class="headline-san">${e(s.actual.moveLabel.replace("...", "…"))}</span></h1>
     <p>${s.game.turn === "w" ? "White" : "Black"} to move</p></div><div class="broadcast-label">${s.mode === "DEMO" ? '<span class="demo-badge">DEMO</span>' : s.real?.interrupted ? '<strong>Feed interrupted</strong>' : '<strong>LIVE</strong>'}</div></header>`;
   return `<header class="programme-header"><div class="event"><h1>${e(s.game.event)}</h1>
        <p>${e(s.game.round)}<span>${e(s.game.opening)}</span>${s.game.turn === "w" ? "White" : "Black"} to move</p></div>

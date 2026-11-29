@@ -57,6 +57,17 @@ async function sampleMotion(page: Page, fractions?: number[], holdAt?: number) {
       const playersAligned = [black, white].every(row =>
         Math.abs(row.left - actual.left) < .02 && Math.abs(row.right - actual.right) < .02) &&
         black.bottom < actual.top && white.top > actual.bottom;
+      if (programme.parentElement?.dataset.orientation === "portrait") {
+        const score = programme.querySelector(".board-eval-readout")!.getBoundingClientRect();
+        const clock = programme.querySelector('[data-clock="b"]')!.getBoundingClientRect();
+        if (score.left < clock.right && score.right > clock.left && score.top < clock.bottom && score.bottom > clock.top)
+          throw Error("The moving evaluation crossed a player clock");
+        const mast = programme.querySelector(".programme-header")!.getBoundingClientRect();
+        for (const label of programme.querySelectorAll('.player[data-side="b"] :is(.player-name,strong), .board-eval-readout')) {
+          if (label.getBoundingClientRect().top < mast.bottom)
+            throw Error("A moving board label crossed the game header");
+        }
+      }
       const analysis = programme.querySelector(".analysis-region .analysis-board")?.getBoundingClientRect();
       const tint = [...board.querySelectorAll("[data-last-move-square]")]
         .filter(isPainted)
