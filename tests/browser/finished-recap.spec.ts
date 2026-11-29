@@ -76,20 +76,22 @@ test("match-day rehearsal from countdown through replay, including cold selectio
   const [hdBrowser, sdBrowser] = await Promise.all([
     playwright.chromium.launch({ channel }), playwright.chromium.launch({ channel }),
   ]);
-  const [hd, sd, operator] = await Promise.all([
+  const [hd, sd, operator, portrait] = await Promise.all([
     hdBrowser.newPage({ viewport: { width: 1920, height: 1080 } }),
     sdBrowser.newPage({ viewport: { width: 1280, height: 720 } }),
     browser.newPage({ viewport: { width: 1920, height: 1080 } }),
+    browser.newPage({ viewport: { width: 720, height: 1280 }, reducedMotion: "reduce" }),
   ]);
   const journal = new DatabaseSync(dbPath, { readOnly: true });
   try {
-    await Promise.all([hd.goto(base + "/programme"), sd.goto(base + "/programme"), operator.goto(base + "/operator")]);
+    await Promise.all([hd.goto(base + "/programme"), sd.goto(base + "/programme"), operator.goto(base + "/operator"),
+      portrait.goto(base + "/programmevertical")]);
     const view = [hd.getByTestId("programme"), sd.getByTestId("programme"),
-      operator.frameLocator("iframe").getByTestId("programme")];
+      operator.frameLocator("iframe").getByTestId("programme"), portrait.getByTestId("programme")];
     const snapshot = async (): Promise<RealProgramme> => (await fetch(base + "/api/programme")).json();
     const tick = (at: number) => { now = at; app.tick(); };
     const take = async (game: typeof live) => {
-      await operator.getByRole("combobox").selectOption(game.id);
+      await operator.getByRole("combobox", { name: "Championship game" }).selectOption(game.id);
       await operator.getByRole("button", { name: `Take ${game.label} to programme` }).click();
     };
     const showing = async (gameId: string, page: RecapPage, ply?: number) => {
@@ -124,7 +126,10 @@ test("match-day rehearsal from countdown through replay, including cold selectio
     const firstPass = new Map<number, Awaited<ReturnType<typeof rundown>>>();
     const stills = async (name: string) => {
       firstPass.set(now - finishedAt, await rundown());
-      await Promise.all([capture(hd, name), capture(sd, name)]);
+      await Promise.all([capture(hd, name), capture(sd, name), capture(portrait, name)]);
+      for (const content of await portrait.locator(".live-board-stack, .live-sheet :is(h1, h2, table, .stat-chart, .recap-detail)").all()) {
+        await expect(content).toBeInViewport({ ratio: .999 });
+      }
     };
 
     // Take the archive cold before the next round begins on this same server.
@@ -152,6 +157,12 @@ test("match-day rehearsal from countdown through replay, including cold selectio
       await expect(output).toHaveAttribute("data-replay-game", archive.id);
       await expect(output.getByRole("timer")).toBeVisible();
     }));
+    const replay = (await portrait.getByTestId("replay-board").boundingBox())!;
+    const details = (await portrait.locator(".waiting-details").boundingBox())!;
+    expect(replay.y + replay.height <= details.y || details.y + details.height <= replay.y).toBe(true);
+    await expect(portrait.getByRole("timer")).toBeInViewport({ ratio: .999 });
+    await expect(portrait.getByTestId("replay-board")).toBeInViewport({ ratio: .999 });
+    await portrait.screenshot({ path: `${directory}/g3/waiting-1280.jpg`, quality: 88 });
     livePly = 1;
     tick(now + 15_000);
     const pendingAt = now;
@@ -160,6 +171,24 @@ test("match-day rehearsal from countdown through replay, including cold selectio
     await expect(view[0].getByText("White eval · pawns")).toBeVisible();
     const sourceRoot = await snapshot();
     expect(sourceRoot.position?.moves).toEqual(["O-O-O"]);
+    await operator.bringToFront();
+    await operator.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+    const format = operator.getByRole("combobox", { name: "Preview format" });
+    const preview = operator.frameLocator('iframe[title="Programme preview"]');
+    for (const [orientation, route, linkName, copyName] of [
+      ["portrait", "/programmevertical", "Open vertical programme", "Copy vertical programme URL"],
+      ["landscape", "/programme", "Open programme", "Copy programme URL"],
+    ] as const) {
+      await format.selectOption(orientation);
+      await expect(preview.locator("#app")).toHaveAttribute("data-orientation", orientation);
+      for (const output of view) {
+        await expect(output).toHaveAttribute("data-instance", sourceRoot.live!.scene.instance);
+        await expect(output.getByTestId("actual-board")).toHaveAttribute("data-fen", sourceRoot.position!.actual.fen);
+      }
+      await expect(operator.getByRole("link", { name: linkName, exact: true })).toHaveAttribute("href", route);
+      await operator.getByRole("button", { name: copyName, exact: true }).click();
+      await expect.poll(() => operator.evaluate(() => navigator.clipboard.readText())).toBe(base + route);
+    }
     tick(pendingAt + 6050);
     livePly = sans.length; liveResult = finalResult;
     tick(pendingAt + 15_000);
@@ -257,7 +286,7 @@ test("match-day rehearsal from countdown through replay, including cold selectio
     await showing(live.id, "result"); // An explicit zero-ply result never fabricates a replay.
   } finally {
     journal.close();
-    await Promise.all([hdBrowser.close(), sdBrowser.close(), operator.close()]);
+    await Promise.all([hdBrowser.close(), sdBrowser.close(), operator.close(), portrait.close()]);
     await app.close();
     await rm(temp, { recursive: true, force: true });
   }

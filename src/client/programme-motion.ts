@@ -84,6 +84,15 @@ function pose(element: HTMLElement): Keyframe {
   return { transform: style.transform, opacity: style.opacity };
 }
 
+function offstage(programme: HTMLElement, anchor: HTMLElement): string {
+  const x = programme.offsetWidth - anchor.offsetLeft;
+  // In portrait the analysis board lands below the live board and its move
+  // list lands alongside it. Enter from the lower right to clear both.
+  const y = programme.parentElement?.dataset.orientation === "portrait"
+    ? programme.offsetHeight - anchor.offsetTop : 0;
+  return `translate(${x}px, ${y}px)`;
+}
+
 export function interruptPanel(programme: HTMLElement, markup: string): void {
   const panel = programme.querySelector<HTMLElement>(".comparison-panel:not([data-departing])")!;
   const board = programme.querySelector<HTMLElement>(".actual-board-wrap")!;
@@ -93,7 +102,7 @@ export function interruptPanel(programme: HTMLElement, markup: string): void {
   cutProgrammeMotion();
   panel.insertAdjacentHTML("beforebegin", markup);
   const next = panel.previousElementSibling as HTMLElement;
-  depart(panel, [from, { transform: `translateX(${programme.offsetWidth - panel.offsetLeft}px)`, opacity: 0 }],
+  depart(panel, [from, { transform: offstage(programme, panel), opacity: 0 }],
     { duration: interruptionDuration, easing: travelEase }, programme.ownerDocument.timeline.currentTime);
   revealPlayedMove(board, next, interruptionDuration);
 }
@@ -137,7 +146,7 @@ export function switchSpotlight(
   const startTime = programme.ownerDocument.timeline.currentTime;
   const travel = { duration, easing: travelEase, fill: "backwards" } as const;
   const line = (spotlight ? incoming : leaving).querySelector<HTMLElement>(".analysis-region")!;
-  const offRight = `translateX(${programme.offsetWidth - line.offsetLeft}px)`;
+  const outside = offstage(programme, line);
   if (canvasScale > 0 && to.width > 0) {
     const x = (from.left - to.left) / canvasScale;
     const y = (from.top - to.top) / canvasScale;
@@ -152,14 +161,14 @@ export function switchSpotlight(
   depart(leaving, [
     leavingStart,
     spotlight ? { transform: "translate(80px, -32px) scale(.97)", opacity: 0 }
-      : { transform: offRight, opacity: 1 },
+      : { transform: outside, opacity: 1 },
   ], {
     duration: spotlight ? 460 : duration,
     easing: spotlight ? panelEase : travelEase,
   }, startTime);
 
   if (spotlight) {
-    animate(incoming, [{ transform: offRight }, { transform: "none" }], travel, startTime);
+    animate(incoming, [{ transform: outside }, { transform: "none" }], travel, startTime);
     animate(position, [{ opacity: 0 }, { opacity: 1 }],
       { duration: 280, delay: duration - 280, easing: panelEase, fill: "backwards" });
   } else if (motion === "interruption") {

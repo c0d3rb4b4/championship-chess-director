@@ -11,8 +11,9 @@ npm ci
 npm run dev
 ```
 
-- Programme: **http://127.0.0.1:3000/programme** — fixed 1920 × 1080 composition, uniformly scaled, no controls or audio.
-- Operator: **http://127.0.0.1:3000/operator** — game selector, shared programme preview, theme selector, authority status and rehearsal controls.
+- Open `/programme` for an adaptive output. A browser source taller than it is wide uses the 9:16 portrait composition. Wide and square sources use 16:9 landscape.
+- Open `/programmevertical` for a dedicated 9:16 output, including when previewing it on a wide monitor. Both outputs fit their canvas to the window and follow the same game, scene, theme and replay frame.
+- Open `http://127.0.0.1:3000/operator` to select a game, preview either format, choose a theme and check the feeds.
 
 The server binds to loopback only. Keep it running while using OBS. `npm run dev` builds both bundles and starts the persistent server; rerun it after code changes. For a built checkout, `npm start` starts without rebuilding. `PORT=3100 npm run dev` selects another port.
 
@@ -86,13 +87,17 @@ All programme windows, the operator preview and OBS share one server-owned scene
 
 ## Add the programme to OBS
 
-Run the app on the same machine as OBS, then:
+Run the app on the same machine as OBS. For simultaneous broadcasts, use a Browser source on each output canvas.
 
-1. In the scene's **Sources**, add a **Browser** source named “Chess programme”.
-2. Leave **Local file** off. Set **URL** to `http://127.0.0.1:3000/programme`.
-3. Set **Width** to **1920**, **Height** to **1080**, enable **Use custom frame rate**, and set **FPS** to **30**.
-4. Leave **Shutdown source when not visible** and **Refresh browser source when scene becomes active** unchecked. These settings preserve continuity when changing scenes.
-5. Fit the source to the scene. Take the round in your browser and close the control room during the unattended rehearsal. Check a 1080p capture and a 720p preview. Mix any music separately; the application is silent.
+| Output | Browser source URL | Width × height |
+| --- | --- | --- |
+| YouTube horizontal | `http://127.0.0.1:3000/programme` | 1920 × 1080 or 1280 × 720 |
+| Instagram / YouTube vertical | `http://127.0.0.1:3000/programmevertical` | 1080 × 1920 or 720 × 1280 |
+
+1. Add a **Browser** source with **Local file** off. Enter the URL and dimensions for that canvas. Enable **Use custom frame rate**, set **FPS** to **30** and fit the source to the scene.
+2. Leave **Shutdown source when not visible** and **Refresh browser source when scene becomes active** unchecked to preserve continuity.
+3. Choose a game once in `/operator`. Use **Preview format** to inspect either output. The vertical layout places analysis and statistics below the live board. During an engine line, the actual board and move list sit above the larger analysis board.
+4. Configure each stream destination in your broadcasting software. Both programme sources are silent. Mix any music separately.
 
 The property names and their effects are documented in [OBS Browser Source](https://obsproject.com/kb/browser-source). The application needs no OBS control permissions. Actual OBS capture performance has not yet been benchmarked.
 

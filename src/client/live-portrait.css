@@ -1,0 +1,68 @@
+/* The live board holds its place above the rotating analysis and statistics. */
+#app[data-orientation="portrait"] {
+  .programme-header {
+    inset: 30px 52px auto;
+    height: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 16px;
+    padding-bottom: 10px;
+  }
+  .event { display: contents; }
+  .event h1 { white-space: normal; line-height: 1.05; }
+  .event p { grid-area: 2 / 1 / auto / -1; margin: 0; }
+  .broadcast-label { grid-area: 1 / 2; justify-self: end; }
+  .broadcast-label strong { font-size: 29px; }
+
+  .large-actual { top: 138px; left: 184px; }
+  .mini-actual { top: 150px; left: 92px; transform: scale(calc(476 / 768)); }
+  .mini-actual .player-name { font-size: 38px; }
+  .mini-actual .board-slug { font-size: 28px; height: 35px; }
+  .mini-actual .board-eval-readout { font-size: 26px; }
+  .mini-actual .board-eval-source { font-size: 22px; }
+
+  .comparison-panel {
+    inset: 1076px 52px 150px;
+    width: auto;
+    height: auto;
+    grid-auto-rows: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .engine-sheet header { min-height: 96px; padding: 10px 24px; gap: 18px; }
+  .engine-sheet table { margin-top: 4px; }
+  .engine-sheet table thead th { height: 36px; }
+  .engine-sheet table tbody :is(td, th) { height: 50px; }
+  .engine-sheet table tr > :nth-child(3) { white-space: normal; }
+  .comparison-panel > :is(.stat-panel, .recap-stats) { margin: 0; padding: 20px 32px; }
+  .comparison-panel :is(.stat-panel, .recap-stats) h2 { font-size: 46px; padding-bottom: 10px; }
+  .comparison-panel .stat-chart { margin-top: 8px; }
+  .comparison-panel .legend { font-size: 23px; }
+  .comparison-panel .recap-sub { margin: 0; }
+  .directed-panel .recap-stats h2 { padding-bottom: 0; }
+  .directed-panel .stat-chart { max-width: 860px; margin-inline: auto; }
+  .time-totals { padding: 18px 0; }
+
+  /* A compact live board and its variation score occupy the top row. */
+  .analysis-region { top: 800px; left: 90px; width: 900px; }
+  .analysis-board { width: 100%; height: auto; aspect-ratio: 1; margin-top: 12px; }
+  .variation-rail { top: 180px; left: 606px; width: 422px; }
+  .variation-rail header { padding: 18px 20px; }
+  .variation-rail ol { padding: 6px 12px 12px; }
+  .variation-rail li { padding: 14px 9px; font-size: 32px; }
+  .programme:has(.actual-game) .panel-timer { inset: auto 52px 134px; }
+
+  /* Both move formats fit here: ten single plies in live play or five demo pairs. */
+  .played-moves {
+    inset: auto 52px 30px;
+    height: 92px;
+    align-content: start;
+    display: grid;
+    gap: 4px;
+    padding-top: 7px;
+  }
+  .played-moves h2 { font-size: 22px; }
+  .played-moves ol { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: 2px; }
+  .played-moves li { font-size: 25px; gap: 6px; padding: 0 8px; }
+  .played-moves li span { font-size: 20px; }
+  .played-moves li:nth-child(5n + 1) { border: 0; padding-left: 0; }
+}

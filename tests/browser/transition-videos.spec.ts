@@ -4,7 +4,6 @@ import { Director } from "../../src/server/director.js";
 import { demo } from "../../src/server/fixtures.js";
 import { programmeStream } from "./programme-stream.js";
 
-const viewport = { width: 1280, height: 720 };
 const spotlight = demo.spotlightAtMs;
 const move = demo.events[0].atMs;
 const clips = [
@@ -17,19 +16,25 @@ const clips = [
   },
   { name: "04-move-interruption", moments: [move - 1, move, 89_000, 90_000, 96_000], holdMs: 2000 },
   { name: "05-statistics-interruption", moments: [38_000, "release-move", 89_000, 90_000], holdMs: 1600 },
+  { name: "06-portrait-spotlight-interruption", portrait: true, moments: [spotlight - 1, spotlight, "release-move"], holdMs: 2100 },
 ] as const;
 
-test.use({ viewport, reducedMotion: "no-preference", video: { mode: "on", size: viewport } });
-
-test.describe("720p programme transition clips", { tag: "@review-captures" }, () => {
-  for (const { name, moments, holdMs } of clips) {
-    test(name, async ({ page }) => {
+test.describe("programme transition clips", { tag: "@review-captures" }, () => {
+  for (const clip of clips) {
+    const { name, moments, holdMs } = clip;
+    test(name, async ({ browser, baseURL }, testInfo) => {
+      const portrait = "portrait" in clip;
+      const viewport = portrait ? { width: 720, height: 1280 } : { width: 1280, height: 720 };
+      const page = await browser.newPage({
+        baseURL, viewport, reducedMotion: "no-preference",
+        recordVideo: { dir: testInfo.outputDir, size: viewport },
+      });
       const director = new Director();
       const [start, ...cues] = moments;
       const initial = director.advanceTo(start);
       const send = await programmeStream(page, initial);
       await page.route("**/api/programme", route => route.fulfill({ json: initial }));
-      await page.goto("/programme");
+      await page.goto(portrait ? "/programmevertical" : "/programme");
       const output = page.getByTestId("programme");
       const actual = page.getByTestId("actual-board");
       await expect(output).toHaveAttribute("data-instance", initial.scene.instance);

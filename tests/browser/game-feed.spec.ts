@@ -144,7 +144,7 @@ ${moves} ${result}`);
       await page.screenshot({ path: `${out}/g2/${label}-${size.height}.jpg`, quality: 85 });
     };
     await mkdir(`${out}/videos`, { recursive: true });
-    await operator.getByRole("combobox").selectOption(game.id);
+    await operator.getByRole("combobox", { name: "Championship game" }).selectOption(game.id);
     await operator.getByRole("button", { name: "Take Game 4 to programme" }).click();
     await respond("");
     await release(() => after("buffering", []));

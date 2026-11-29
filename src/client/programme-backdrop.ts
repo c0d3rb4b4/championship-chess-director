@@ -4,8 +4,6 @@ import {
 } from "../shared/themes.js";
 import { reducedMotion } from "./programme-motion.js";
 
-const width = 960;
-const height = 540;
 const frameIntervalMs = 32;
 const bands = new Float32Array(musicBandCount);
 const envelope = new Float32Array(musicEnvelopeCount);
@@ -72,9 +70,10 @@ function bloom(ctx: CanvasRenderingContext2D, x: number, y: number, size: number
 }
 
 function meridian(ctx: CanvasRenderingContext2D, time: number) {
+  const { width, height } = ctx.canvas;
   const rise = Math.sin(time * .19) * 36;
   const drift = Math.cos(time * .14) * 49;
-  bloom(ctx, 760 + drift, 60 + rise, 340, "rgba(36, 158, 146, .24)");
+  bloom(ctx, width - 200 + drift, 60 + rise, 340, "rgba(36, 158, 146, .24)");
   const colours = ctx.createLinearGradient(0, height, width, 0);
   colours.addColorStop(0, "rgba(40, 139, 197, 0)");
   colours.addColorStop(.48, "rgba(40, 139, 197, .24)");
@@ -85,14 +84,16 @@ function meridian(ctx: CanvasRenderingContext2D, time: number) {
     const offset = i * 16;
     ctx.lineWidth = i === 0 ? 22 : 2;
     ctx.beginPath();
-    ctx.moveTo(-32, 490 + offset);
-    ctx.bezierCurveTo(230 + drift, 350 + rise + offset, 560, 460 - drift - offset, 990, 40 + rise + offset);
+    ctx.moveTo(-32, height - 50 + offset);
+    ctx.bezierCurveTo(width * .24 + drift, height * .65 + rise + offset,
+      width * .58, height * .85 - drift - offset, width + 30, 40 + rise + offset);
     ctx.stroke();
   }
 }
 
 function spectrum(ctx: CanvasRenderingContext2D, time: number, colours: PulseCanvasColours) {
-  const paint = ctx.createLinearGradient(0, 350, 0, height);
+  const { width, height } = ctx.canvas;
+  const paint = ctx.createLinearGradient(0, height - 190, 0, height);
   paint.addColorStop(0, rgba(colours.spectrumTop, .42));
   paint.addColorStop(.76, rgba(colours.spectrumBottom, .25));
   paint.addColorStop(1, rgba(colours.spectrumBottom, .05));
@@ -109,6 +110,7 @@ function spectrum(ctx: CanvasRenderingContext2D, time: number, colours: PulseCan
 }
 
 function waveform(ctx: CanvasRenderingContext2D, time: number, colours: PulseCanvasColours) {
+  const { width, height } = ctx.canvas;
   const fade = ctx.createLinearGradient(0, 0, width, 0);
   fade.addColorStop(0, rgba(colours.waveLeft, 0));
   fade.addColorStop(.35, rgba(colours.waveLeft, .46));
@@ -121,7 +123,7 @@ function waveform(ctx: CanvasRenderingContext2D, time: number, colours: PulseCan
     for (let i = 0; i < envelope.length; i++) {
       const x = i * width / (envelope.length - 1);
       const breathe = Math.sin(time * .56 + i * .33);
-      const y = 499 - x * .025 + side * (8 + breathe * 5 + envelope[i] * 46);
+      const y = height - 41 - x * .025 + side * (8 + breathe * 5 + envelope[i] * 46);
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -130,7 +132,7 @@ function waveform(ctx: CanvasRenderingContext2D, time: number, colours: PulseCan
 }
 
 function orbit(ctx: CanvasRenderingContext2D, time: number, colours: PulseCanvasColours) {
-  const x = 873;
+  const x = ctx.canvas.width - 87;
   const y = 145;
   ctx.lineWidth = 1.5;
   for (let i = 0; i < 6; i++) {
@@ -146,6 +148,13 @@ function orbit(ctx: CanvasRenderingContext2D, time: number, colours: PulseCanvas
 const visualizers = { spectrum, waveform, orbit };
 
 function paint(ctx: CanvasRenderingContext2D, timestamp: number) {
+  const portrait = output?.stage.parentElement?.dataset.orientation === "portrait";
+  const width = portrait ? 540 : 960;
+  const height = portrait ? 960 : 540;
+  if (ctx.canvas.width !== width || ctx.canvas.height !== height) {
+    ctx.canvas.width = width;
+    ctx.canvas.height = height;
+  }
   const wallMs = Date.now();
   ctx.clearRect(0, 0, width, height);
   const packet = output?.theme === "pulse" && incoming && timestamp - incoming.time <= musicFrameTimeoutMs
@@ -162,7 +171,8 @@ function paint(ctx: CanvasRenderingContext2D, timestamp: number) {
     soften(bands, packet?.bands, gain, response);
     soften(envelope, packet?.envelope, gain, response);
     level += (audioTarget(packet?.level, gain) - level) * response;
-    bloom(ctx, 760 + Math.sin(time * .23) * 72, 410, 300 + level * 90, rgba(output.colours.glow, .15 + level * .17));
+    bloom(ctx, width - 200 + Math.sin(time * .23) * 72, height - 130,
+      300 + level * 90, rgba(output.colours.glow, .15 + level * .17));
     visualizers[output.visualization](ctx, time, output.colours);
   }
   lastPaint = timestamp;
@@ -189,8 +199,6 @@ function updateBackdrop() {
     canvas = document.createElement("canvas");
     canvas.className = "programme-backdrop";
     canvas.setAttribute("aria-hidden", "true");
-    canvas.width = width;
-    canvas.height = height;
     context = canvas.getContext("2d");
   }
   if (!context) return;

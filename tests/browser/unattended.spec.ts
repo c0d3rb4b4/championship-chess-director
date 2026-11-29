@@ -9,7 +9,7 @@ const directory = "test-results/provider-screenshots/unattended";
 const times = [0,3,6,12,26,44,64,75,77,79,95,97,110,115,135,155].map(t => t * 1000);
 async function take(operator: Page, base: string, id: string) {
   if (operator.url() !== base + "/operator") await operator.goto(base + "/operator");
-  await operator.getByRole("combobox").selectOption(id);
+  await operator.getByRole("combobox", { name: "Championship game" }).selectOption(id);
   await operator.getByRole("button", { name: "Take Game 1 to programme" }).click();
   await expect(operator.locator("#command-status")).toHaveText("Selected game on programme.");
 }
@@ -22,6 +22,7 @@ for (const feeds of ["pgn","sesse","leela","both"] as Feeds[]) test(`unattended 
   const app = await rehearsal(0, feeds);
   let operator = await browser.newPage();
   const pages = await Promise.all([1080,720].map(h => browser.newPage({viewport:{width:h*16/9,height:h}})));
+  if (feeds === "both") pages.push(await browser.newPage({ viewport: { width: 720, height: 1280 } }));
   const views = pages.map(page => page.getByTestId("programme"));
   const panels = new Set<string>();
   try {

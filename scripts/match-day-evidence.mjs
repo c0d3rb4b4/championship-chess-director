@@ -56,6 +56,8 @@ for (const name of ["auto-rotation", "auto-entrance", "auto-return", "auto-inter
   report.push("- " + media(`videos/${name}-720p.mp4`, 1280, 720));
 }
 
+report.push("- Portrait spotlight and played move " + media("videos/06-portrait-spotlight-interruption-720p.mp4", 720, 1280));
+
 report.push("", "## Eligible release to browser paint (ms)", "",
   "| Transition | Delay | 1080p | 720p | Preview |", "|---|---|---|---|---|");
 for (const [label, folder] of [["Opening", "g4"], ["Final move and result", "g5/result"]]) {

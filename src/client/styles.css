@@ -1,5 +1,7 @@
 @import "./theme-controls.css";
 @import "./motion-themes.css";
+@import "./game-day-portrait.css";
+@import "./live-portrait.css";
 
 :root {
   font-family:
@@ -76,9 +78,10 @@ p {
 [hidden] {
   display: none !important;
 }
-/* The programme is drawn on a 1080p canvas. Smaller captures scale uniformly. */
+/* Each broadcast composition scales as a unit inside its browser source. */
 .programme-page { width: 100vw; height: 100vh; overflow: hidden; background: #101010; cursor: none; }
 .programme-page #app { height: 100%; display: flex; align-items: center; justify-content: center; }
+#app[data-orientation="portrait"] .programme { width: 1080px; height: 1920px; }
 .programme {
   --paper: #f5f2e9;
   --ink: #161616;
@@ -256,6 +259,7 @@ p {
   font-size: clamp(23px, 2.2vw, 34px);
   letter-spacing: -.03em;
 }
+.operator-header > div { flex-wrap: wrap; }
 .operator-header .demo-badge {
   background: #a72320;
   border: 0;
@@ -295,6 +299,14 @@ p {
   font-weight: 700;
 }
 .section-bar { margin-bottom: 10px; }
+#preview-format {
+  padding: 6px 8px;
+  border: 1px solid #79756f;
+  background: #262523;
+  color: #f6f3ed;
+  font: inherit;
+  font-size: 14px;
+}
 .programme-preview {
   aspect-ratio: 16 / 9;
   background: black;
@@ -306,6 +318,11 @@ p {
   border: 0;
   display: block;
   pointer-events: none;
+}
+.programme-preview[data-orientation="portrait"] {
+  aspect-ratio: 9 / 16;
+  width: min(100%, calc(74vh * 9 / 16));
+  margin-inline: auto;
 }
 .preview-caption {
   padding: 10px 0;

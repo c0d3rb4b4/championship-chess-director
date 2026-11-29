@@ -66,7 +66,7 @@ async function sampleMotion(page: Page, fractions?: number[], holdAt?: number) {
       return {
         actual: { x: actual.x, y: actual.y, width: actual.width },
         analysisX: analysis?.left,
-        gap: analysis && analysis.left - actual.right,
+        gap: analysis && Math.max(analysis.left - actual.right, analysis.top - actual.bottom),
         screenRight: programme.getBoundingClientRect().right,
         tint, playersAligned,
         showMove: movePanel !== null && isPainted(movePanel),
@@ -113,8 +113,8 @@ async function finishMotion(page: Page) {
   });
 }
 
-for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
-  test(`spotlight boards move together with a gap at ${viewport.height}p`, async ({ page }) => {
+for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }, { width: 720, height: 1280 }]) {
+  test(`spotlight boards move together with a gap at ${viewport.width}×${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const director = new Director();
@@ -142,7 +142,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 108
     await finishMotion(page);
     const { poses: [spotlight] } = await sampleMotion(page);
     expect(spotlight.actual.width).toBeLessThan(normal.actual.width);
-    expect(spotlight.actual.y).toBeGreaterThan(normal.actual.y);
+    if (viewport.width > viewport.height) expect(spotlight.actual.y).toBeGreaterThan(normal.actual.y);
     await expect(page.getByTestId("analysis-board")).toBeInViewport({ ratio: .999 });
 
     await send(director.command("return-live"));

@@ -176,6 +176,7 @@ export function createBroadcastServer(options: {
       }
       const assets: Record<string, [string, string]> = {
         "/programme": ["index.html", "text/html; charset=utf-8"],
+        "/programmevertical": ["index.html", "text/html; charset=utf-8"],
         "/operator": ["index.html", "text/html; charset=utf-8"],
         "/app.js": ["app.js", "text/javascript; charset=utf-8"],
         "/music-clock.js": ["music-clock.js", "text/javascript; charset=utf-8"],

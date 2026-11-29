@@ -97,7 +97,7 @@ for (const delay of [0, 60_000]) test(`waiting, archived replay and single openi
       await expect(view.getByTestId("actual-board")).toHaveCount(0);
     });
     const take = async (game: CatalogueGame) => {
-      await operator.getByRole("combobox").selectOption(game.id);
+      await operator.getByRole("combobox", { name: "Championship game" }).selectOption(game.id);
       await operator.getByRole("button", { name: `Take ${game.label} to programme` }).click();
       await onAll(view => expect(view).toHaveAttribute("data-game-id", game.id));
     };
