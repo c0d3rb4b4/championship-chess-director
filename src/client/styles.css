@@ -1,3 +1,5 @@
+@import "./theme-controls.css";
+
 :root {
   font-family:
     Inter,
@@ -591,3 +593,82 @@ p {
 }
 .board-evaluation b { top: 50%; transform: translate(-50%, -50%); white-space: nowrap; }
 .board-eval-source { top: 4px; font-size: 18px; }
+
+/* After Dark keeps the programme geometry and changes only its visual treatment. */
+.programme[data-theme="after-dark"] {
+  --paper: #f7f1ff;
+  --ink: #211430;
+  --quiet: #cbbedd;
+  --rule: #58466d;
+  --red: #ff7899;
+  --lime: #d9f875;
+  --lavender: #dfcbfa;
+  --dark-card: #342348;
+  --board-light: #cbb9e8;
+  --board-dark: #655581;
+  --board-light-rule: #a896c4;
+  --board-dark-rule: #52436b;
+  --board-on-light: #35264c;
+  --board-on-dark: #faf5ff;
+  --board-move-fill: var(--lime);
+  --board-move-stroke: #646921;
+  --chart-first: var(--lime);
+  --chart-second: #beabf7;
+  --chart-third: var(--red);
+  --chart-rule: var(--rule);
+  background:
+    radial-gradient(ellipse at 78% 0%, #302048, transparent 56%),
+    radial-gradient(ellipse at 10% 100%, #271a3a, transparent 47%) #171022;
+}
+.programme[data-theme="after-dark"] .programme-header::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -4px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--lime) 0 152px, var(--rule) 152px);
+}
+.programme[data-theme="after-dark"] :is(.live-mast, .slate-header) { border-color: var(--rule); }
+.programme[data-theme="after-dark"] :is(.board-slug, .variation-rail li.current, .replay-tag) {
+  color: var(--ink);
+  background: var(--lime);
+}
+.programme[data-theme="after-dark"] :is(.board-slug, .demo-badge, .analysis-region h2) {
+  clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+.programme[data-theme="after-dark"] :is(.demo-badge, .connection-banner) { color: var(--ink); }
+.programme[data-theme="after-dark"] :is(
+  .player, .live-player.white, .slate-player:first-child,
+  .engine-sheet header, .last-move, .analysis-region h2, .variation-rail header
+) { background: var(--lavender); }
+.programme[data-theme="after-dark"] :is(.player[data-side="b"], .live-player.black, .slate-player:not(:first-child)) {
+  color: var(--paper);
+  background: var(--dark-card);
+}
+.programme[data-theme="after-dark"] .player[data-side="b"] .player-piece { border-color: #ac97ce; }
+.programme[data-theme="after-dark"] .player.running strong { color: #5a2467; }
+.programme[data-theme="after-dark"] .player[data-side="b"].running strong { color: var(--lime); }
+.programme[data-theme="after-dark"] .chessboard { box-shadow: 0 0 0 1px #927fb0; }
+.programme[data-theme="after-dark"] :is(.plate-sheen, .plate-grain, .plate-fasteners) { display: none; }
+.programme[data-theme="after-dark"] :is(.engine-sheet, .pending-panel, .stat-panel, .variation-rail, .directed-panel > .recap-stats) {
+  background: linear-gradient(142deg, #2a1d3b, #21172e);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.programme[data-theme="after-dark"] .engine-sheet.sesse header { box-shadow: inset 5px 0 var(--lime); }
+.programme[data-theme="after-dark"] .engine-sheet.leela header { box-shadow: inset 5px 0 #a289d2; }
+.programme[data-theme="after-dark"] .variation-rail li.current { box-shadow: inset 6px 0 #9cab50; }
+.programme[data-theme="after-dark"] :is(.live-lead, .recap-stats, .waiting-status, .slate-record) { border-top-color: var(--lime); }
+.programme[data-theme="after-dark"] :is(.current-think strong, .waiting-clock, .slate-record .result-value, .last-move + .analysis-status h2) {
+  color: var(--lime);
+}
+.programme[data-theme="after-dark"] .stat-panel h2 { border-bottom-color: var(--rule); }
+.programme[data-theme="after-dark"] .stat-chart svg { fill: var(--quiet); }
+.programme[data-theme="after-dark"] :is(.stat-sub, .axis-label) { color: var(--quiet); }
+.programme[data-theme="after-dark"] .board-evaluation {
+  border-color: #927fb0;
+  background: repeating-linear-gradient(135deg, #362647 0 5px, #49355b 5px 10px);
+}
+.programme[data-theme="after-dark"] .board-evaluation:has(i) { background: #2e1f3b; }
+.programme[data-theme="after-dark"] :is(.board-evaluation b, .board-eval-source) { background: #38264a; }
+.programme[data-theme="after-dark"] .panel-timer { background: var(--rule); }
+.programme[data-theme="after-dark"] .panel-timer i { background: var(--lime); }
+.programme[data-theme="after-dark"] .move-cue-ring { border-color: var(--red); }
