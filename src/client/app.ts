@@ -11,7 +11,11 @@ import { recapLabels } from "./recap.js";
 import { statisticsPanel } from "./statistics.js";
 import { board, escape as e } from "./board.js";
 import { cutProgrammeMotion, interruptPanel, reducedMotion, revealPanel, switchSpotlight } from "./programme-motion.js";
-import { defaultMusicVisualization, defaultProgrammeTheme, musicVisualizations, programmeThemes, type MusicFrame, type MusicVisualization, type ProgrammeTheme } from "../shared/themes.js";
+import {
+  defaultMusicTuning, defaultMusicVisualization, defaultProgrammeTheme, defaultPulsePalette,
+  musicVisualizations, programmeThemes, pulsePalettes, sameMusicTuning,
+  type MusicFrame, type MusicTuning, type MusicVisualization, type ProgrammeTheme, type PulsePalette,
+} from "../shared/themes.js";
 import type {
   Command,
   EngineView,
@@ -348,12 +352,13 @@ function operatorShell(): void {
   audioInput = input;
   const refreshAudioDevices = async () => updateProgrammeAudioDevices(app, await input.inputDevices());
   showAudioStatus({ state: "idle", message: "Ambient motion · audio disconnected." });
-  bindProgrammeTheme(app, theme => void changeAppearance("set-theme", theme),
-    preset => void changeAppearance("set-visualization", preset), async (source, deviceId) => {
+  bindProgrammeTheme(app, theme => void changeAppearance({ command: "set-theme", value: theme }),
+    preset => void changeAppearance({ command: "set-visualization", value: preset }), async (source, deviceId) => {
       if (!connected || !programmeAudioAvailable(latest)) return;
       await input.connect(source, deviceId);
       if (source === "input") await refreshAudioDevices();
-    }, () => input.disconnect());
+    }, () => input.disconnect(), tuning => void changeAppearance({ command: "set-music-tuning", value: tuning }),
+    palette => void changeAppearance({ command: "set-pulse-palette", value: palette }));
   navigator.mediaDevices?.addEventListener("devicechange", () => void refreshAudioDevices());
   addEventListener("pagehide", () => input.disconnect());
   void refreshAudioDevices();
@@ -454,7 +459,7 @@ function renderOperator(s: BroadcastSnapshot): void {
   else renderRealOperator(s);
   renderSelector();
   updateProgrammeTheme(app, s.theme ?? defaultProgrammeTheme, pending || !connected,
-    s.visualization ?? defaultMusicVisualization, connected && programmeAudioAvailable(s));
+    s.visualization ?? defaultMusicVisualization, connected && programmeAudioAvailable(s), s.musicTuning, s.pulsePalette);
 }
 
 function showMode(mode: BroadcastSnapshot["mode"]): void {
@@ -551,13 +556,28 @@ async function changeSelection(command: "select-game" | "enter-demo" | "clear-se
   }
 }
 
-async function changeAppearance(command: "set-theme" | "set-visualization", value: ProgrammeTheme | MusicVisualization): Promise<void> {
-  const themeChange = command === "set-theme";
-  if (pending || !connected || !latest || value === (themeChange ? latest.theme : latest.visualization)) return;
+type AppearanceChange = { command: "set-theme"; value: ProgrammeTheme }
+  | { command: "set-visualization"; value: MusicVisualization }
+  | { command: "set-music-tuning"; value: MusicTuning }
+  | { command: "set-pulse-palette"; value: PulsePalette };
+
+const appearanceSettings = {
+  "set-theme": { field: "theme", label: "Programme theme", options: programmeThemes },
+  "set-visualization": { field: "visualization", label: "Music visualizer", options: musicVisualizations },
+  "set-music-tuning": { field: "musicTuning", label: "Visualizer tuning", options: [] },
+  "set-pulse-palette": { field: "pulsePalette", label: "Colour palette", options: pulsePalettes },
+} as const;
+
+async function changeAppearance({ command, value }: AppearanceChange): Promise<void> {
+  if (pending || !connected || !latest) return;
+  const setting = appearanceSettings[command];
+  const unchanged = command === "set-music-tuning" ? sameMusicTuning(value, latest.musicTuning ?? defaultMusicTuning)
+    : value === latest[setting.field];
+  if (unchanged) return;
   const { streamId, selectionEpoch } = latest;
   pending = true;
   renderOperator(latest);
-  setCommandStatus(themeChange ? "Switching programme theme…" : "Switching music visualizer…");
+  setCommandStatus(`Updating ${setting.label.toLowerCase()}…`);
   try {
     const response = await fetch("/api/operator/command", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -570,9 +590,8 @@ async function changeAppearance(command: "set-theme" | "set-visualization", valu
       return;
     }
     accept(result.programme);
-    const label = themeChange ? programmeThemes.find(option => option.id === latest?.theme)?.label
-      : musicVisualizations.find(option => option.id === latest?.visualization)?.label;
-    setCommandStatus(`${themeChange ? "Programme theme" : "Music visualizer"} set to ${label ?? value}.`);
+    const label = setting.options.find(option => option.id === latest?.[setting.field])?.label;
+    setCommandStatus(label ? `${setting.label} set to ${label}.` : `${setting.label} updated.`);
   } catch (error) {
     setCommandStatus(error instanceof Error ? error.message : "Appearance change failed");
   } finally {
@@ -713,16 +732,23 @@ function accept(s: BroadcastSnapshot): void {
     const stage = app.querySelector<HTMLElement>(".programme");
     const theme = s.theme ?? defaultProgrammeTheme;
     const visualization = s.visualization ?? defaultMusicVisualization;
+    const palette = s.pulsePalette ?? defaultPulsePalette;
     if (stage) {
       if (stage.dataset.theme !== theme) stage.dataset.theme = theme;
-      if (theme === "pulse" && stage.dataset.visualization !== visualization) stage.dataset.visualization = visualization;
-      if (theme !== "pulse" && stage.dataset.visualization !== undefined) delete stage.dataset.visualization;
+      if (theme === "pulse") {
+        if (stage.dataset.visualization !== visualization) stage.dataset.visualization = visualization;
+        if (stage.dataset.pulsePalette !== palette) stage.dataset.pulsePalette = palette;
+      } else {
+        delete stage.dataset.visualization;
+        delete stage.dataset.pulsePalette;
+      }
     }
     if (!programmeAudioAvailable(s)) setBackdropAudio(null);
-    if (stage && (s.mode === "DEMO" || s.state !== "hold")) setProgrammeBackdrop(stage, theme, visualization);
+    if (stage && (s.mode === "DEMO" || s.state !== "hold")) setProgrammeBackdrop(stage, theme, visualization, s.musicTuning, s.pulsePhase, palette);
     else clearProgrammeBackdrop();
     const appearanceOnlyCueUpdate = stage === previousStage &&
-      (previous?.theme !== s.theme || previous?.visualization !== s.visualization) &&
+      (previous?.theme !== s.theme || previous?.pulsePalette !== s.pulsePalette || previous?.visualization !== s.visualization ||
+        !sameMusicTuning(previous?.musicTuning, s.musicTuning)) &&
       previous?.cues?.nowMs === s.cues?.nowMs && previous?.cues?.moveAtMs === s.cues?.moveAtMs &&
       previous?.cues?.panel?.startMs === s.cues?.panel?.startMs && previous?.cues?.panel?.endMs === s.cues?.panel?.endMs;
     if (!appearanceOnlyCueUpdate) syncProgrammeCues(stage, connected ? s.cues : undefined);

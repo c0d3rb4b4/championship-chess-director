@@ -1,4 +1,7 @@
-import { musicBandCount, musicEnvelopeCount, musicFrameTimeoutMs, type MusicFrame, type MusicVisualization, type ProgrammeTheme } from "../shared/themes.js";
+import {
+  defaultMusicTuning, defaultPulsePalette, defaultPulsePhase, musicBandCount, musicEnvelopeCount, musicFrameTimeoutMs, pulsePhaseAt, sameMusicTuning,
+  type MusicFrame, type MusicTuning, type MusicVisualization, type ProgrammeTheme, type PulsePalette, type PulsePhaseAnchor,
+} from "../shared/themes.js";
 import { reducedMotion } from "./programme-motion.js";
 
 const width = 960;
@@ -8,19 +11,55 @@ const bands = new Float32Array(musicBandCount);
 const envelope = new Float32Array(musicEnvelopeCount);
 let level = 0;
 let incoming: { frame: MusicFrame; time: number } | undefined;
-let output: { stage: HTMLElement; theme: ProgrammeTheme; visualization: MusicVisualization } | undefined;
+let output: {
+  stage: HTMLElement; theme: ProgrammeTheme; visualization: MusicVisualization;
+  tuning: MusicTuning; phase: PulsePhaseAnchor; palette: PulsePalette; colours: PulseCanvasColours;
+} | undefined;
 let canvas: HTMLCanvasElement | undefined;
 let context: CanvasRenderingContext2D | null = null;
 let animationFrame = 0;
 let lastPaint = 0;
 
+const defaultPulseCanvasColours = {
+  glow: "132, 119, 228",
+  spectrumTop: "165, 156, 255",
+  spectrumBottom: "249, 127, 184",
+  waveLeft: "144, 171, 255",
+  waveRight: "255, 151, 205",
+  orbitEven: "255, 157, 197",
+  orbitOdd: "163, 186, 255",
+};
+type PulseCanvasColours = typeof defaultPulseCanvasColours;
+
+function readPulseCanvasColours(stage: HTMLElement): PulseCanvasColours {
+  const styles = getComputedStyle(stage);
+  const colour = (property: string, fallback: string) => styles.getPropertyValue(property).trim() || fallback;
+  return {
+    glow: colour("--pulse-glow", defaultPulseCanvasColours.glow),
+    spectrumTop: colour("--pulse-spectrum-top", defaultPulseCanvasColours.spectrumTop),
+    spectrumBottom: colour("--pulse-spectrum-bottom", defaultPulseCanvasColours.spectrumBottom),
+    waveLeft: colour("--pulse-wave-left", defaultPulseCanvasColours.waveLeft),
+    waveRight: colour("--pulse-wave-right", defaultPulseCanvasColours.waveRight),
+    orbitEven: colour("--pulse-orbit-even", defaultPulseCanvasColours.orbitEven),
+    orbitOdd: colour("--pulse-orbit-odd", defaultPulseCanvasColours.orbitOdd),
+  };
+}
+
+function rgba(rgb: string, alpha: number) {
+  return `rgba(${rgb}, ${alpha})`;
+}
+
 export function setBackdropAudio(frame: MusicFrame | null): void {
   incoming = frame ? { frame, time: performance.now() } : undefined;
 }
 
-function soften(values: Float32Array, target: number[] | undefined, response: number) {
+function audioTarget(value: number | undefined, gain: number) {
+  return Math.min(1, (value ?? 0) * gain);
+}
+
+function soften(values: Float32Array, target: number[] | undefined, gain: number, response: number) {
   for (let i = 0; i < values.length; i++) {
-    values[i] += ((target?.[i] ?? 0) - values[i]) * response;
+    values[i] += (audioTarget(target?.[i], gain) - values[i]) * response;
   }
 }
 
@@ -52,11 +91,11 @@ function meridian(ctx: CanvasRenderingContext2D, time: number) {
   }
 }
 
-function spectrum(ctx: CanvasRenderingContext2D, time: number) {
+function spectrum(ctx: CanvasRenderingContext2D, time: number, colours: PulseCanvasColours) {
   const paint = ctx.createLinearGradient(0, 350, 0, height);
-  paint.addColorStop(0, "rgba(165, 156, 255, .42)");
-  paint.addColorStop(.76, "rgba(249, 127, 184, .25)");
-  paint.addColorStop(1, "rgba(249, 127, 184, .05)");
+  paint.addColorStop(0, rgba(colours.spectrumTop, .42));
+  paint.addColorStop(.76, rgba(colours.spectrumBottom, .25));
+  paint.addColorStop(1, rgba(colours.spectrumBottom, .05));
   ctx.fillStyle = paint;
   const columns = 36;
   for (let i = 0; i < columns; i++) {
@@ -69,12 +108,12 @@ function spectrum(ctx: CanvasRenderingContext2D, time: number) {
   }
 }
 
-function waveform(ctx: CanvasRenderingContext2D, time: number) {
+function waveform(ctx: CanvasRenderingContext2D, time: number, colours: PulseCanvasColours) {
   const fade = ctx.createLinearGradient(0, 0, width, 0);
-  fade.addColorStop(0, "rgba(144, 171, 255, 0)");
-  fade.addColorStop(.35, "rgba(144, 171, 255, .46)");
-  fade.addColorStop(.72, "rgba(255, 151, 205, .42)");
-  fade.addColorStop(1, "rgba(255, 151, 205, 0)");
+  fade.addColorStop(0, rgba(colours.waveLeft, 0));
+  fade.addColorStop(.35, rgba(colours.waveLeft, .46));
+  fade.addColorStop(.72, rgba(colours.waveRight, .42));
+  fade.addColorStop(1, rgba(colours.waveRight, 0));
   ctx.lineWidth = 2;
   ctx.strokeStyle = fade;
   for (const side of [-1, 1]) {
@@ -90,14 +129,14 @@ function waveform(ctx: CanvasRenderingContext2D, time: number) {
   }
 }
 
-function orbit(ctx: CanvasRenderingContext2D, time: number) {
+function orbit(ctx: CanvasRenderingContext2D, time: number, colours: PulseCanvasColours) {
   const x = 873;
   const y = 145;
   ctx.lineWidth = 1.5;
   for (let i = 0; i < 6; i++) {
     const radius = 94 + i * 29 + bands[i * 2] * 23;
     const start = time * .15 + i * .85;
-    ctx.strokeStyle = i % 2 ? "rgba(163, 186, 255, .42)" : "rgba(255, 157, 197, .38)";
+    ctx.strokeStyle = i % 2 ? rgba(colours.orbitOdd, .42) : rgba(colours.orbitEven, .38);
     ctx.beginPath();
     ctx.ellipse(x, y, radius, radius * .73, -.43, start, start + 3.9);
     ctx.stroke();
@@ -107,22 +146,24 @@ function orbit(ctx: CanvasRenderingContext2D, time: number) {
 const visualizers = { spectrum, waveform, orbit };
 
 function paint(ctx: CanvasRenderingContext2D, timestamp: number) {
-  // Use the same ambient phase in the preview and programme browsers.
-  const time = Date.now() / 1000;
+  const wallMs = Date.now();
   ctx.clearRect(0, 0, width, height);
   const packet = output?.theme === "pulse" && incoming && timestamp - incoming.time <= musicFrameTimeoutMs
     ? incoming.frame : undefined;
   const audioState = packet ? "active" : "ambient";
   if (canvas!.dataset.audio !== audioState) canvas!.dataset.audio = audioState;
   if (output?.theme === "meridian") {
-    meridian(ctx, time);
+    meridian(ctx, wallMs / 1000);
   } else if (output?.theme === "pulse") {
-    const response = 1 - Math.exp(-Math.min(timestamp - lastPaint, 125) / 150);
-    soften(bands, packet?.bands, response);
-    soften(envelope, packet?.envelope, response);
-    level += ((packet?.level ?? 0) - level) * response;
-    bloom(ctx, 760 + Math.sin(time * .23) * 72, 410, 300 + level * 90, `rgba(132, 119, 228, ${.15 + level * .17})`);
-    visualizers[output.visualization](ctx, time);
+    const gain = output.tuning.sensitivity / 100;
+    const rate = output.tuning.dynamism / 100;
+    const time = pulsePhaseAt(output.phase, wallMs, output.tuning.dynamism) / 1000;
+    const response = 1 - Math.exp(-Math.min(timestamp - lastPaint, 125) * rate / 150);
+    soften(bands, packet?.bands, gain, response);
+    soften(envelope, packet?.envelope, gain, response);
+    level += (audioTarget(packet?.level, gain) - level) * response;
+    bloom(ctx, 760 + Math.sin(time * .23) * 72, 410, 300 + level * 90, rgba(output.colours.glow, .15 + level * .17));
+    visualizers[output.visualization](ctx, time, output.colours);
   }
   lastPaint = timestamp;
 }
@@ -158,9 +199,17 @@ function updateBackdrop() {
   if (!animationFrame) animationFrame = requestAnimationFrame(animate);
 }
 
-export function setProgrammeBackdrop(stage: HTMLElement, theme: ProgrammeTheme, visualization: MusicVisualization): void {
-  if (output?.stage === stage && output.theme === theme && output.visualization === visualization) return;
-  output = { stage, theme, visualization };
+export function setProgrammeBackdrop(stage: HTMLElement, theme: ProgrammeTheme, visualization: MusicVisualization,
+  tuning: MusicTuning = defaultMusicTuning, phase: PulsePhaseAnchor = defaultPulsePhase, palette: PulsePalette = defaultPulsePalette): void {
+  const previous = output;
+  const sameSurface = previous && previous.stage === stage && previous.theme === theme && previous.palette === palette;
+  if (sameSurface && previous.visualization === visualization &&
+      (theme !== "pulse" || (sameMusicTuning(previous.tuning, tuning) &&
+        previous.phase.wallMs === phase.wallMs && previous.phase.phaseMs === phase.phaseMs))) return;
+  const colours = theme === "pulse" && palette !== defaultPulsePalette
+    ? sameSurface ? previous.colours : readPulseCanvasColours(stage)
+    : defaultPulseCanvasColours;
+  output = { stage, theme, visualization, tuning, phase, palette, colours };
   updateBackdrop();
 }
 
