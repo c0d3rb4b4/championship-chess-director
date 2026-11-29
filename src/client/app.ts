@@ -28,10 +28,10 @@ import type {
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const operator = location.pathname === "/operator";
+const fixedPortrait = location.pathname === "/programmevertical";
+const pageTitle = operator ? "Control room" : fixedPortrait ? "Vertical programme" : "Programme";
 document.body.className = operator ? "operator-page" : "programme-page";
-document.title = operator
-  ? "Control room · Chess Director"
-  : "Programme · Chess Director";
+document.title = `${pageTitle} · Chess Director`;
 let latest: BroadcastSnapshot | undefined;
 let controls: SelectionControls | undefined;
 let detailsRequest = 0;
@@ -174,11 +174,17 @@ function programme(s: BoardProgramme, support: string): string {
     <div class="connection-banner" ${connected ? "hidden" : ""}>CONNECTION INTERRUPTED · Clocks paused</div></main>`;
 }
 function resizeProgramme(): void {
-  if (!operator)
-    app.style.setProperty(
-      "--programme-scale",
-      String(Math.min(innerWidth / 1920, innerHeight / 1080)),
-    );
+  if (operator) return;
+  const portrait = fixedPortrait || innerWidth < innerHeight;
+  const orientation = portrait ? "portrait" : "landscape";
+  if (app.dataset.orientation !== orientation) {
+    // An in-flight board transform was measured in the previous composition.
+    cutProgrammeMotion();
+    app.dataset.orientation = orientation;
+  }
+  const width = portrait ? 1080 : 1920;
+  const height = portrait ? 1920 : 1080;
+  app.style.setProperty("--programme-scale", String(Math.min(innerWidth / width, innerHeight / height)));
 }
 let renderedGame: ProgrammeSnapshot["game"] | undefined;
 let renderedKind = "";
@@ -274,11 +280,16 @@ function operatorShell(): void {
     <header class="operator-header">
       <div><span class="demo-badge" id="demo-label" hidden>DEMO</span><h1>Control room</h1></div>
       <div><span class="connection-status" id="connection-status">Connecting…</span>
-      <a class="text-link" href="/programme" target="_blank" rel="noopener">Open programme</a></div>
+      <a class="text-link" href="/programme" target="_blank" rel="noopener">Open programme</a>
+      <a class="text-link" href="/programmevertical" target="_blank" rel="noopener">Open vertical programme</a></div>
     </header>
     <div class="control-grid">
       <section class="station">
-        <div class="section-bar"><h2>Programme preview</h2><span>1920 × 1080</span></div>
+        <div class="section-bar"><h2>Programme preview</h2>
+          <select id="preview-format" aria-label="Preview format">
+            <option value="landscape">Horizontal · 1920 × 1080</option>
+            <option value="portrait">Vertical · 1080 × 1920</option>
+          </select></div>
         <div class="programme-preview"><iframe src="/programme" title="Programme preview" tabindex="-1"></iframe></div>
         <div class="preview-caption"><strong id="director-scene">—</strong><span data-rehearsal hidden>Elapsed <b id="fixture-time">0:00</b></span></div>
         <div class="cue-buttons" data-rehearsal hidden role="group" aria-label="Rehearsal controls">
@@ -368,12 +379,21 @@ function operatorShell(): void {
   app.querySelector("#take-game")!.addEventListener("click", () => void changeSelection("select-game"));
   app.querySelector("#enter-demo")!.addEventListener("click", () => void changeSelection("enter-demo"));
   app.querySelector("#clear-selection")!.addEventListener("click", () => void changeSelection("clear-selection"));
-  app.querySelector("#copy-url")!.addEventListener("click", async () => {
+  const previewFormat = app.querySelector<HTMLSelectElement>("#preview-format")!;
+  const preview = app.querySelector<HTMLElement>(".programme-preview")!;
+  const copyUrl = app.querySelector<HTMLButtonElement>("#copy-url")!;
+  previewFormat.addEventListener("change", () => {
+    preview.dataset.orientation = previewFormat.value;
+    copyUrl.textContent = previewFormat.value === "portrait" ? "Copy vertical programme URL" : "Copy programme URL";
+  });
+  copyUrl.addEventListener("click", async () => {
+    const path = previewFormat.value === "portrait" ? "/programmevertical" : "/programme";
+    const url = location.origin + path;
     try {
-      await navigator.clipboard.writeText(`${location.origin}/programme`);
+      await navigator.clipboard.writeText(url);
       setCommandStatus("Programme URL copied.");
     } catch {
-      setCommandStatus(`Programme URL: ${location.origin}/programme`);
+      setCommandStatus(`Programme URL: ${url}`);
     }
   });
 }
@@ -465,7 +485,7 @@ function renderOperator(s: BroadcastSnapshot): void {
 }
 
 function showMode(mode: BroadcastSnapshot["mode"]): void {
-  document.title = `${operator ? "Control room" : "Programme"} · Chess Director${mode === "DEMO" ? " DEMO" : ""}`;
+  document.title = `${pageTitle} · Chess Director${mode === "DEMO" ? " DEMO" : ""}`;
   if (operator) {
     for (const node of app.querySelectorAll<HTMLElement>("[data-rehearsal], #demo-label")) node.hidden = mode !== "DEMO";
     for (const node of app.querySelectorAll<HTMLElement>("[data-real]")) node.hidden = mode !== "REAL";

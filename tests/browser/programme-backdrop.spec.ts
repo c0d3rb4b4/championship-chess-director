@@ -194,7 +194,7 @@ test("motion themes, music and visualizer tuning update the preview and independ
   }
 });
 
-test("Pulse animation stays in phase when a programme window opens or refreshes", async ({ browser }) => {
+test("Pulse animation stays in phase when a programme window opens, rotates or refreshes", async ({ browser }) => {
   const app = await rehearsal(0, "pgn");
   const operator = await browser.newPage();
   const viewer = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -251,6 +251,14 @@ test("Pulse animation stays in phase when a programme window opens or refreshes"
     await expect.poll(async () => wrapAngle((await sample(preview)).angle - after.angle)).toBeGreaterThan(0.05);
     await viewer.goto(`${app.base}/programme`);
     await expect(programme).toHaveAttribute("data-test-orbit-angle", /\d/);
+    await expect(programme).toHaveAttribute("width", "960");
+    await assertSharedPhase();
+
+    await viewer.setViewportSize({ width: 720, height: 1280 });
+    await expect(programme).toHaveAttribute("width", "540");
+    await expect(programme).toHaveAttribute("height", "960");
+    await expect(preview).toHaveAttribute("width", "960");
+    await expect(preview).toHaveAttribute("height", "540");
     await assertSharedPhase();
 
     await viewer.reload();

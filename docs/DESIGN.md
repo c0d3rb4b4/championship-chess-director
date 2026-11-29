@@ -72,7 +72,11 @@ After a spotlight, require a 90 s cooldown and 45 s of large-board time. Before 
 
 ## Programme composition
 
-Use a fixed 1920 × 1080 canvas, scaled uniformly. The baseline reserves a 768-square actual board, a right-hand analysis region, a fixed header and a lower strip for recent played notation. Keep orientation fixed unless explicitly changed. In a spotlight retain a 416-square actual board on the left. Keep the side-to-move indication in the header. Put Black’s player row above the actual board and White’s below it, aligned to the board edges. Give the 768-square analysis board a move rail, source, root move and permanent **ANALYSIS LINE NOT PLAYED** label. Only the actual board has clocks.
+The programme fits a 1920 × 1080 landscape or 1080 × 1920 portrait composition uniformly inside its source. `/programme` uses portrait when viewport width is less than height. `/programmevertical` always uses portrait. The format is local to each viewer and resizing preserves the current scene and replay position.
+
+Landscape reserves a 768-square actual board, a right-hand analysis region, a fixed header and a lower strip for played notation. In a spotlight it retains a 416-square actual board on the left. Portrait places the actual board above the rotating graphic. During a spotlight the compact board sits beside the variation rail above the larger analysis board. The pre-game countdown shares the portrait frame with the previous game’s replay, and finished-game pages stack the board and recap.
+
+Keep the side-to-move indication in the header. Put Black’s player row above the actual board and White’s below it, aligned to the board edges. Keep the evaluation bar against the actual board. Give the analysis board a move rail, source, root move and permanent **ANALYSIS LINE NOT PLAYED** label. Only the actual board has clocks.
 
 Use named engine columns on neutral score plates. Use 44–56 px clocks, 30–36 px headings and at least 22 px secondary text. Slide and fade an incoming supporting panel over 760 ms and coalesce visible evaluations to two refreshes per second. Actual moves bypass coalescing. Keep the page silent and free of controls and scrollbars. For a long line, remove trailing whole plies before reducing type size. Keep check, mate, capture, castling, disambiguation and promotion marks intact.
 

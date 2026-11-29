@@ -1,0 +1,150 @@
+/* Selected game, countdown and recap all use the same 9:16 programme canvas. */
+#app[data-orientation="portrait"] {
+  .round-slate,
+  .pre-game,
+  .live-round {
+    padding: 48px 56px 78px;
+  }
+
+  .slate-body {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 80px;
+  }
+
+  .slate-body > section {
+    flex: none;
+  }
+
+  .round-slate .slate-identity h1 {
+    font-size: 128px;
+    text-wrap: balance;
+  }
+
+  .pre-game {
+    grid-template: "mast" 72px "details" minmax(0, 1fr) / minmax(0, 1fr);
+    gap: 36px;
+  }
+
+  .pre-game.with-replay {
+    grid-template-rows: 72px minmax(0, 1fr) auto;
+    grid-template-areas: "mast" "details" "replay";
+  }
+
+  .pre-game .live-mast {
+    grid-area: mast;
+  }
+
+  .waiting-details {
+    grid-area: details;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: 48px;
+  }
+
+  .waiting-replay {
+    grid-area: replay;
+    /* Centre the board and its left-hand evaluation rail together. */
+    width: 840px;
+    justify-self: center;
+    margin-left: 56px;
+  }
+
+  .waiting-replay .chessboard {
+    height: auto;
+  }
+
+  .with-replay .waiting-details {
+    gap: 24px;
+  }
+
+  .with-replay .slate-identity h1 {
+    font-size: 96px;
+  }
+
+  .with-replay .slate-pairing,
+  .with-replay .waiting-clock,
+  .with-replay .waiting-start {
+    margin-top: 16px;
+  }
+
+  .with-replay .waiting-clock {
+    font-size: 116px;
+  }
+
+  .live-round {
+    grid-template: 72px auto minmax(0, 1fr) / minmax(0, 1fr);
+    row-gap: 26px;
+  }
+
+  .live-mast {
+    column-gap: 24px;
+  }
+
+  .live-mast strong {
+    flex: none;
+  }
+
+  .live-board-stack {
+    width: 736px;
+    justify-self: center;
+    margin: 0 0 0 56px;
+  }
+
+  .live-board-stack .chessboard {
+    width: 100%;
+    height: auto;
+  }
+
+  .live-sheet {
+    min-width: 0;
+    align-self: start;
+  }
+
+  .live-round:not([data-recap-page]) .live-sheet {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+  }
+
+  .live-round:not([data-recap-page]) .live-sheet > :not(.live-engine) {
+    grid-column: 1 / -1;
+  }
+
+  .live-sheet h1 {
+    font-size: 48px;
+  }
+
+  .live-sheet .recap-stats {
+    margin-top: 18px;
+    padding-top: 16px;
+  }
+
+  .live-sheet .recap-stats h2 {
+    font-size: 48px;
+  }
+
+  .live-sheet .game-numbers h2 {
+    padding-bottom: 12px;
+  }
+
+  .live-sheet .game-numbers table {
+    margin-top: 12px;
+  }
+
+  .live-sheet .stat-chart {
+    max-width: 940px;
+    margin: 10px auto 0;
+  }
+
+  .live-sheet .recap-sub {
+    margin-top: 8px;
+  }
+
+  .live-round .panel-timer {
+    left: 56px;
+    right: 56px;
+    bottom: 56px;
+  }
+}
