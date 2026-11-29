@@ -71,7 +71,7 @@ export function evaluationBar(score: string, pawns: number | undefined, turn: st
   const fill = fallback?.whitePercent ?? share;
   return `<aside class="board-evaluation" role="img" aria-label="${source} · ${scope} · ${metric}: ${e(label)}">
     ${fill === undefined ? "" : `<i style="height:${fill}%"></i>`}
-    <span class="board-eval-readout"><span class="board-eval-source">${fallback ? "LC0" : "SF"}</span><b style="--score-length:${Math.max(1,boardScore.length)}">${e(boardScore)}</b><small class="rail-unit">${fallback ? (fallback.compactScore ? "expected" : "1M eval") : pawns !== undefined ? "pawns" : fill === undefined ? "pending" : ""}</small></span></aside>`;
+    <span class="board-eval-readout" style="--score-length:${Math.max(1, boardScore.length)}"><span class="board-eval-source">${fallback ? "LC0" : "SF"}</span><b>${e(boardScore)}</b><small class="rail-unit">${fallback ? (fallback.compactScore ? "expected" : "1M eval") : pawns !== undefined ? "pawns" : fill === undefined ? "pending" : ""}</small></span></aside>`;
 }
 function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
   const pawns = score && /^[+−-]?\d+(?:\.\d+)?$/.test(score) ? Number(score.replace("−", "-")) : undefined;
