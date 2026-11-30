@@ -69,7 +69,7 @@
       "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "white": {"id": "46616543", "name": "Gukesh D", "country": "IN"},
       "black": {"id": "14205483", "name": "Javokhir Sindarov", "country": "UZ"},
-      "binding": {"roundId": "b0ACq4LF", "chapterId": "q6Dz7E8d", "pgnRound": "6.1", "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
+      "binding": {"roundId": "b0ACq4LF", "chapterId": "q6Dz7E8d", "pgnRound": "6.1", "sessePlayers": {"white": "Gukesh D", "black": "Sindarov"}, "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
     },
     {
       "id": "game-7",
@@ -79,7 +79,7 @@
       "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "white": {"id": "14205483", "name": "Javokhir Sindarov", "country": "UZ"},
       "black": {"id": "46616543", "name": "Gukesh D", "country": "IN"},
-      "binding": {"roundId": "OZYNuhhF", "chapterId": "sD9adieq", "pgnRound": "7.1", "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
+      "binding": {"roundId": "OZYNuhhF", "chapterId": "sD9adieq", "pgnRound": "7.1", "sessePlayers": {"white": "Sindarov", "black": "Gukesh D"}, "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
     },
     {
       "id": "game-8",
@@ -89,7 +89,7 @@
       "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "white": {"id": "46616543", "name": "Gukesh D", "country": "IN"},
       "black": {"id": "14205483", "name": "Javokhir Sindarov", "country": "UZ"},
-      "binding": {"roundId": "K9grUNXr", "chapterId": "mnKMvPYn", "pgnRound": "8.1", "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
+      "binding": {"roundId": "K9grUNXr", "chapterId": "mnKMvPYn", "pgnRound": "8.1", "sessePlayers": {"white": "Gukesh D", "black": "Sindarov"}, "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
     },
     {
       "id": "game-9",
@@ -99,7 +99,7 @@
       "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "white": {"id": "14205483", "name": "Javokhir Sindarov", "country": "UZ"},
       "black": {"id": "46616543", "name": "Gukesh D", "country": "IN"},
-      "binding": {"roundId": "gBI5kKDi", "chapterId": "ACwXN5MX", "pgnRound": "9.1", "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
+      "binding": {"roundId": "gBI5kKDi", "chapterId": "ACwXN5MX", "pgnRound": "9.1", "sessePlayers": {"white": "Sindarov", "black": "Gukesh D"}, "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
     },
     {
       "id": "game-10",
@@ -109,7 +109,7 @@
       "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "white": {"id": "46616543", "name": "Gukesh D", "country": "IN"},
       "black": {"id": "14205483", "name": "Javokhir Sindarov", "country": "UZ"},
-      "binding": {"roundId": "NhfhTSep", "chapterId": "nC4lSdLF", "pgnRound": "10.1", "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
+      "binding": {"roundId": "NhfhTSep", "chapterId": "nC4lSdLF", "pgnRound": "10.1", "sessePlayers": {"white": "Gukesh D", "black": "Sindarov"}, "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
     },
     {
       "id": "game-11",
@@ -119,7 +119,7 @@
       "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "white": {"id": "14205483", "name": "Javokhir Sindarov", "country": "UZ"},
       "black": {"id": "46616543", "name": "Gukesh D", "country": "IN"},
-      "binding": {"roundId": "bAU22Apj", "chapterId": "JCsNRDzc", "pgnRound": "11.1", "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
+      "binding": {"roundId": "bAU22Apj", "chapterId": "JCsNRDzc", "pgnRound": "11.1", "sessePlayers": {"white": "Sindarov", "black": "Gukesh D"}, "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
     },
     {
       "id": "game-12",
@@ -129,7 +129,7 @@
       "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "white": {"id": "46616543", "name": "Gukesh D", "country": "IN"},
       "black": {"id": "14205483", "name": "Javokhir Sindarov", "country": "UZ"},
-      "binding": {"roundId": "vRbnvNEi", "chapterId": "AiVxfFne", "pgnRound": "12.1", "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
+      "binding": {"roundId": "vRbnvNEi", "chapterId": "AiVxfFne", "pgnRound": "12.1", "sessePlayers": {"white": "Gukesh D", "black": "Sindarov"}, "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
     },
     {
       "id": "game-13",
@@ -139,7 +139,7 @@
       "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "white": {"id": "14205483", "name": "Javokhir Sindarov", "country": "UZ"},
       "black": {"id": "46616543", "name": "Gukesh D", "country": "IN"},
-      "binding": {"roundId": "S4C6oJ1k", "chapterId": "KZhwFyVX", "pgnRound": "13.1", "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
+      "binding": {"roundId": "S4C6oJ1k", "chapterId": "KZhwFyVX", "pgnRound": "13.1", "sessePlayers": {"white": "Sindarov", "black": "Gukesh D"}, "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
     },
     {
       "id": "game-14",
@@ -149,7 +149,7 @@
       "startFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
       "white": {"id": "46616543", "name": "Gukesh D", "country": "IN"},
       "black": {"id": "14205483", "name": "Javokhir Sindarov", "country": "UZ"},
-      "binding": {"roundId": "MDkKXuQD", "chapterId": "rslBKIa3", "pgnRound": "14.1", "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
+      "binding": {"roundId": "MDkKXuQD", "chapterId": "rslBKIa3", "pgnRound": "14.1", "sessePlayers": {"white": "Gukesh D", "black": "Sindarov"}, "events": ["Salesforce FIDE World Championship 2026", "FIDE World Chess Championship Match"]}
     }
   ]
 }
