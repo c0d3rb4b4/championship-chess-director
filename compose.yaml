@@ -1,0 +1,13 @@
+services:
+  director:
+    build: .
+    container_name: chess-director
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - director-data:/app/data
+      - ./config:/app/config:ro
+      - ./music:/app/music:ro
+
+volumes:
+  director-data:

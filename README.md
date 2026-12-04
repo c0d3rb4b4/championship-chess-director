@@ -2,7 +2,28 @@
 
 An OBS-ready chess programme with optional music and a separate local control room. Take a championship round once and close the control room. The server directs the actual board, eligible analysis, statistics, result and replay for every viewer. A separate **DEMO** rehearsal includes animated boards, clocks and engine statistics.
 
-## Run locally
+## Run with Docker
+
+With Docker running, create the named container once from this directory. Use the same command after changing application code to rebuild it. Port 3000 must be free when the container starts.
+
+```sh
+docker compose up --build -d
+```
+
+From any directory, use `docker stop chess-director` to stop the programme and `docker start chess-director` to bring it back. Use `docker logs -f chess-director` to follow its output. The operator and both OBS views use the same local URLs as the native server. [Operator](http://127.0.0.1:3000/operator) · [Programme](http://127.0.0.1:3000/programme) · [Portrait programme](http://127.0.0.1:3000/programmevertical)
+
+Compose publishes port 3000 on host loopback and mounts the checkout’s `config/` and `music/` folders read-only. Docker stores the selection, settings and game journal in the `director-data` volume across stops, starts and rebuilds. A fresh volume starts with an empty database.
+
+To migrate an existing native broadcast, stop the native director and run the following from the checkout before the first container start. This creates a consistent snapshot of the default database, including committed moves in its write-ahead log, and imports it into a fresh Docker volume.
+
+```sh
+docker compose build
+node -e "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync('data/demo.sqlite', {readOnly:true}); db.prepare('VACUUM INTO ?').run('data/docker-import.sqlite'); db.close();"
+docker compose run --rm --no-deps -v ./data:/native:ro director sh -ec 'test ! -e /app/data/demo.sqlite && cp /native/docker-import.sqlite /app/data/import.tmp && mv /app/data/import.tmp /app/data/demo.sqlite'
+docker compose up -d
+```
+
+## Run locally with Node.js
 
 Use Node.js 24 LTS (minimum 22.13, for built-in SQLite), then run from this directory:
 

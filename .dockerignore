@@ -1,0 +1,12 @@
+**
+!package.json
+!package-lock.json
+!src/
+!src/**
+!fixtures/
+!fixtures/*.json
+!config/
+!config/championship.json
+!scripts/
+!scripts/build.mjs
+!scripts/variation-scores.cjs

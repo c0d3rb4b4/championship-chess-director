@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { createBroadcastServer } from "./http.js";
 
 const port = Number(process.env.PORT ?? 3000);
+const dockerGateway = process.env.DIRECTOR_DOCKER_GATEWAY;
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error("PORT must be 1–65535");
 const dbPath = process.env.BROADCAST_DB ?? process.env.DEMO_DB ?? resolve("data/demo.sqlite");
@@ -13,8 +14,9 @@ const app = createBroadcastServer({
   delayMs: Number(process.env.PROGRAMME_DELAY_SECONDS ?? 0) * 1000,
   cataloguePath: process.env.CHAMPIONSHIP_CATALOGUE,
   publicDir: resolve("dist/public"),
+  dockerGateway,
 });
-app.server.listen(port, "127.0.0.1", () => {
+app.server.listen(port, dockerGateway ? "0.0.0.0" : "127.0.0.1", () => {
   console.log(`Programme: http://127.0.0.1:${port}/programme`);
   console.log(`Local operator: http://127.0.0.1:${port}/operator`);
 });

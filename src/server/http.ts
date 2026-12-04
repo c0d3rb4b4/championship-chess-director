@@ -21,6 +21,7 @@ export function createBroadcastServer(options: {
   dbPath: string;
   publicDir: string;
   musicDir?: string;
+  dockerGateway?: string;
 } & BroadcastOptions) {
   const musicDir = options.musicDir ?? resolve("music");
   let playlist: ReturnType<typeof readMusicFolder> | undefined;
@@ -66,11 +67,10 @@ export function createBroadcastServer(options: {
   }
   function localRequest(req: IncomingMessage): boolean {
     const host = req.headers.host?.split(":")[0];
+    const peer = req.socket.remoteAddress;
     return (
       (host === "127.0.0.1" || host === "localhost") &&
-      ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(
-        req.socket.remoteAddress ?? "",
-      )
+      !!peer && (["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(peer) || peer === options.dockerGateway)
     );
   }
   const server = createServer(async (req, res) => {
