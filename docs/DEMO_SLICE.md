@@ -37,7 +37,7 @@ Each scene instance identifies epoch, revision, root ply and scene generation. R
 
 `src/server/http.ts` serialises commands and the 100 ms director ticks in one Node process. Snapshot reads return the latest released state. SSE carries sequence IDs and full snapshots; clients resnapshot after a sequence gap or reconnect. Slow clients are disconnected rather than buffered indefinitely. Clocks are derived from authoritative fixture anchors and server presentation time; the client does not extrapolate when disconnected. An offline event, failed stream or three-second silent-stream timeout marks the retained output interrupted and freezes the displayed clocks.
 
-`src/server/store.ts` stores one current checkpoint and a durable command journal. A command and its checkpoint commit in one SQLite transaction. The command UUID and expected epoch/revision prevent duplicate effects and stale writes. Each presentation second also saves a checkpoint. A server restart resumes the saved presentation time, with up to one second of lost progress after a crash; downtime does not advance this demo. An operator restart begins a fresh fixture epoch while retaining the audit history.
+`src/server/store.ts` stores one current checkpoint and a durable command journal. A command and its checkpoint commit in one SQLite transaction. The command ID and expected epoch/revision prevent duplicate effects and stale writes. Each presentation second also saves a checkpoint. A server restart resumes the saved presentation time, with up to one second of lost progress after a crash; downtime does not advance this demo. An operator restart begins a fresh fixture epoch while retaining the audit history.
 
 ## HTTP boundaries
 

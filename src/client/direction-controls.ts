@@ -1,3 +1,4 @@
+import { createClientId } from "./client-id.js";
 import type { RealProgramme, SelectionControls } from "../shared/types.js";
 
 export const directionControls = `<details id="direction-controls" hidden><summary>Programme direction</summary>
@@ -42,7 +43,7 @@ export function bindDirection(app: HTMLElement, current: () => RealProgramme | u
       const value = command === "profile" ? JSON.parse(profile.value) : command === "pin" ? s.live?.panel :
         command === "delay" ? app.querySelector<HTMLInputElement>("#delay-input")!.valueAsNumber * 1000 : undefined;
       const response = await fetch("/api/operator/command", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: crypto.randomUUID(), command, value, selectionEpoch: s.selectionEpoch, root: s.live?.rootKey }) });
+        body: JSON.stringify({ id: createClientId(), command, value, selectionEpoch: s.selectionEpoch, root: s.live?.rootKey }) });
       const body = await response.json();
       if (!response.ok) throw Error(body.error);
       status("Direction command accepted.");

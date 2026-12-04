@@ -1,7 +1,8 @@
+import { createClientId } from "./client-id.js";
 import type { MusicFrame } from "../shared/themes.js";
 
 export function musicTransport(onError: (message: string) => void) {
-  const sourceId = crypto.randomUUID();
+  const sourceId = createClientId();
   let sending = false;
   let queued: MusicFrame | null | undefined;
 

@@ -22,6 +22,11 @@ test("the operator changes the on-air theme without restarting the live scene", 
   };
 
   try {
+    // Loopback exposes randomUUID even over HTTP. Exercise the operator with
+    // the same crypto API it gets on a plain HTTP LAN origin.
+    await operator.addInitScript(() => {
+      Object.defineProperty(crypto, "randomUUID", { value: undefined });
+    });
     await navigation();
     await assertTheme("classic");
     await operator.getByRole("combobox", { name: "Championship game" }).selectOption(app.game.id);

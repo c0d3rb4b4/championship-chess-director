@@ -77,6 +77,7 @@ test("take Game 4, browse and take Game 3, then reopen the persisted selection",
   const upstreamUrl = await listen(upstream);
   const launch = () => createBroadcastServer({
     dbPath: join(work, "broadcast.sqlite"), publicDir: resolve("dist/public"),
+    musicDir: join(work, "music"),
     wallNow: () => Date.parse("2026-11-28T12:00:00Z"),
     request: (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input.toString());

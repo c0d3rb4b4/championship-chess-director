@@ -1,3 +1,4 @@
+import { createClientId } from "./client-id.js";
 import { isPortrait } from "./orientation.js";
 import { leelaEvaluation, leelaWdlScore } from "./leela-evaluation.js";
 import { evaluationBar, pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
@@ -634,7 +635,7 @@ async function changeSelection(command: "select-game" | "enter-demo" | "clear-se
     const response = await fetch("/api/operator/command", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        id: crypto.randomUUID(), command, selectionEpoch: controls.selectionEpoch,
+        id: createClientId(), command, selectionEpoch: controls.selectionEpoch,
         ...(command === "select-game" ? { gameId } : {}),
       }),
     });
@@ -681,7 +682,7 @@ async function changeAppearance({ command, value }: AppearanceChange): Promise<v
   try {
     const response = await fetch("/api/operator/command", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: crypto.randomUUID(), command, selectionEpoch, value }),
+      body: JSON.stringify({ id: createClientId(), command, selectionEpoch, value }),
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error ?? "Appearance change rejected");
@@ -710,7 +711,7 @@ async function sendCommand(command: Command): Promise<void> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        id: crypto.randomUUID(),
+        id: createClientId(),
         command,
         epoch: latest.game.epoch,
         selectionEpoch: latest.selectionEpoch,
