@@ -42,6 +42,7 @@ for (const seconds of [0, 60]) test(`selected feed through both viewers and prev
   const upstream = await listen(server);
   let now = Date.parse(game.scheduledStart!);
   const launch = () => createBroadcastServer({
+    autoSelectGame: false,
     dbPath: join(temp, "live.sqlite"), publicDir: resolve("dist/public"), cataloguePath,
     delayMs: seconds * 1000, pollMs: 15_000, wallNow: () => now,
     request(input, init) {

@@ -4,13 +4,19 @@ An OBS-ready chess programme with optional music and a separate local control ro
 
 ## Run with Docker
 
-With Docker running, create the named container once from this directory. Use the same command after changing application code to rebuild it. Port 3000 must be free when the container starts.
+With Docker running, start the container from this directory. Run the same command after changing application code to rebuild and restart the container with your changes. Port 3000 must be free on first launch.
 
 ```sh
 docker compose up --build -d
 ```
 
-From any directory, use `docker stop chess-director` to stop the programme and `docker start chess-director` to bring it back. Use `docker logs -f chess-director` to follow its output. The operator and both OBS views use the same local URLs as the native server. [Operator](http://127.0.0.1:3000/operator) · [Programme](http://127.0.0.1:3000/programme) · [Portrait programme](http://127.0.0.1:3000/programmevertical)
+To restart the existing container without rebuilding, run this from any directory. This reloads the game catalogue and music folder.
+
+```sh
+docker restart chess-director
+```
+
+Use `docker stop chess-director` to stop the programme, `docker start chess-director` to bring it back, or `docker logs -f chess-director` to follow its output. The operator and both OBS views use the same local URLs as the native server. [Operator](http://127.0.0.1:3000/operator) · [Programme](http://127.0.0.1:3000/programme) · [Portrait programme](http://127.0.0.1:3000/programmevertical)
 
 Compose publishes port 3000 on host loopback and mounts the checkout’s `config/` and `music/` folders read-only. Docker stores the selection, settings and game journal in the `director-data` volume across stops, starts and rebuilds. A fresh volume starts with an empty database.
 
@@ -40,7 +46,7 @@ The server binds to loopback only. Keep it running while using OBS. `npm run dev
 
 ## Programme themes and music
 
-Choose a **Programme theme** in `/operator`. **Classic** uses silver and graphite, **After Dark** uses violet and lime, **Meridian** has a slow teal aurora, and **Pulse** has a music-reactive background with selectable colours. Changes apply immediately to the preview and all open programme windows, including OBS. The theme, palette and visualizer choices carry across games and server restarts.
+Choose a **Programme theme** in `/operator`. **Pulse**, the default, has a music-reactive background with selectable colours. **Classic** uses silver and graphite, **After Dark** uses violet and lime, and **Meridian** has a slow teal aurora. Changes apply immediately to the preview and all open programme windows, including OBS. The theme, palette and visualizer choices carry across games and server restarts.
 
 Put audio files directly in the repository’s `music/` folder and restart the server after changing the files. Both programme URLs play the folder in a loop, in natural filename order (for example, `2` before `10`). MP3, M4A, Ogg/Opus, FLAC, WAV, AAC and audio WebM are supported when the file has a readable duration and the browser can decode it. The folder starts empty.
 
@@ -60,7 +66,7 @@ The bundled visualizers use Web Audio for analysis and Canvas for rendering. To 
 
 ## Select a championship game
 
-A fresh install opens on **Awaiting game selection**. On `/operator`, choose a round and click **Take Game N to programme**. Browsing the list leaves the current programme on air. Both viewers and the preview receive the same switch. The selector uses the browser’s local timezone and the programme uses the event timezone.
+On each normal server launch, the director checks the championship round states and automatically takes the live game. It keeps a completed game for up to one hour after its reported finish, then selects the next game. Before any games start it selects the first; after all games finish it selects the last. If the lookup fails, it keeps the saved selection, or uses the published schedule on a fresh install. On `/operator`, choose a round and click **Take Game N to programme** to override the launch choice. Browsing the list leaves the current programme on air. Both viewers and the preview receive the same switch. The selector uses the browser’s local timezone and the programme uses the event timezone.
 
 The server polls the selected Lichess chapter every 15 seconds, backs off after failures, and retries after a result to pick up amendments. Both viewers and the preview share one connection to each enabled source. A move or explicit result updates the actual board independently of the engines. An authority interruption retains the last verified board. **Clear selection** returns every viewer to the neutral slate.
 
@@ -74,7 +80,7 @@ The control room shows the latest upstream read, engine status and the delayed p
 
 The [championship catalogue](config/championship.json) contains the published rounds, verified pairings, UTC starts and round/chapter bindings. Edit a round's verified UTC start in that file to reschedule a pinned pairing. The programme adopts the update on its configured delay. Restart to load changes to the published rounds or provider bindings, or set `CHAMPIONSHIP_CATALOGUE` to use another catalogue. Use `null` for an unknown start or pending binding. An invalid or missing configuration falls back to the last validated catalogue when available. The control room reports binding mismatches and authority failures. The schedule comes from [FIDE](https://worldchampionship.fide.com/schedule) and colour assignments from its [pairings](https://worldchampionship.fide.com/games).
 
-SQLite stores the selection, receipt and release times, accepted mainlines and revisions, authority interruptions and matching analysis. Restart reconstructs the currently eligible position from the journal. Keep this database private because it includes source payloads. Set `BROADCAST_DB` to choose the database path. The default remains `data/demo.sqlite` so existing installations keep their rehearsal checkpoint. A legacy rehearsal database opens on the neutral slate until the operator makes a selection.
+SQLite stores the selection, receipt and release times, accepted mainlines and revisions, authority interruptions and matching analysis. Restart reconstructs the currently eligible position from the journal while checking the launch selection. Keep this database private because it includes source payloads. Set `BROADCAST_DB` to choose the database path. The default remains `data/demo.sqlite` so existing installations keep their rehearsal checkpoint. A normal launch automatically selects a championship game; rehearsal checkpoints remain available through **Enter demo rehearsal**.
 
 Before play, the selected pairing and countdown share the programme with the latest earlier completed round whose score is eligible. At zero, the programme waits for a verified first move. A round without a playable predecessor keeps the static waiting layout. A confirmed first move or result takes over on the same timeline used by the operator preview and OBS.
 

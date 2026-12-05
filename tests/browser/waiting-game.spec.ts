@@ -63,6 +63,7 @@ for (const delay of [0, 60_000]) test(`waiting, archived replay and single openi
   const dbPath = join(temp, "waiting.sqlite");
   let now = startOfTest;
   const launch = () => createBroadcastServer({
+    autoSelectGame: false,
     dbPath, cataloguePath, publicDir: resolve("dist/public"), delayMs: delay, wallNow: () => now,
     request(input, init) { const url = new URL(String(input)); return fetch(upstreamUrl + url.pathname + url.search, init); },
     openSocket() { throw Error("No Leela connection in fixture"); },

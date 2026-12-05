@@ -31,6 +31,7 @@ test("match-day rehearsal from countdown through replay, including cold selectio
   let now = Date.parse("2026-11-29T12:00:00Z");
   let livePly = 0, liveResult = "*", delayMs = 0;
   const start = () => createBroadcastServer({
+    autoSelectGame: false,
     dbPath, publicDir: resolve("dist/public"), cataloguePath, delayMs, wallNow: () => now,
     async request(input) {
       const url = new URL(String(input));

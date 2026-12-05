@@ -11,6 +11,7 @@ import { Director } from "./director.js";
 import { PreviousGame, programmeGame, serialAuthority } from "./previous-game.js";
 import type { Recap } from "./recap.js";
 import type { Selection, Store } from "./store.js";
+import { fetchStartupRounds, startupGame } from "./startup-selection.js";
 
 export type SelectionCommand = "select-game" | "enter-demo" | "clear-selection";
 export type AppearanceCommand = "set-theme" | "set-visualization" | "set-music-tuning" | "set-pulse-palette";
@@ -18,6 +19,7 @@ export interface BroadcastOptions extends FeedOptions {
   now?: () => number;
   cataloguePath?: string;
   startInDemo?: boolean;
+  autoSelectGame?: boolean;
 }
 
 export class CommandError extends Error {
@@ -62,6 +64,8 @@ export class Broadcast {
   private lastSave = 0;
   private compactAt = 0;
   private controlWarning: string | null = null;
+  private startupWarning: string | null = null;
+  private startup?: AbortController;
   private baseMs = 0;
   private anchor = 0;
   private persistedSecond = -1;
@@ -103,11 +107,32 @@ export class Broadcast {
       this.selection = store.loadSelection();
     }
     this.activate();
+    if (!options.startInDemo && options.autoSelectGame !== false) void this.selectOnStartup().catch(error => {
+      this.startupWarning = "Automatic game selection failed. " + String(error);
+    });
   }
 
   private get game() { return this.catalogue.games.find(game => game.id === this.selection.gameId); }
   private now() { return this.options.now?.() ?? performance.now(); }
   private wallNow() { return (this.options.wallNow ?? Date.now)(); }
+
+  private async selectOnStartup() {
+    const controller = this.startup = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+    const epoch = this.selection.epoch;
+    let game: CatalogueGame;
+    try {
+      const rounds = await fetchStartupRounds(this.catalogue.games, this.wallNow(), signal, this.options.request);
+      game = startupGame(this.catalogue.games, rounds, this.wallNow());
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      this.startupWarning = "Automatic game lookup unavailable. " + (error instanceof Error ? error.message : "Authority unavailable");
+      // Preserve a restored programme during an outage; a fresh install uses the schedule.
+      game = this.game ?? startupGame(this.catalogue.games, undefined, this.wallNow());
+    }
+    if (controller.signal.aborted || this.selection.epoch !== epoch) return;
+    if (this.selection.gameId !== game.id) this.select(randomUUID(), "select-game", epoch, game.id);
+  }
 
   private scheduleKey(game: CatalogueGame) {
     return JSON.stringify([this.catalogue.eventId, game.id, game.order, game.white.id, game.black.id]);
@@ -379,7 +404,7 @@ export class Broadcast {
       ...(this.feed && { feedHealth: { delayMs: this.feed.delay, lastRead: this.feed.lastRead, ...this.feed.sources } }),
       ...(this.live && { direction: { profile: this.live.state.profile, held: this.live.state.held,
         automatic: this.live.state.automatic, pinned: this.live.state.pinned } }),
-      diagnostic: [this.controlWarning, this.catalogueWarning, this.feed?.diagnostic, this.previousGame?.diagnostic].filter(Boolean).join(" ") || null,
+      diagnostic: [this.controlWarning, this.catalogueWarning, this.startupWarning, this.feed?.diagnostic, this.previousGame?.diagnostic].filter(Boolean).join(" ") || null,
     };
     if (this.current.mode === "REAL") return { ...controls, programme: this.current };
     return { ...controls, ...this.director!.operator(this.current, this.store.count) };
@@ -395,6 +420,7 @@ export class Broadcast {
     if (result === "duplicate") return true;
     if (result !== "applied") throw new CommandError(409, result === "conflict"
       ? "Command ID was already used for another request" : "On-air selection changed. Review the active game before taking another.");
+    this.startup?.abort();
     this.selection = this.store.loadSelection();
     this.activate();
     this.publish();
@@ -511,6 +537,7 @@ export class Broadcast {
   }
 
   stop() {
+    this.startup?.abort();
     this.replayScores.stop();
     this.variationScores.stop();
     if (this.live) this.store.saveDirection(this.selection.epoch, this.live.state, this.wallNow());

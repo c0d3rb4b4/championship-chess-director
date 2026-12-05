@@ -23,7 +23,7 @@ function controlledUpstream() {
 
 async function launch(dbPath: string, request: typeof fetch, cataloguePath?: string) {
   const app = createBroadcastServer({
-    dbPath, publicDir: resolve("dist/public"), request, cataloguePath,
+    dbPath, publicDir: resolve("dist/public"), request, cataloguePath, autoSelectGame: false,
     now: () => 0, wallNow: () => Date.parse("2026-11-28T12:00:00Z"),
   });
   await new Promise<void>(ready => app.server.listen(0, "127.0.0.1", ready));

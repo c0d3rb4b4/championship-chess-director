@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createBroadcastServer } from "../../src/server/http.js";
+import { loadCatalogue } from "../../src/server/catalogue.js";
 
 // The transition recorder needs to be the first screencast client so the browser
 // produces full-size 720p frames. Keep the DOM and network trace on failure.
@@ -61,13 +62,26 @@ async function sharedState(outputs: Locator[], id: string, state: string) {
   }));
 }
 
-test("take Game 4, browse and take Game 3, then reopen the persisted selection", { tag: "@review-captures" }, async ({ browser }) => {
+test("launch on Game 4, browse and take Game 3, then choose Game 4 again on restart", { tag: "@review-captures" }, async ({ browser }) => {
   const work = await mkdtemp(join(tmpdir(), "chess-selection-"));
   const requests: string[] = [];
   let corrected = false;
   const upstream = createServer((req, res) => {
     const path = new URL(req.url!, "http://localhost").pathname;
     requests.push(path);
+    if (path.startsWith("/api/broadcast/-/-/")) {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ round: { id: path.split("/").at(-1) }, tour: { id: "Tour2026" } }));
+      return;
+    }
+    if (path === "/api/broadcast/Tour2026") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ tour: { id: "Tour2026" }, rounds: loadCatalogue().games.filter(game => game.binding).map(game => ({
+        id: game.binding!.roundId, ongoing: game.order === 4,
+        ...(game.order < 4 && { finishedAt: Date.parse("2026-11-27T18:00:00Z") }),
+      })) }));
+      return;
+    }
     const game = ([3, 4] as const).find(n => path === `/api/broadcast/round/${rounds[n].id}.pgn`);
     if (game === undefined) { res.writeHead(404).end(); return; }
     const pgn = roundPgn(game);
@@ -101,13 +115,9 @@ test("take Game 4, browse and take Game 3, then reopen the persisted selection",
     const selector = operator.getByRole("combobox", { name: "Championship game" });
     const take = (n: number) => operator.getByRole("button", { name: `Take Game ${n} to programme`, exact: true }).click();
 
-    await sharedState(outputs, "", "unselected");
-    await capture(hd, "unselected");
-    await capture(compact, "unselected");
-    await selector.selectOption("game-4");
-    await sharedState(outputs, "", "unselected");
-    await take(4);
     await sharedState(outputs, "game-4", "waiting");
+    await expect(selector).toHaveValue("game-4");
+    for (const output of outputs) await expect(output).toHaveAttribute("data-theme", "pulse");
     await expect(compact.getByTestId("programme")).toContainText(/waiting for the first move/i);
     await capture(hd, "game-4");
     await capture(compact, "game-4");
@@ -138,6 +148,10 @@ test("take Game 4, browse and take Game 3, then reopen the persisted selection",
     corrected = true;
     app = launch();
     await listen(app.server, Number(new URL(base).port));
+    await sharedState(outputs, "game-4", "waiting");
+    await expect(selector).toHaveValue("game-4");
+    await selector.selectOption("game-3");
+    await take(3);
     // Fresh authority data distinguishes actual reconnection from a frozen pre-restart slate.
     for (const output of outputs) await expect(output).toContainText("2…Nc6", { timeout: 10_000 });
     await sharedState(outputs, "game-3", "finished");

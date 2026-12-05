@@ -6,7 +6,7 @@ export const programmeThemes = [
 ] as const;
 
 export type ProgrammeTheme = (typeof programmeThemes)[number]["id"];
-export const defaultProgrammeTheme = "classic" satisfies ProgrammeTheme;
+export const defaultProgrammeTheme = "pulse" satisfies ProgrammeTheme;
 
 export function isProgrammeTheme(value: unknown): value is ProgrammeTheme {
   return programmeThemes.some(theme => theme.id === value);

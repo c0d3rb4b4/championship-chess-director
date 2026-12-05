@@ -11,14 +11,16 @@ test("the operator changes the on-air theme without restarting the live scene", 
   const outputs = [preview, ...viewers];
   const classic = operator.getByRole("button", { name: "Classic", exact: true });
   const afterDark = operator.getByRole("button", { name: "After Dark", exact: true });
+  const pulse = operator.getByRole("button", { name: "Pulse", exact: true });
   const stageBackground = () => Promise.all(viewers.map(output => output.evaluate(el => getComputedStyle(el).background)));
   const navigation = () => Promise.all([
     operator.goto(`${app.base}/operator`), hd.goto(`${app.base}/programme`), compact.goto(`${app.base}/programme`),
   ]);
-  const assertTheme = async (theme: "classic" | "after-dark") => {
+  const assertTheme = async (theme: "classic" | "after-dark" | "pulse") => {
     await Promise.all(outputs.map(output => expect(output).toHaveAttribute("data-theme", theme)));
     await expect(classic).toHaveAttribute("aria-pressed", String(theme === "classic"));
     await expect(afterDark).toHaveAttribute("aria-pressed", String(theme === "after-dark"));
+    await expect(pulse).toHaveAttribute("aria-pressed", String(theme === "pulse"));
   };
 
   try {
@@ -28,6 +30,8 @@ test("the operator changes the on-air theme without restarting the live scene", 
       Object.defineProperty(crypto, "randomUUID", { value: undefined });
     });
     await navigation();
+    await assertTheme("pulse");
+    await classic.click();
     await assertTheme("classic");
     await operator.getByRole("combobox", { name: "Championship game" }).selectOption(app.game.id);
     await operator.getByRole("button", { name: "Take Game 1 to programme" }).click();
