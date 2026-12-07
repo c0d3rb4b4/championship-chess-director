@@ -119,7 +119,7 @@ test("Sesse score_history uses the position before each move, including zero and
       5: ["cp", "bad"], 6: ["cp", 999], "-1": ["cp", 999], "01": ["cp", 999] },
   };
   const decoder = new SesseReplay(authority);
-  const history = [{ ply: 0, pawns: .13 }, { ply: 1, pawns: 0 }, { ply: 2, pawns: 0 }, { ply: 3, mate: -4 }];
+  const history = [{ ply: 0, pawns: .13 }, { ply: 1, pawns: 0 }, { ply: 2, tablebase: "draw" }, { ply: 3, mate: -4 }];
   const root = decoder.receive("1", undefined, snapshot, 0, points => assert.deepEqual(points, [...history, { ply: 6, pawns: -.36 }]));
   assert.equal(root?.principal.score?.value, -.36);
   decoder.receive("2", "1", [[["score_history", "5"], ["cp", -23]]], 1, points =>
@@ -167,4 +167,138 @@ test("a cold Sesse archive reads only missing positions and checks their full pa
   assert.ok(found);
   assert.deepEqual([...values], [[0, .16], [3, .3], [1, .1]]);
   assert.deepEqual([...new Set(lookedUp)], [3, 2, 1]);
+});
+
+test("Sesse's uppercase and lowercase mate types preserve the winning side in live and archive evaluations", () => {
+  const capture = new SesseReplay(game);
+  const response = {
+    ...full, score: ["m", 18], score_history: { 0: ["M", 21] },
+    refutation_lines: { c5: { pv: ["c5"], depth: 21, score: ["M", 4] } },
+  };
+  const result = capture.receive("1", undefined, response, 100,
+    points => assert.deepEqual(points, [{ ply: 0, mate: 21 }, { ply: 1, mate: -18 }]));
+  assert.equal(result?.principal.score?.value, -18);
+  assert.equal(result?.alternatives[0].score?.value, 4);
+});
+
+test("Sesse's tablebase score types preserve exact outcomes without inventing a mate distance or pawn score", () => {
+  const source = new SesseReplay(game);
+  const raw = { ...full, score_history: { 0: ["T", 31] }, score: ["t", 23] };
+  source.receive("1", undefined, raw, 0, points => assert.deepEqual(points, [
+    { ply: 0, tablebase: "white" }, { ply: 1, tablebase: "black" },
+  ]));
+  source.receive("2", undefined, { ...raw, score_history: { 0: ["T", 31, "≥"] }, score: ["d", null] },
+    1, points => assert.deepEqual(points, [{ ply: 1, tablebase: "draw" }]));
+});
+
+test("a bound successor can recover earlier scores when the corresponding position files are unavailable", async () => {
+  const { fetchSesseHistory } = await import("../src/server/providers/sesse.js");
+  const { wirePositions } = await import("../src/server/providers/game.js");
+  const record = { ...decodeGame(binding, "event-pgn", "r1", pgn.replace(/\*$/, "e5 2. Nf3 *")), result: "1/2-1/2" };
+  const positions = [binding.startFen, ...wirePositions(record).map(p => p.fen)];
+  for (const playersMatch of [true, false]) {
+    const reads: number[] = [], reports: unknown[] = [];
+    await fetchSesseHistory(record, async input => {
+      const ply = Number(new URL(String(input)).pathname.match(/move(\d+)-/)![1]);
+      reads.push(ply);
+      if (ply === 1) return new Response(null, { status: 500 });
+      return Response.json({
+        position: { player_w: "Alpha", player_b: ply !== 2 || playersMatch ? "Beta" : "Other", fen: positions[ply], history: record.moves.slice(0, ply) },
+        score: ["cp", 14],
+        score_history: ply === 2 ? { 1: ["cp", 23] } : {},
+      });
+    }, new AbortController().signal, points => reports.push(...points), new Set([1]));
+    assert.deepEqual([...new Set(reads)], [3, 1, 2]);
+    assert.deepEqual(reports, playersMatch ? [{ ply: 1, pawns: .23 }] : []);
+  }
+});
+
+test("the completed-game snapshot can fill missing scores even with a previously cached final position", async () => {
+  const { fetchSesseHistory } = await import("../src/server/providers/sesse.js");
+  const finished = { ...game, result: "1-0" };
+  const urls: string[] = [];
+  const transport: typeof fetch = async input => {
+    urls.push(String(input));
+    return Response.json({ ...full, score_history: { 0: ["cp", 16] } });
+  };
+  const reported: unknown[] = [];
+  const result = await fetchSesseHistory(finished, transport, new AbortController().signal,
+    points => reported.push(...points), new Set([0]));
+  assert.equal(result, true);
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /\/history\/move1-/);
+  assert.deepEqual(reported, [{ ply: 0, pawns: .16 }]);
+});
+
+test("the exhaustive archive pass recovers a non-adjacent score and reuses completed probes", async () => {
+  const { fetchSesseHistory } = await import("../src/server/providers/sesse.js");
+  const { wirePositions } = await import("../src/server/providers/game.js");
+  const record = { ...decodeGame(binding, "event-pgn", "r1", pgn.replace(/\*$/, "e5 2. Nf3 Nc6 3. Bb5 *")), result: "1-0" };
+  const positions = [binding.startFen, ...wirePositions(record).map(p => p.fen)];
+  const checked = new Set<number>(), reads: number[] = [], reports: unknown[] = [];
+  let failOnce = true;
+  const transport: typeof fetch = async input => {
+    const ply = Number(new URL(String(input)).pathname.match(/move(\d+)-/)![1]);
+    reads.push(ply);
+    if (ply === 1 && failOnce) throw Error("Network unavailable");
+    if (ply === 1 || ply === 2) return new Response(null, { status: 404 });
+    return Response.json({
+      position: { player_w: "Alpha", player_b: "Beta", fen: positions[ply], history: record.moves.slice(0, ply) },
+      score: ["cp", 11], score_history: ply === 4 ? { 1: ["cp", 31] } : {},
+    });
+  };
+  const run = (deep: boolean) => fetchSesseHistory(record, transport, new AbortController().signal,
+    points => reports.push(...points), new Set([1]), { deep, checked, checkedPly: ply => checked.add(ply) });
+  await assert.rejects(run(false), /Incomplete Sesse archive response/);
+  assert.deepEqual([...new Set(reads)], [5, 1, 2]);
+  assert.deepEqual([...checked], [5, 2]);
+  failOnce = false;
+  reads.length = 0;
+  assert.equal(await run(true), true);
+  assert.deepEqual([...new Set(reads)], [1, 3, 4]);
+  assert.deepEqual(reports, [{ ply: 1, pawns: .31 }]);
+});
+
+test("archive backoff covers other rounds with the same transport and missing files remain recoverable", async () => {
+  const { fetchSesseHistory, SesseArchiveRetryError } = await import("../src/server/providers/sesse.js");
+  let reads = 0;
+  const transport: typeof fetch = async () => {
+    reads++;
+    return new Response(null, { status: 429, headers: { "Retry-After": "120" } });
+  };
+  const signal = new AbortController().signal;
+  const limited = (error: unknown) => error instanceof SesseArchiveRetryError &&
+    error.retryAfterMs > 110_000 && error.retryAfterMs <= 120_000;
+  for (const position of [game, { ...game, binding: { ...binding, round: "2" } }])
+    await assert.rejects(fetchSesseHistory(position, transport, signal, () => assert.fail()), limited);
+  assert.equal(reads, 1);
+  const reported: unknown[] = [];
+  const result = await fetchSesseHistory(game, async input => String(input).includes("move0-") ?
+    Response.json({ position: { player_w: "Alpha", player_b: "Beta", fen: binding.startFen, history: [] }, score: ["cp", 12] }) :
+    new Response("not a JSON document"), signal, points => reported.push(...points));
+  assert.equal(result, true);
+  assert.deepEqual(reported, [{ ply: 0, pawns: .12 }]);
+});
+
+test("a persistently unavailable terminal file does not block earlier positions after provider backoff", async t => {
+  const { fetchSesseHistory, SesseArchiveRetryError } = await import("../src/server/providers/sesse.js");
+  const clock = Date.now.bind(Date);
+  let offset = 0;
+  t.mock.method(Date, "now", () => clock() + offset);
+  const reads: number[] = [], reports: unknown[] = [];
+  const transport: typeof fetch = async input => {
+    const ply = Number(new URL(String(input)).pathname.match(/move(\d+)-/)![1]);
+    reads.push(ply);
+    if (ply === 1) return new Response(null, { status: 503 });
+    return Response.json({ position: { player_w: "Alpha", player_b: "Beta", fen: binding.startFen, history: [] },
+      score: ["cp", 12] });
+  };
+  const run = () => fetchSesseHistory({ ...game, result: "1-0" }, transport, new AbortController().signal,
+    points => reports.push(...points));
+  for (let pass = 0; pass < 3; pass++) {
+    await assert.rejects(run(), SesseArchiveRetryError);
+    offset += 61_000;
+  }
+  assert.deepEqual(reads, [1, 1, 0, 1]);
+  assert.deepEqual(reports, [{ ply: 0, pawns: .12 }]);
 });

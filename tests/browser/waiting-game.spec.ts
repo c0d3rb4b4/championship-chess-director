@@ -120,6 +120,8 @@ for (const delay of [0, 60_000]) test(`waiting, archived replay and single openi
 
     await take(live);
     await respond("");
+    // The archive can already be warm before the selected PGN arrives.
+    await expect.poll(() => rows("authority")).toBe(1);
     await expect.poll(() => rows("archive")).toBe(1);
     if (delay) {
       tick(startOfTest + delay - 1);
@@ -146,8 +148,8 @@ for (const delay of [0, 60_000]) test(`waiting, archived replay and single openi
       await onAll(async view => {
         await expect(view.getByTestId("replay-board")).toHaveAttribute("data-fen", move.after);
         await expect(view.locator(`[data-last-move-square="${move.to}"]`)).toBeVisible();
-        await expect(view.locator(".board-evaluation i")).toHaveCount(1);
-          await expect(view.locator(".replay-move")).toContainText(san);
+        await expect(view.locator(".board-evaluation i")).toHaveCount(0);
+        await expect(view.locator(".replay-move")).toContainText(san);
       });
       if (!delay) await stills(`waiting-ply-${index + 1}`);
     }

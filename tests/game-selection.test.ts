@@ -85,7 +85,9 @@ test("real selections, retries, late replies and restored snapshots share one au
     assert.equal((await host.command(game4, "https://untrusted.example")).status, 403);
     assert.ok((await host.command(select("unknown", "no-such-round", epoch))).status >= 400);
     assert.equal((await host.real()).selectionEpoch, epoch);
-    assert.equal(upstream.calls.length, 0);
+    // The neutral programme can warm Game 3, the latest round that has started.
+    assert.deepEqual(upstream.calls.map(call => new URL(call.url).pathname), ["/api/broadcast/round/fnmEB1kH.pgn"]);
+    const discovery = upstream.calls[0];
 
     assert.equal((await host.command(game4)).status, 200);
     const pending = await host.real();
@@ -97,10 +99,11 @@ test("real selections, retries, late replies and restored snapshots share one au
     assert.equal((await host.command(select("stale", "game-3", epoch))).status, 409);
     const game3 = select("take-three", "game-3", pending.selectionEpoch);
     assert.equal((await host.command(game3)).status, 200);
-    await eventually(async () => upstream.calls.length === 2);
-    assert.match(upstream.calls[0].url, /\/wIwJtPqz\.pgn/);
-    assert.match(upstream.calls[1].url, /\/fnmEB1kH\.pgn/);
-    upstream.calls[1].reply(new Response(gameThreePgn()));
+    await eventually(async () => upstream.calls.length === 3);
+    const [, fourthTake, thirdTake] = upstream.calls;
+    assert.match(fourthTake.url, /\/wIwJtPqz\.pgn/);
+    assert.match(thirdTake.url, /\/fnmEB1kH\.pgn/);
+    thirdTake.reply(new Response(gameThreePgn()));
     await eventually(async () => (await host.real()).state === "finished");
     const accepted = await host.real();
     assert.equal(accepted.game?.id, "game-3");
@@ -108,7 +111,8 @@ test("real selections, retries, late replies and restored snapshots share one au
     assert.equal(accepted.summary.lastSan, "d5");
     assert.equal(accepted.summary.result, "1/2-1/2");
     // A late malformed response for Game 4 must not disturb Game 3's verified summary or diagnostics.
-    upstream.calls[0].reply(new Response("late Game 4 failure", { status: 503 }));
+    fourthTake.reply(new Response("late Game 4 failure", { status: 503 }));
+    discovery.reply(new Response(gameThreePgn("9999999")));
     await delay(20);
     const control = await host.operator();
     assert.equal(control.authorityStatus, "verified");
@@ -120,7 +124,7 @@ test("real selections, retries, late replies and restored snapshots share one au
     assert.equal((await host.command(game4)).status, 200);
     assert.equal((await host.real()).game?.id, "game-3");
     // Historical PGNs can be fetched to populate the match score for this take.
-    assert.equal(upstream.calls.filter(call => /\/(wIwJtPqz|fnmEB1kH)\.pgn/.test(call.url)).length, 2);
+    assert.equal(upstream.calls.slice(1).filter(call => /\/(wIwJtPqz|fnmEB1kH)\.pgn/.test(call.url)).length, 2);
 
     await host.app.close();
     host = await launch(db, upstream.request);
@@ -141,8 +145,10 @@ test("a chapter with mismatched player identity supplies no programme summary", 
   const host = await launch(join(temp, "air.sqlite"), upstream.request);
   try {
     assert.equal((await host.command(select("take", "game-3", (await host.real()).selectionEpoch))).status, 200);
-    await eventually(async () => upstream.calls.length === 1);
-    upstream.calls[0].reply(new Response(gameThreePgn("9999999")));
+    await eventually(async () => upstream.calls.length === 2);
+    const selected = upstream.calls[1];
+    assert.match(selected.url, /\/fnmEB1kH\.pgn/);
+    selected.reply(new Response(gameThreePgn("9999999")));
     await eventually(async () => (await host.operator()).authorityStatus === "mismatch");
     const snapshot = await host.real();
     assert.equal(snapshot.game?.id, "game-3");
@@ -175,6 +181,9 @@ test("legacy rehearsal starts off air, resumes its checkpoint on explicit entry,
     const cue = { id: "restart-demo", command: "restart", epoch: checkpoint.epoch, revision: 1 };
     assert.ok((await host.command({ ...cue, selectionEpoch: initial.selectionEpoch })).status >= 400);
     assert.equal((await host.command({ id: "rehearse", command: "enter-demo", selectionEpoch: initial.selectionEpoch })).status, 200);
+    const initialReads = upstream.calls.length;
+    host.app.tick();
+    assert.equal(upstream.calls.length, initialReads);
     const rehearsal = await host.programme();
     assert.equal(rehearsal.mode, "DEMO");
     assert.equal(rehearsal.actual.fen, original.snapshot().actual.fen);
@@ -192,6 +201,7 @@ test("legacy rehearsal starts off air, resumes its checkpoint on explicit entry,
     assert.equal(restarted.state, "unselected");
     assert.equal(restarted.game, null);
     assert.ok(restarted.selectionEpoch > onAirDemo.selectionEpoch!);
+    const beforeDemo = upstream.calls.length;
     assert.equal((await host.command({
       id: "resume-after-restart", command: "enter-demo", selectionEpoch: restarted.selectionEpoch,
     })).status, 200);
@@ -199,7 +209,8 @@ test("legacy rehearsal starts off air, resumes its checkpoint on explicit entry,
     assert.equal(resumed.mode, "DEMO");
     assert.equal(resumed.actual.fen, onAirDemo.actual.fen);
     assert.equal(resumed.presentationMs, onAirDemo.presentationMs);
-    assert.equal(upstream.calls.length, 0);
+    host.app.tick();
+    assert.equal(upstream.calls.length, beforeDemo);
   } finally {
     await host.app.close();
     await rm(temp, { recursive: true, force: true });

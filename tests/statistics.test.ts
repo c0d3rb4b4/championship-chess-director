@@ -99,12 +99,16 @@ test("Leela's separate one-million-node evaluation and fallback preserve White's
   const { evaluationBar } = await import("../src/client/game-day.js");
   assert.match(evaluationBar("—", undefined, "b", "actual position", deep), /White expected score: 0\.55 \/ 1[\s\S]*height:55%[\s\S]*<b>55%<\/b>/);
   assert.match(evaluationBar("+0.00", 0, "b", "actual position", deep), /Stockfish[\s\S]*height:50%[\s\S]*<b>\+0\.00<\/b>/);
+  assert.match(evaluationBar("Black wins (TB)", undefined, "w", "actual position", deep), /Stockfish[\s\S]*height:0%[\s\S]*<b>TB 0–1<\/b>/);
   assert.equal(leelaEvaluation(undefined,undefined),undefined);
 });
 
 test("pawn charts show a symmetric range, mark isolated extremes, and widen for a sustained advantage", async () => {
   const { recapEvaluation, timeUsed } = await import("../src/client/statistics.js");
   const render = (values:number[]) => recapEvaluation({samples:values.map((pawns,i)=>({label:String(i),pawns}))});
+  const solved = recapEvaluation({ samples: [{ label: "0", tablebase: "draw" }, { label: "1.a4", tablebase: "black" }] });
+  assert.match(solved, /Stockfish 2\/2 positions/);
+  assert.match(solved, /data-tablebase="black"[^>]*><title>1.a4 · Black wins \(tablebase\)/);
   const quiet = render([0,.1,-.2,.4,6]);
   assert.match(quiet,/>-1<\/text>/);
   assert.match(quiet,/>\+1<\/text>/);

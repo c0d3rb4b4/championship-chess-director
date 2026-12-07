@@ -102,7 +102,7 @@ test("match-day rehearsal from countdown through replay, including cold selectio
         if (ply !== undefined) {
           await expect(output).toHaveAttribute("data-replay-game", gameId);
           await expect(output).toHaveAttribute("data-replay-ply", String(ply));
-          await expect(output.locator(".board-evaluation i")).toHaveCount(1);
+          await expect(output.locator(".board-evaluation i")).toHaveCount(gameId === archive.id ? 0 : 1);
           await expect(output.getByText("REPLAY", { exact: true })).toBeVisible();
         }
       }));
@@ -213,7 +213,7 @@ test("match-day rehearsal from countdown through replay, including cold selectio
 
     tick(finishedAt + 48_000);
     await showing(live.id, "numbers");
-    await expect(view[1].getByRole("row", { name: /Stockfish accuracy [\d.]+% [\d.]+%/ })).toBeVisible();
+    await expect(view[1].getByRole("row", { name: /Sesse accuracy [\d.]+% [\d.]+%/ })).toBeVisible();
     await expect(view[1].getByRole("row", { name: "Moves analysed 3/3 3/3" })).toBeVisible();
     await stills("numbers");
 

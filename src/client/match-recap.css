@@ -71,6 +71,7 @@
 .game-ledger .point[data-result="Win"] { background: var(--recap-accent); color: var(--ink); }
 .game-ledger .missing { color: var(--quiet); }
 .game-ledger.accuracy-ledger { font-size: 29px; }
+.accuracy-ledger tfoot { font-size: .7em; color: var(--quiet); }
 .accuracy-ledger sup { margin-right: -.3em; }
 .match-average { display: flex; align-items: center; gap: 28px; margin-top: 20px; font-size: 28px; }
 .match-average > span { font-weight: 700; }

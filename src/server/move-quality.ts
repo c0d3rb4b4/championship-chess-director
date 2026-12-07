@@ -1,15 +1,20 @@
 import type { Move } from "chess.js";
 import type { MoveQuality, RecapSample } from "../shared/types.js";
 
-export type PositionScore = Pick<RecapSample, "pawns" | "mate">;
+export type PositionScore = Pick<RecapSample, "pawns" | "mate" | "tablebase">;
 type ErrorCount = "inaccuracies" | "mistakes" | "blunders";
-interface Evaluation { cp: number; mate: boolean; win: number }
+interface Evaluation { cp: number; mate: boolean; tablebase?: boolean; win: number }
 
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 export const winPercent = (cp: number) => 100 / (1 + Math.exp(-0.00368208 * cp));
 
-function evaluation(point: PositionScore | undefined, lastMover: "w" | "b", checkmate: boolean): Evaluation | undefined {
-  const mate = checkmate ? 0 : point?.mate;
+function evaluation(point: PositionScore | undefined, lastMover: "w" | "b"): Evaluation | undefined {
+  if (point?.tablebase) {
+    // An exact win uses the same winning-chance ceiling as a forced mate.
+    const cp = point.tablebase === "draw" ? 0 : point.tablebase === "white" ? 1000 : -1000;
+    return { cp, mate: false, tablebase: true, win: winPercent(cp) };
+  }
+  const mate = point?.mate;
   if (mate !== undefined && Number.isFinite(mate)) {
     const winner = mate === 0 ? lastMover : mate > 0 ? "w" : "b";
     const cp = winner === "w" ? 1000 : -1000;
@@ -24,7 +29,7 @@ function evaluation(point: PositionScore | undefined, lastMover: "w" | "b", chec
 // separate judgements for allowing or losing a forced mate.
 function judgement(before: Evaluation, after: Evaluation, sign: number): ErrorCount | undefined {
   const prev = before.cp * sign, next = after.cp * sign;
-  if (before.mate || after.mate) {
+  if ((before.mate || after.mate) && !before.tablebase && !after.tablebase) {
     let compensation: number;
     if (!before.mate && next < 0) compensation = -prev; // Already losing before allowing mate.
     else if (before.mate && prev > 0 && (!after.mate || next < 0))
@@ -81,7 +86,7 @@ export function moveQuality(moves: readonly Move[], scores: readonly (PositionSc
   const initialMover = moves[0]?.color === "b" ? "w" : "b";
   const positions = Array.from({ length: moves.length + 1 }, (_, ply) => {
     const move = moves[ply - 1];
-    return evaluation(scores[ply], move?.color ?? initialMover, move?.san.endsWith("#") ?? false);
+    return evaluation(scores[ply], move?.color ?? initialMover);
   });
   const windowSize = clamp(Math.floor(moves.length / 10), 2, 8);
 

@@ -2,7 +2,7 @@ import type { RecapSample } from "../../shared/types.js";
 import { outcomes } from "../statistics.js";
 import { providerFenMatches, wirePositions, type Game } from "./game.js";
 
-export type HistoryPoint = { ply: number } & Pick<RecapSample, "pawns" | "mate" | "wdl">;
+export type HistoryPoint = { ply: number } & Pick<RecapSample, "pawns" | "mate" | "tablebase" | "wdl">;
 export type ReportHistory = (points: HistoryPoint[]) => void;
 
 type Wdl = [number, number, number];

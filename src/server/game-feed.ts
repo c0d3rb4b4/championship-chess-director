@@ -70,10 +70,10 @@ export class GameFeed {
       this.releasedRoot = eligible?.id;
     }
     if (eligible && this.releasedRecap) {
-      const batches = this.store.historyAfter(eligible.id, this.historyCursor, now);
+      const batches = this.store.releasedHistory(eligible.id, this.historyCursor, now, this.delay);
       if (batches.length) {
-        this.releasedRecap.applyHistory(batches.flatMap(batch => batch.points));
-        this.historyCursor = batches.at(-1)!.id;
+        this.releasedRecap.applyHistory(batches.flat());
+        this.historyCursor += batches.length;
       }
     }
     this.releaseAt = this.store.nextRelease(this.epoch, this.identity, now);
@@ -127,9 +127,10 @@ export class GameFeed {
 
   private history(root: number, points: HistoryPoint[]) {
     if (root !== this.raw?.id || this.lifetime.signal.aborted) return;
-    const changes = points.filter(({ ply, pawns, mate, wdl }) => {
+    const changes = points.filter(({ ply, pawns, mate, tablebase, wdl }) => {
       const old = this.recordedScores.get(ply);
-      return wdl ? !old?.wdl || wdl.some((v, i) => v !== old.wdl![i]) : pawns !== old?.pawns || mate !== old?.mate;
+      return wdl ? !old?.wdl || wdl.some((v, i) => v !== old.wdl![i]) :
+        pawns !== old?.pawns || mate !== old?.mate || tablebase !== old?.tablebase;
     });
     if (!changes.length) return;
     const now = this.clock(), eligible = now + this.delay;
@@ -139,6 +140,13 @@ export class GameFeed {
       this.recordedScores.set(point.ply, point.wdl ? { ...old, ...point } : { ...point, wdl: old?.wdl });
     }
     this.releaseAt = Math.min(this.releaseAt, eligible);
+  }
+
+  archiveHistoryReceived(root: number, eligible: number) {
+    if (root === this.raw?.id) {
+      this.releaseAt = Math.min(this.releaseAt, eligible);
+      this.sources.sesse = "Matched score history";
+    }
   }
 
   get reading() { return this.pollAt === Infinity; }

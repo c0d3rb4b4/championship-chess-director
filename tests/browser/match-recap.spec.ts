@@ -15,13 +15,21 @@ const openings = [
   { name: "Sicilian Defence, Najdorf Variation", moves: ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3", "a6"] },
   { name: "Queen’s Gambit Declined", moves: ["d4", "d5", "c4", "e6", "Nc3", "Nf6", "Bg5", "Be7", "e3", "O-O"] },
 ];
+// Give each archived game a distinct final position, as required by Sesse's FEN-keyed archive.
+function rehearsalMoves(order: number) {
+  const line = openings[order % openings.length].moves;
+  const board = new Chess();
+  for (const san of line) board.move(san);
+  return [...line, board.moves()[Math.floor(order / openings.length)]];
+}
+
 function pgn(game: CatalogueGame, plies: number, result: string) {
   const binding = game.binding!;
   const opening = openings[game.order % openings.length];
   const headers = { Event: binding.events[0], Round: binding.pgnRound, White: game.white.name, Black: game.black.name,
     WhiteFideId: game.white.id, BlackFideId: game.black.id, Opening: opening.name,
     GameURL: `https://lichess.org/broadcast/rehearsal/round/${binding.roundId}/${binding.chapterId}`, Result: result };
-  const line = opening.moves.slice(0, plies).map((san, i) => {
+  const line = rehearsalMoves(game.order).slice(0, plies).map((san, i) => {
     const minutes = i === 8 ? game.order + 12 : i % 4;
     return `${i % 2 ? "" : `${i / 2 + 1}. `}${san} {[%emt 0:${String(minutes).padStart(2,"0")}:${String(i + 10).padStart(2,"0")}]}`;
   });
@@ -68,6 +76,17 @@ test("the recap rotates match-wide results, accuracy and longest thinks alongsid
   catalogue.eventName = "World Championship · Rehearsal";
   for (const game of catalogue.games) if (game.binding) game.binding.elapsedTime = "pgn-emt";
   const selected = catalogue.games[9];
+  const archives = new Map<string, object>();
+  for (const game of catalogue.games.slice(0, selected.order)) {
+    const history = rehearsalMoves(game.order);
+    const board = new Chess();
+    for (const san of history) board.move(san);
+    const fen = board.fen();
+    const filename = `/history/move${history.length}-${fen.replaceAll("/", "-").replaceAll(" ", "_")}.json`;
+    const names = game.binding!.sessePlayers!;
+    const score_history = Object.fromEntries(history.map((_, ply) => [ply, ["cp", (ply % 3 - 1) * game.order * 5]]));
+    archives.set(filename, {position: {history, fen, player_w: names.white, player_b: names.black}, score_history, score: ["cp", 0]});
+  }
   const cataloguePath = join(temp, "catalogue.json");
   await writeFile(cataloguePath, JSON.stringify(catalogue));
   let selectedPlies = 0, selectedResult = "*";
@@ -76,6 +95,10 @@ test("the recap rotates match-wide results, accuracy and longest thinks alongsid
     cataloguePath, wallNow: () => now, pollMs: 2000,
     async request(input) {
       const url = new URL(String(input));
+      if (url.hostname === "analysis.sesse.net") {
+        const archive = archives.get(url.pathname);
+        return archive ? Response.json(archive) : new Response(null, {status: 404});
+      }
       const game = catalogue.games.find(g => url.pathname === `/api/broadcast/round/${g.binding?.roundId}.pgn`);
       if (!game || game.order > selected.order) return new Response(null, { status: 404 });
       const current = game.id === selected.id;
@@ -93,7 +116,6 @@ test("the recap rotates match-wide results, accuracy and longest thinks alongsid
       expect(response.status).toBe(200);
     };
     await command({ command: "select-game", gameId: selected.id, selectionEpoch: 0 });
-    await command({ command: "set-stockfish", value: { depth: 8, seconds: 1 }, selectionEpoch: 1 });
     const views = await Promise.all([[1920,1080], [1280,720], [360,640]].map(async ([width,height]) => {
       const page = await context.newPage();
       await page.setViewportSize({ width, height });
@@ -109,7 +131,7 @@ test("the recap rotates match-wide results, accuracy and longest thinks alongsid
     }, { timeout: 35_000 }).toBe(results.length);
     await expect.poll(async () => {
       tick(1000);
-      return (await snapshot()).matchRecap?.games.every(game => game.analysed.every((n, i) => n === game.moves[i]));
+      return (await snapshot()).matchRecap?.games.every(game => game.accuracySource === "sesse" && game.analysed.every((n, i) => n > 0 && n === game.moves[i]));
     }, { timeout: 25_000 }).toBe(true);
 
     const display = async (id: string) => {
@@ -174,7 +196,7 @@ test("the recap rotates match-wide results, accuracy and longest thinks alongsid
       await expect(page.getByTestId("actual-board")).toHaveAttribute("data-fen", board.fen());
       await expect(page.locator(".match-card, .match-countdown")).toHaveCount(0);
     }
-    selectedPlies = openings[selected.order % openings.length].moves.length;
+    selectedPlies = rehearsalMoves(selected.order).length;
     selectedResult = "1/2-1/2";
     tick(16_000);
     await expect(hd.getByTestId("programme")).toHaveAttribute("data-state", "finished");

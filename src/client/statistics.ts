@@ -1,7 +1,7 @@
 import { isPortrait } from "./orientation.js";
 import type { BoardProgramme } from "./live-view.js";
 import { escape as e } from "./board.js";
-import type { FinishedRecap, GameNumbers, RecapSample } from "../shared/types.js";
+import type { FinishedRecap, GameNumbers, RecapSample, TablebaseOutcome } from "../shared/types.js";
 
 const colours = ["var(--chart-first, #f5f2e9)", "var(--chart-second, #a4c9da)", "var(--chart-third, #e4ac76)"];
 const number = (value: number) => value.toLocaleString("en-GB", { maximumFractionDigits: 2 });
@@ -15,7 +15,7 @@ export function numbersPanel(white: GameNumbers, black: GameNumbers, opening?: s
   const errors = (key: "inaccuracies" | "mistakes" | "blunders") =>
     (side: GameNumbers) => side.quality.analysed ? side.quality[key] : "—";
   const rows: [string, (side: GameNumbers) => string | number][] = [
-    ["Stockfish accuracy", accuracy],
+    ["Sesse accuracy", accuracy],
     ["Book moves", side => side.bookMoves ?? "—"],
     ["Inaccuracies", errors("inaccuracies")],
     ["Mistakes", errors("mistakes")],
@@ -28,7 +28,13 @@ export function numbersPanel(white: GameNumbers, black: GameNumbers, opening?: s
     ${opening ? `<div class="recap-detail"><span>Opening · PGN</span><strong>${e(opening)}</strong></div>` : ""}</article>`;
 }
 
-interface Series { name: string; values: (number | null)[]; mates?: ({ distance: number; white: boolean } | undefined)[] }
+interface Series {
+  name: string;
+  values: (number | null)[];
+  mates?: ({ distance: number; white: boolean } | undefined)[];
+  tablebases?: (TablebaseOutcome | undefined)[];
+}
+const tablebaseLabel = { white: "White wins", draw: "Draw", black: "Black wins" };
 
 // All series in a plot share an axis and unit. Null breaks the line.
 interface LiveTip { side: number; base: number; think: number }
@@ -58,6 +64,12 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
     let last = -1;
     const endpoint = scale === "time" ? line.values.findLastIndex(v => v !== null) : -1;
     const dots = line.values.map((value,i) => {
+      const outcome = line.tablebases?.[i];
+      if (outcome) {
+        last = i;
+        const edge = y(outcome === "draw" ? 0 : outcome === "white" ? high : low);
+        return `<rect data-tablebase="${outcome}" x="${x(i)-3}" y="${edge-3}" width="6" height="6"><title>${e(labels[i])} · ${tablebaseLabel[outcome]} (tablebase)</title></rect>`;
+      }
       const mate = line.mates?.[i];
       if (mate !== undefined) {
         last = i;
@@ -90,13 +102,14 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
   const note = outside.length ? `<text x="802" y="22" text-anchor="end">Beyond scale · ${extremes.map(label).join(" to ")} pawns</text>` : "";
   if (portrait) {
     const first = series[0];
-    const last = first.values.findLastIndex((v, i) => v !== null || !!first.mates?.[i]);
-    const count = first.values.filter((v,i) => v !== null || !!first.mates?.[i]).length;
+    const last = first.values.findLastIndex((v, i) => v !== null || !!first.mates?.[i] || !!first.tablebases?.[i]);
+    const count = first.values.filter((v,i) => v !== null || !!first.mates?.[i] || !!first.tablebases?.[i]).length;
     const move = (i: number) => labels[i].replace("...", "…");
     const mateLabel = (mate: NonNullable<NonNullable<Series["mates"]>[number]>) =>
       `${mate.white ? "White" : "Black"} M${mate.distance}`;
     const latest = first.mates?.[last];
-    const value = latest ? mateLabel(latest) : last < 0 ? "Pending" : label(first.values[last]!);
+    const outcome = first.tablebases?.[last];
+    const value = outcome ? tablebaseLabel[outcome] + " (TB)" : latest ? mateLabel(latest) : last < 0 ? "Pending" : label(first.values[last]!);
     const heading = scale === "pawns" ? `Stockfish · White (pawns) <b>${value}</b>` :
       scale === "percentage" ? "Leela outcomes (%)" : "Time used";
     const latestAt = last >= 0 && scale !== "time" ? `<span>${e(move(last))} · ${count}/${labels.length}</span>` : "";
@@ -228,12 +241,12 @@ export function recapEvaluation(recap: Pick<FinishedRecap, "samples">): string {
   const wdl = ["White win", "Draw", "Black win"].map((name, i) => ({
     name, values: recap.samples.map(sample => sample.wdl?.[i] ?? null),
   }));
-  const stockfishCount = recap.samples.filter(sample => sample.pawns !== undefined || sample.mate !== undefined).length;
+  const stockfishCount = recap.samples.filter(sample => sample.pawns !== undefined || sample.mate !== undefined || sample.tablebase).length;
   const leelaCount = recap.samples.filter(sample => sample.wdl).length;
   const coverage = [stockfishCount && `Stockfish ${stockfishCount}/${labels.length}`,
     leelaCount && `Leela ${leelaCount}/${labels.length}`].filter(Boolean).join(" · ");
   return `<section class="recap-stats"><h2>Evaluation history</h2><p class="recap-sub">${coverage} positions</p>
-    ${stockfishCount ? chart(labels, [{ name: "Stockfish · Sesse", values: pawns, mates }], "White evaluation · pawns", "pawns", !leelaCount, !leelaCount) : ""}
+    ${stockfishCount ? chart(labels, [{ name: "Stockfish · Sesse", values: pawns, mates, tablebases: recap.samples.map(sample => sample.tablebase) }], "White evaluation · pawns", "pawns", !leelaCount, !leelaCount) : ""}
     ${leelaCount ? chart(labels, wdl, "Leela · Probability (%)", "percentage", true, !stockfishCount) : ""}
     <p class="axis-label">Played move</p></section>`;
 }

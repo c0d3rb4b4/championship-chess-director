@@ -7,20 +7,20 @@ import { numbersPanel, recapEvaluation, recapTime, timeUsed } from "./statistics
 type MatchGame = MatchRecap["games"][number];
 type Card = "results" | "accuracy" | "thinks" | "focus" | "numbers" | "time" | "evaluation";
 const titles: Record<Card, string> = {
-  results: "Match scorecard", accuracy: "Stockfish accuracy", thinks: "Longest thinks",
+  results: "Match scorecard", accuracy: "Sesse accuracy", thinks: "Longest thinks",
   focus: "Game in focus", numbers: "Game in numbers", time: "Time used", evaluation: "Evaluation history",
 };
 
 export function currentCard(match: MatchRecap): Card {
   const cards: Card[] = ["results"];
-  if (match.games.some(game => game.result)) cards.push("accuracy");
+  if (match.games.some(game => game.result || game.moves.some(Boolean))) cards.push("accuracy");
   if (match.longestThinks.length) cards.push("thinks");
   const latest = match.latest;
   if (latest) {
     cards.push("focus");
     if (latest.white.moves + latest.black.moves) cards.push("numbers");
     if (latest.white.timedMoves + latest.black.timedMoves) cards.push("time");
-    if (latest.samples.some(s => s.pawns !== undefined || s.mate !== undefined || s.wdl)) cards.push("evaluation");
+    if (latest.samples.some(s => s.pawns !== undefined || s.mate !== undefined || s.tablebase || s.wdl)) cards.push("evaluation");
   }
   return cards[match.slot % cards.length];
 }
@@ -56,16 +56,20 @@ function ledger(match: MatchRecap, accuracy: boolean) {
         if (!accuracy) return gamePoint(game, player);
         const value = game.accuracy[side];
         const partial = value !== null && game.analysed[side] < game.moves[side];
-        return `<td class="${value === null ? "missing" : ""}" title="${game.analysed[side]} of ${game.moves[side]} moves analysed">${value === null ? "—" : value.toFixed(1)}${partial ? "<sup>*</sup>" : ""}</td>`;
+        return `<td class="${value === null ? "missing" : ""}" title="Sesse · ${game.analysed[side]} of ${game.moves[side]} moves analysed">${value === null ? "—" : value.toFixed(1)}${partial ? "<sup>*</sup>" : ""}</td>`;
       });
       return `<tr><th scope="row" title="${e(player.name)}">${e(shortName(player))}</th>${values.join("")}</tr>`;
     });
+    const partial = accuracy && group.some(g => g.analysed.some((n, side) => n < g.moves[side]));
+    const coverage = partial ? `<tfoot><tr><th scope="row">Moves graded</th>${group.map(g => {
+      const total = g.moves[0] + g.moves[1];
+      return `<td>${total ? (g.analysed[0] + g.analysed[1]) + "/" + total : "—"}</td>`;
+    }).join("")}</tr></tfoot>` : "";
     tables.push(`<table class="game-ledger${accuracy ? " accuracy-ledger" : ""}"><colgroup><col class="player-col"><col span="7"></colgroup><thead><tr><th scope="col">Game</th>
-      ${group.map(g => `<th scope="col">${g.order}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`);
+      ${group.map(g => `<th scope="col">${g.order}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody>${coverage}</table>`);
   }
   if (!accuracy) return tables.join("") + '<p class="ledger-note">1 Win <i>·</i> ½ Draw <i>·</i> 0 Loss</p>';
-  const incomplete = match.players.map((_, side) => games.some(g => !g.result ||
-    (g.moves[side] > 0 && (g.accuracy[side] === null || g.analysed[side] < g.moves[side]))));
+  const incomplete = match.players.map((_, side) => games.some(g => !g.accuracySource || g.analysed[side] < g.moves[side]));
   const footnote = [match.overallAccuracy.some((v,i) => v !== null && incomplete[i]) && "* Partial analysis",
     games.some(g => g.accuracy.includes(null)) && "— Unavailable"].filter(Boolean).join(" · ");
   return tables.join("") + `<div class="match-average"><span>Overall</span>${match.players.map((player, i) =>

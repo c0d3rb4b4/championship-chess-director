@@ -9,7 +9,7 @@ import { loadCatalogue, parseCatalogue } from "./catalogue.js";
 import { GameFeed, type FeedOptions } from "./game-feed.js";
 import { LiveDirector, validateProfile } from "./live-director.js";
 import { Director } from "./director.js";
-import { PreviousGame, programmeGame, serialAuthority } from "./previous-game.js";
+import { PreviousGame, programmeGame, serialAuthority, type ArchiveChecks } from "./previous-game.js";
 import { MatchHistory } from "./match-recap.js";
 import type { Selection, Store } from "./store.js";
 import { fetchStartupRounds, startupGame } from "./startup-selection.js";
@@ -54,6 +54,8 @@ export class Broadcast {
   private appearance: ProgrammeAppearance;
   private feed?: GameFeed;
   private previousGame?: PreviousGame;
+  private readonly archiveChecks: ArchiveChecks = new Map();
+  private readonly authorityLimits = { retryAt: 0 };
   private delay = 0;
   private matchHistory?: MatchHistory;
   private legacySummary: RealProgramme["summary"] = null;
@@ -78,7 +80,6 @@ export class Broadcast {
       const wall = Date.now(), mono = performance.now();
       this.options = { ...options, wallNow: () => wall + Math.floor(performance.now() - mono) };
     }
-    this.replayScores = new VariationScores(store);
     this.selection = store.loadSelection();
     this.stockfish = store.stockfish();
     this.appearance = {
@@ -168,6 +169,7 @@ export class Broadcast {
         const catalogue = { ...this.catalogue, scheduleSource: updated.scheduleSource, games };
         this.saveCatalogue(catalogue, now);
         this.catalogue = catalogue;
+        this.previousGame?.updateSchedule(games);
       }
       this.catalogueWarning = null;
       this.scheduleText = text;
@@ -178,7 +180,6 @@ export class Broadcast {
 
   private activate() {
     this.variationScores.stop();
-    this.replayScores.stop();
     this.feed?.stop();
     this.feed = undefined;
     this.previousGame?.stop();
@@ -199,8 +200,8 @@ export class Broadcast {
       return;
     }
     const game = this.game;
-    const readAuthority = serialAuthority(() => this.wallNow());
-    this.delay = game ? this.store.sessionDelay(this.selection.epoch, this.options.delayMs ?? 0) : 0;
+    const readAuthority = serialAuthority(() => this.wallNow(), this.authorityLimits);
+    this.delay = game ? this.store.sessionDelay(this.selection.epoch, this.options.delayMs ?? 0) : (this.options.delayMs ?? 0);
     if (game) {
       const now = this.wallNow();
       const saved = this.store.direction(this.selection.epoch);
@@ -217,7 +218,7 @@ export class Broadcast {
       const key = identity(this.catalogue, game);
       const prior = this.store.latestIdentity(this.selection.epoch);
       if (prior && prior !== key && compatibleIdentity(prior, key)) this.store.adoptIdentity(this.selection.epoch, prior, key);
-      this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority });
+      this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority, externalSesseHistory: true });
       // G1 saved a verified summary without a move journal. Preserve its timestamped slate
       // at zero delay until the first full authority read can supply the actual board.
       if (!this.feed.delay) {
@@ -225,13 +226,13 @@ export class Broadcast {
         if (saved && compatibleIdentity(saved.identity, key)) this.legacySummary = saved.summary;
       }
     }
-    if (game) {
-      const candidates = this.catalogue.games.filter(round => round.order < game.order)
-        .map(round => ({ game: round, identity: identity(this.catalogue, round) }));
-      this.matchHistory = new MatchHistory(this.store, this.catalogue.eventId, this.delay, this.catalogue.games[0], game, candidates);
-      this.previousGame = new PreviousGame(this.store, this.selection.epoch, this.delay, candidates.filter(row => row.game.binding).reverse(),
-        () => this.wallNow(), readAuthority, this.options.request);
-    }
+    const rounds = this.catalogue.games.map(round => ({ game: round, identity: identity(this.catalogue, round) }));
+    this.matchHistory = new MatchHistory(this.store, this.delay, rounds, game,
+      () => this.wallNow(), this.options, (root, eligible) => this.feed?.archiveHistoryReceived(root, eligible));
+    const prior = rounds.filter(round => round.game.binding && game && round.game.order < game.order).reverse();
+    const others = rounds.filter(round => round.game.binding && (!game || round.game.order > game.order)).reverse();
+    this.previousGame = new PreviousGame(this.store, this.selection.epoch, this.delay, prior,
+      () => this.wallNow(), readAuthority, this.options.request, others, this.archiveChecks);
     this.current = this.realSnapshot(this.wallNow());
     this.applyLocalScores();
   }
@@ -270,11 +271,13 @@ export class Broadcast {
   }
 
   private realSnapshot(now: number, previous?: RealProgramme, feedChanged = false): RealProgramme {
+    this.matchHistory?.tick(now);
     const presentationTime = now - this.delay;
     const selected = this.game;
     const game = selected ? programmeGame(selected, this.store.scheduledStart(this.scheduleKey(selected), presentationTime)) : null;
     const state = this.realState(game, presentationTime);
     const summary = this.feed?.released.position?.summary ?? this.legacySummary;
+    this.previousGame?.tick(now, !this.feed || !this.feed.reading);
     const director = this.live;
     let live = this.feed && director?.at(this.feed, now);
     if (director) {
@@ -306,38 +309,37 @@ export class Broadcast {
       }
       if (director.state.held) {
         if (previous?.state === "hold") return previous;
-        this.matchHistory?.pause();
         return { mode: "REAL", ...this.appearance, streamId: this.streamId, sequence: ++this.sequence, selectionEpoch: this.selection.epoch,
           eventName: this.catalogue.eventName, timeZone: this.catalogue.timeZone, game, state: "hold", summary: null };
       }
     }
-    const archiveReady = !this.feed || !this.feed.reading;
     let waiting: WaitingProgramme | undefined;
     if (game && state !== "underway" && state !== "finished") {
       const remainingSeconds = game.scheduledStart === null ? null
         : Math.max(0, Math.ceil((Date.parse(game.scheduledStart) - presentationTime) / 1000));
-      const previous = this.previousGame?.at(now, archiveReady);
+      const previous = this.previousGame?.at(now);
       if (state !== "buffering") waiting = { remainingSeconds, previous };
     }
     const priorScore = selected && state !== "buffering"
-      ? this.previousGame?.scoreBefore(selected, now, archiveReady) : undefined;
+      ? this.previousGame?.scoreBefore(selected, now) : undefined;
     const recap = this.currentRecap(now, priorScore);
-    const matchScore = recap?.matchScore ?? priorScore;
     const archiveReplay = waiting?.previous?.replay;
-    const released = this.feed?.releasedRecap;
-    if (live && released) {
-      const frames = released.playback.frames;
-      const scores = this.replayScores.forFrames(frames, frames.length - 1, this.stockfish, game!.id, live.facts.samples);
-      released.applyLocalScores(scores.byFen, scores.version);
-      live = { ...live, facts: released.facts };
-    } else this.replayScores.stop();
     const result = this.feed?.released.position?.summary.result;
     const finished = selected && result && this.feed?.recap ? { game: selected, result, recap: this.feed.recap } : undefined;
-    const match = waiting || finished ? this.matchHistory?.at(now, finished, this.stockfish) : undefined;
-    if (!match && previous?.matchRecap) this.matchHistory?.pause();
+    const match = waiting || finished ? this.matchHistory?.at(now, finished) : undefined;
+    let matchScore = recap?.matchScore ?? priorScore;
+    if (selected && match) {
+      const { standings, players, games } = match.snapshot;
+      const white = Number(players[0].id !== selected.white.id);
+      matchScore = standings ? { white: standings[white], black: standings[1-white] } :
+        !games.length && selected.order === 1 ? { white: 0, black: 0 } : undefined;
+      if (recap) recap.matchScore = matchScore;
+    }
     if (recap && finished) {
-      recap.white = finished.recap.facts.white;
-      recap.black = finished.recap.facts.black;
+      if (match?.snapshot.latest?.game.id === finished.game.id) {
+        const { white, black, samples, opening } = match.snapshot.latest;
+        Object.assign(recap, { white, black, samples, opening });
+      }
       const ply = recap.replay?.ply ?? finished.recap.playback.moves.length;
       recap.boardScore = this.matchHistory?.boardScore(finished.game.id, ply, finished.recap.playback.frames[ply].fen);
     }
@@ -371,7 +373,6 @@ export class Broadcast {
     };
   }
 
-  private readonly replayScores: VariationScores;
   private readonly variationScores = new VariationScores();
 
   tick() {
@@ -456,7 +457,6 @@ export class Broadcast {
     });
     this.stockfish = settings;
     this.variationScores.stop();
-    this.replayScores.stop();
     this.tick();
     this.publish();
     return false;
@@ -575,7 +575,6 @@ export class Broadcast {
   stop() {
     this.startup?.abort();
     this.matchHistory?.stop();
-    this.replayScores.stop();
     this.variationScores.stop();
     if (this.live) this.store.saveDirection(this.selection.epoch, this.live.state, this.wallNow());
     this.feed?.stop();

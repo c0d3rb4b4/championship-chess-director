@@ -20,7 +20,7 @@ export function finishedPanel(s: RealProgramme, formatResult: (result: string) =
         ${isPortrait() ? `<p class="result-outcome">${e(result === "½–½" ? "Draw" : result === "1–0" ? "White wins" : result === "0–1" ? "Black wins" : "Final result")}</p>` : ""}
         ${summary.lastSan ? `<p>Last move <b>${e(s.position!.actual.moveLabel.replace("...", "…"))}</b></p>` : ""}
         <p>Half-moves recorded <b>${summary.plies}</b></p></section>
-        ${recap.matchScore ? `<div class="recap-detail"><span>Match score through ${e(game.label)}</span>
+        ${recap.matchScore ? `<div class="recap-detail"><span>Current match score</span>
           <strong>${e(game.white.name)} ${points(recap.matchScore.white)}–${points(recap.matchScore.black)} ${e(game.black.name)}</strong></div>` : ""}
         ${recap.next ? `<div class="recap-detail"><span>Next scheduled game</span>
           <strong>${e(recap.next.label)} · ${e(formatStart(recap.next.start, s.timeZone))}</strong></div>` : ""}`;

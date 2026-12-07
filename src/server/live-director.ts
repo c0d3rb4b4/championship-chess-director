@@ -111,7 +111,8 @@ export class LiveDirector {
     const panels = new Set<LivePanel>(["numbers"]);
     if (Object.keys(analysis).length) panels.add("comparison");
     if (facts.white.timedMoves || facts.black.timedMoves) panels.add("time");
-    if (facts.samples.some(row => row.pawns !== undefined || row.mate !== undefined || row.wdl) || analysis.sesse?.pawns !== undefined || analysis.leela?.wdl)
+    if (facts.samples.some(row => row.pawns !== undefined || row.mate !== undefined || row.tablebase || row.wdl) ||
+        analysis.sesse?.pawns !== undefined || analysis.sesse?.tablebase || analysis.leela?.wdl)
       panels.add("history");
     const emphasis = now < s.emphasizeUntil;
     const settling = panels.has("comparison") && (now - s.rootAt < s.profile.settleMs || (now - s.rootAt < s.profile.provisionalMs && !Object.values(analysis).some(a => a?.progress?.ready)));

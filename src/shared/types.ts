@@ -152,7 +152,10 @@ export interface OnlyMove {
   gap: number;
 }
 
+export type TablebaseOutcome = "white" | "draw" | "black";
+
 export interface LiveAnalysis {
+  tablebase?: TablebaseOutcome;
   onlyMove?: OnlyMove;
   leelaOneMillionWdl?: [number, number, number];
   line: string[];
@@ -217,6 +220,7 @@ export interface RecapSide extends GameNumbers {
 }
 
 export interface RecapSample {
+  tablebase?: TablebaseOutcome;
   mate?: number;
   label: string;
   mover?: "w" | "b";
@@ -250,11 +254,14 @@ export type ProgrammeGame = Omit<CatalogueGame, "binding" | "startFen">;
 
 /** Player columns follow game one's colour order throughout the match. */
 export interface MatchRecap {
+  /** Current match points in player order once the released results establish the standings. */
+  standings?: [number, number];
   players: [CataloguePlayer, CataloguePlayer];
   games: {
     order: number;
     whiteId: string;
     result: GameSummary["result"];
+    accuracySource?: "sesse";
     accuracy: [number | null, number | null];
     analysed: [number, number];
     moves: [number, number];

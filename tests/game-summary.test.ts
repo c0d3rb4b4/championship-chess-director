@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Chess } from "chess.js";
 import { loadCatalogue, parseCatalogue } from "../src/server/catalogue.js";
-import { BindingError, decodeGameSummary, fetchGameSummary } from "../src/server/game-summary.js";
+import { BindingError, decodeBoundGame, decodeGameSummary, fetchGameSummary } from "../src/server/game-summary.js";
 import type { CatalogueGame } from "../src/shared/catalogue.js";
 
 const catalogue = loadCatalogue();
@@ -79,6 +79,14 @@ test("rejects identity changes, ambiguous chapters, malformed results, illegal m
   assert.throws(() => decodeGameSummary({...selected, binding: null}, valid), BindingError);
 });
 
+test("adjacent broadcast comments preserve the clock and strict legal mainline", () => {
+  const body = pgn(selected, "1. d4 { [%clk 1:59:48] } { Annotations; from the broadcast } { Also analysed } (1. e4 e5) d5 *");
+  const record = decodeBoundGame(selected, body);
+  assert.deepEqual(record.moves, ["d4", "d5"]);
+  assert.equal(record.elapsed?.[0].elapsedMs, 12_000);
+  assert.throws(() => decodeBoundGame(selected, body.replace("d5 *", "Qh4 *")), BindingError);
+});
+
 test("strict replay starts at the verified custom FEN", () => {
   const fen = "8/8/8/8/8/2K5/8/k7 b - - 0 14";
   const game = { ...selected, startFen: fen };
@@ -96,7 +104,7 @@ test("transport outage and identity rejection are distinct", async () => {
 });
 
 test("cold-join clock evidence binds the running side, both anchors and the exact played position", async () => {
-  const { decodeBoundGame, gamePosition, fetchThinkTime } = await import("../src/server/game-summary.js");
+  const { gamePosition, fetchThinkTime } = await import("../src/server/game-summary.js");
   const decoded = decodeBoundGame(selected, pgn(selected, "1. d4 {[%clk 1:59:48]} d5 {[%clk 1:59:42]} *"));
   const position = gamePosition(selected, decoded, 0), binding = selected.binding!;
   assert.deepEqual(position.elapsed?.map(row => row.elapsedMs), [12000, 18000]);
