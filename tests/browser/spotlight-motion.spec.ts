@@ -49,21 +49,21 @@ async function sampleMotion(page: Page, fractions?: number[], holdAt?: number) {
     function readPose() {
       const board = programme.querySelector('[data-testid="actual-board"]')!;
       const actual = board.getBoundingClientRect();
-      const black = programme.querySelector('.player[data-side="b"]')!.getBoundingClientRect();
-      const white = programme.querySelector('.player[data-side="w"]')!.getBoundingClientRect();
+      const black = programme.querySelector('.score-player[data-side="b"]')!.getBoundingClientRect();
+      const white = programme.querySelector('.score-player[data-side="w"]')!.getBoundingClientRect();
       const bar = programme.querySelector(".board-evaluation")!.getBoundingClientRect();
       if (Math.abs(bar.top - actual.top) > .03 || Math.abs(bar.bottom - actual.bottom) > .03 ||
           Math.abs((actual.left - bar.right) / actual.width - 8 / 768) > .001) throw Error("Evaluation bar detached from actual board");
-      const playersAligned = [black, white].every(row =>
-        Math.abs(row.left - actual.left) < .02 && Math.abs(row.right - actual.right) < .02) &&
-        black.bottom < actual.top && white.top > actual.bottom;
+      const playersAligned = Math.abs(black.top - white.top) < 1 && white.right < black.left && white.top >= actual.bottom;
       if (programme.parentElement?.dataset.orientation === "portrait") {
+        const canvas = programme.getBoundingClientRect();
+        if (white.left < canvas.left || black.right > canvas.right) throw Error("The scoreboard crossed the edge of the portrait canvas");
         const score = programme.querySelector(".board-eval-readout")!.getBoundingClientRect();
         const clock = programme.querySelector('[data-clock="b"]')!.getBoundingClientRect();
         if (score.left < clock.right && score.right > clock.left && score.top < clock.bottom && score.bottom > clock.top)
           throw Error("The moving evaluation crossed a player clock");
         const mast = programme.querySelector(".programme-header")!.getBoundingClientRect();
-        for (const label of programme.querySelectorAll('.player[data-side="b"] :is(.player-name,strong), .board-eval-readout')) {
+        for (const label of programme.querySelectorAll('.score-player[data-side="b"] :is(.player-name,strong), .board-eval-readout')) {
           if (label.getBoundingClientRect().top < mast.bottom)
             throw Error("A moving board label crossed the game header");
         }
@@ -135,8 +135,8 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 108
     const originalBoard = await actual.elementHandle();
     const clockStrip = page.locator(".actual-game .players");
     const clocks = await clockStrip.boundingBox();
-    const played = page.locator(".played-moves");
-    const initialMoves = await played.textContent();
+    const names = page.locator(".match-strip .player-name");
+    const initialNames = await names.allTextContents();
     const { poses: [normal] } = await sampleMotion(page);
 
     await send(director.advanceTo(demo.spotlightAtMs));
@@ -175,7 +175,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 108
     expect((await sampleMotion(page)).poses[0].actual).toEqual(normal.actual);
     expect(await originalBoard!.evaluate(board => board.isConnected)).toBe(true);
     expect(await clockStrip.boundingBox()).toEqual(clocks);
-    await expect(played).toHaveText(initialMoves!);
+    await expect(names).toHaveText(initialNames);
     await expect(actual).toHaveAttribute("data-fen", initial.actual.fen);
   });
 }

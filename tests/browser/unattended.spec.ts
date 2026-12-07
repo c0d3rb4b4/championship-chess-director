@@ -38,14 +38,19 @@ for (const feeds of ["pgn","sesse","leela","both"] as Feeds[]) test(`unattended 
       if (t <= 6000) { app.engine(t + 1); s = await app.tick(t + 1000); }
       const {scene, panel} = s.live!;
       await Promise.all(views.map(v => expect(v).toHaveAttribute("data-instance", scene.instance)));
+      if (t === 0) for (const view of views) {
+        await expect(view.locator(".match-points")).toHaveText(["0", "0"]);
+        await expect(view.locator(".match-meta b")).toHaveText("Game 1 of 2");
+        await expect(view.locator(".score-player").first()).toContainText(app.game.white.name);
+      }
       if (scene.kind === "spotlight") {
         await Promise.all(views.map(v => expect(v.locator(".analysis-board")).toHaveAttribute("data-frame", String(scene.frameIndex))));
         expect(await key(views[0])).toEqual(await key(views[1]));
       } else if (scene.kind === "thinking") panels.add(panel);
       if (video && t === 44000) {
-        for (const v of views) await expect(v.locator("[data-think-time]")).toHaveText("00:00:44");
+        for (const v of views) await expect(v.locator("[data-think-time]")).toHaveText("0:44");
         await app.tick(t + 2000);
-        for (const v of views) await expect(v.locator("[data-think-time]")).toHaveText("00:00:45");
+        for (const v of views) await expect(v.locator("[data-think-time]")).toHaveText("0:45");
       }
       if (video && t === 79000) {
         for (const v of views) await expect(v.locator(".variation-head strong")).toHaveText(/^[+−-]?\d+\.\d{2}$/);
@@ -157,7 +162,7 @@ for (const delay of [0,60000]) test(`all released in-play graphics yield on both
       const kind = label === "entrance" || label === "PV step" ? "spotlight" : label === "emphasis" ? "actual-move" : "thinking";
       expect(prior.scene.kind, label).toEqual(kind);
       if (kind === "thinking" && label !== "exit") expect(prior.panel).toBe(label);
-      await Promise.all(views.map(v => expect(v.locator(".played-moves b")).toHaveText(["e4","e5"])));
+      await Promise.all(views.map(v => expect(v.getByTestId("actual-board")).toHaveAttribute("aria-label", /e5$/)));
       if (label === "entrance" || label === "exit")
         expect(await views[0].locator(".actual-game").evaluate(el => el.getAnimations().some(a => a.playState === "running")),label).toBe(true);
       const film = !delay && label === "entrance";
@@ -181,8 +186,8 @@ for (const delay of [0,60000]) test(`all released in-play graphics yield on both
       const release = Date.now(); await app.tick(root+eligible);
       const paints = await Promise.all(views.map(async v => {
         await expect(v.getByTestId("actual-board")).toHaveAttribute("data-fen",expected.fen());
-        await expect(v.locator(".played-moves b")).toHaveText(["e4","e5","Nf3"]);
-        await expect(v.locator(".event")).toContainText("Black to move");
+        await expect(v.getByTestId("actual-board")).toHaveAttribute("aria-label", /Nf3$/);
+        await expect(v.locator(".score-player.running")).toHaveAttribute("data-side", "b");
         await expect.poll(()=>v.evaluate(()=>Number(document.documentElement.dataset.firstPaint))).toBeGreaterThan(0);
         const [paint, stale] = await v.evaluate(()=>[Number(document.documentElement.dataset.firstPaint),Number(document.documentElement.dataset.staleFrames)]);
         expect(stale).toBe(0); return paint-release;
@@ -226,7 +231,7 @@ test("operator overrides persist and a second take inherits the imported cadence
     app.score(["e4","e5"]); await app.tick(1000);
     await expect(preview.getByTestId("actual-board")).toHaveCount(0);
     await page.getByRole("button",{name:"Resume programme"}).click();
-    await expect(preview.locator(".played-moves b")).toHaveText(["e4","e5"]);
+    await expect(preview.getByTestId("actual-board")).toHaveAttribute("aria-label", /e5$/);
     await take(page,app.base,app.game.id);
     await page.reload();
     await page.locator("#direction-controls summary").click();
@@ -253,7 +258,7 @@ test("the stats timer and ten-second move cue follow release, refresh and a seco
     for (const view of views) await expect(view).not.toHaveAttribute("data-move-cue","");
     app.score(["e4","e5"]); await app.tick(73000);
     await app.tick(132999);
-    await expect(views[0].locator(".played-moves b")).toHaveText(["e4"]);
+    await expect(views[0].getByTestId("actual-board")).toHaveAttribute("aria-label", /e4$/);
     await expect(views[0]).not.toHaveAttribute("data-move-cue","");
     await mkdir(directory + "/../videos",{recursive:true});
     await pages[1].screencast.start({path:directory + "/../videos/auto-move-cue-720p.webm",size:pages[1].viewportSize()!});
@@ -266,7 +271,7 @@ test("the stats timer and ten-second move cue follow release, refresh and a seco
     await advance(0);
     for (const view of views) {
       await expect(view).toHaveAttribute("data-move-cue","");
-      await expect(view.locator(".played-moves b")).toHaveText(["e4","e5"]);
+      await expect(view.getByTestId("actual-board")).toHaveAttribute("aria-label", /e5$/);
       expect(await progress(view)).toBeLessThan(.22);
     }
     const pulse = views[1].locator(".move-cue-ring");
@@ -290,10 +295,10 @@ test("the stats timer and ten-second move cue follow release, refresh and a seco
     app.score(["e4","e5","Nf3"]); await app.tick(144000);
     app.score(["e4","e5","Nf3","Nc6"]); await app.tick(147000);
     await app.tick(204000); await app.tick(206000);
-    await expect(views[0].locator(".played-moves b")).toHaveText(["e4","e5","Nf3"]);
+    await expect(views[0].getByTestId("actual-board")).toHaveAttribute("aria-label", /Nf3$/);
     expect(await progress(views[0])).toBeGreaterThan(.25);
     await app.tick(207000);
-    await expect(views[0].locator(".played-moves b")).toHaveText(["e4","e5","Nf3","Nc6"]);
+    await expect(views[0].getByTestId("actual-board")).toHaveAttribute("aria-label", /Nc6$/);
     expect(await progress(views[0])).toBeLessThan(.22);
     await app.tick(216000); await expect(views[0]).toHaveAttribute("data-move-cue","");
     await app.tick(217000); await expect(views[0]).not.toHaveAttribute("data-move-cue","");

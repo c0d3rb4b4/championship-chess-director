@@ -219,13 +219,8 @@ p {
 .variation-rail ol { display: grid; grid-template-columns: 1fr 1fr; margin: 0; padding: 12px 20px 20px; list-style: none; }
 .variation-rail li { padding: 19px 14px; font-size: 34px; font-weight: 650; border-bottom: 1px solid var(--rule); }
 .variation-rail li.current { color: var(--ink); background: var(--paper); box-shadow: inset 6px 0 var(--red); }
-.played-moves { position: absolute; inset: auto 48px 14px; height: 46px; border-top: 2px solid var(--rule); display: flex; align-items: center; gap: 26px; }
-.played-moves h2 { flex-shrink: 0; font: 750 24px var(--display); text-transform: uppercase; }
-.played-moves ol { display: flex; margin: 0; padding: 0; list-style: none; }
-.played-moves li { display: flex; align-items: baseline; gap: 14px; padding: 0 24px; border-left: 1px solid var(--rule); font-size: 30px; }
-.played-moves li span { color: var(--quiet); font-size: 22px; }
 .connection-banner { position: absolute; inset: auto 48px 14px; height: 46px; display: grid; place-content: center; background: var(--red); color: white; font-size: 26px; font-weight: 700; }
-.programme-header, .played-moves, .connection-banner { z-index: 3; }
+.programme-header, .connection-banner { z-index: 3; }
 /* The operator is a separate, responsive control surface. */
 .operator-page {
   background: #121212;
@@ -605,27 +600,6 @@ p {
 .board-evaluation:has(i) { background: #20201f; }
 .board-evaluation i { position: absolute; bottom: 0; width: 100%; background: var(--paper); }
 .board-evaluation::after { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px solid #888; }
-.board-eval-readout {
-  position: absolute; bottom: calc(100% + 9px); right: -1px;
-  display: grid; justify-items: center; gap: 1px;
-  width: max-content; min-width: calc(100% + 2px); padding: 3px 2px;
-  background: #282827; color: #fff; font: 700 21px/1 var(--display); white-space: nowrap;
-}
-/* Keep the source and value within the same column as the vertical scale. */
-#app[data-orientation="landscape"] .board-eval-readout {
-  inset-inline: -1px; bottom: calc(100% + 4px);
-  width: auto; min-width: 0; padding: 4px 2px;
-  border: 1px solid var(--rule); text-align: center;
-  container-type: inline-size;
-}
-#app[data-orientation="landscape"] .board-eval-readout b {
-  font-size: min(21px, calc(190cqi / var(--score-length)));
-  line-height: 1;
-}
-.board-eval-source { font-size: 16px; }
-#app[data-orientation="landscape"] .board-eval-source { font-size: 14px; color: var(--quiet); }
-.rail-unit { display: none; }
-
 /* After Dark keeps the programme geometry and changes only its visual treatment. */
 .programme[data-theme="after-dark"] {
   --paper: #f7f1ff;
@@ -732,20 +706,7 @@ p {
   .programme:has(:is(.music-bubble, .music-enable):not([hidden])) .programme-header { top: 59px; }
 }
 
-/* Both clocks and the active move stay in the same place across programme cuts. */
-.match-strip {
-  position: absolute; inset: auto 48px 10px auto; width: 930px; height: 80px;
-  display: grid; grid-template-columns: 1.1fr repeat(3, 1fr); gap: 18px; align-items: center;
-  border-top: 2px solid var(--rule); font-family: var(--display); font-variant-numeric: tabular-nums;
-}
-.match-strip > div { min-width: 0; }
-.match-strip span { display: block; color: var(--quiet); font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.match-strip strong { display: block; font-size: 36px; line-height: 1.12; letter-spacing: -.04em; }
-.match-strip .on-move strong, .move-clock strong, .local-score { color: var(--theme-secondary, var(--paper)); }
-.match-strip .match-meta b { font-size: 26px; }
-.programme:has(.match-strip) .played-moves { right: 1002px; height: 52px; gap: 10px; }
-.programme:has(.match-strip) .played-moves li { padding-inline: 9px; gap: 6px; }
-.programme:has(.match-strip) .played-moves ol { min-width: 0; white-space: nowrap; }
+.local-score { color: var(--theme-secondary, var(--paper)); }
 .time-graphic { padding: 22px 30px; font-family: var(--display); background: var(--theme-panel, #1c1c1b); }
 .time-graphic > header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .venue-time { color: var(--quiet); font-size: 26px; font-variant-numeric: tabular-nums; }
@@ -779,21 +740,12 @@ p {
 #local-engine p { color: var(--quiet); }
 
 #app[data-orientation="portrait"] {
-  .programme:has(.match-strip) .played-moves { inset: auto 48px 126px; height: 64px; }
-  .programme:has(.match-strip) .played-moves li { padding: 0 8px; }
-  .programme:has(.match-strip) .panel-timer { inset: auto 48px 196px; }
-  .match-strip { inset: auto 48px 18px; width: auto; height: 112px; grid-template-columns: repeat(3,minmax(0,1fr)); }
-  .match-strip .match-meta { position: absolute; bottom: calc(100% + 0px); right: 0; text-align: right; max-width: 36%; }
-  .match-strip .match-meta b { font-size: 30px; }
-  .match-strip .match-meta span { font-size: 29px; }
   .programme:has(.paired-engine) { --board-side: 674px; --board-left: 206px; }
   .programme:has(.paired-engine .local-score) { --board-side: 642px; --board-left: 228px; }
-  .match-strip span { font-size: 36px; }
-  .match-strip strong { font-size: 56px; }
-  .programme:has(.match-strip) .analysis-region { width: 680px; left: 200px; top: 958px; }
-  .programme:has(.time-graphic) { --board-side: 576px; --board-left: 270px; }
+  .programme:has(.match-strip) .analysis-region { width: 680px; left: 200px; top: 1010px; }
+  .programme:has(.time-graphic) { --board-side: 672px; --board-left: 230px; }
   .programme:has(.time-graphic, .paired-engine .local-score) .event p { right: 0; }
-  .comparison-panel:has(.time-graphic) { top: calc(anchor(--actual bottom) + 16px); }
+  .comparison-panel:has(.time-graphic) { top: calc(anchor(--scoreboard bottom) + 16px); }
   .time-graphic { padding: 8px 0; background: transparent; }
   .time-graphic h2, .think-table caption { font-size: 46px; }
   .time-graphic .recap-time-totals { margin-top: 4px; }
@@ -810,3 +762,59 @@ p {
   .phone-engine table:has(.local-score) thead th { width: auto; font-size: 34px; height: auto; }
   .paired-engine table:has(.local-score) tbody :is(th,td) { width: auto; font-size: 42px; }
 }
+
+/* The number sits in the larger half of the rail, including on mini and replay boards. */
+#app .board-evaluation { overflow: hidden; }
+#app .board-evaluation:has(i) { background: #26282e; }
+#app .board-evaluation i { background: #f2f2ec; }
+#app .board-eval-readout {
+  position: absolute; inset: 8px 0 auto; z-index: 1; display: flex; gap: .28em;
+  align-items: center; width: 100%; writing-mode: vertical-rl; transform: rotate(180deg);
+  color: #fff; background: transparent; font: 750 27px/1 var(--display); white-space: nowrap;
+}
+#app .board-evaluation[data-label-end="white"] .board-eval-readout { inset: auto 0 8px; color: #161920; }
+.board-eval-source { font-size: .67em; letter-spacing: .05em; }
+.match-strip {
+  display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  align-items: stretch; margin: 10px 0 0 -60px; font: 600 26px/1.05 var(--display);
+  font-variant-numeric: tabular-nums; color: var(--paper); background: #181b23;
+  border-block: 2px solid var(--rule);
+}
+.score-player { min-width: 0; display: flex; align-items: stretch; }
+.score-player[data-side="b"], .score-player[data-side="b"] .player-card { flex-direction: row-reverse; text-align: right; }
+.match-points { display: grid; place-items: center; min-width: 1.3em; padding-inline: .12em; font-size: 1.2em; }
+.player-card { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: .3em; padding: .45em .4em; background: #e4e6eb; color: #14171c; }
+.score-player[data-side="b"] .player-card { background: #303541; color: #fff; }
+.match-strip .player-name { font: 650 1em/1.04 var(--display); white-space: normal; overflow-wrap: anywhere; }
+.match-strip .player-name i { display: inline-block; width: .48em; height: .48em; margin-right: .23em; border: 1px solid #676c79; background: white; vertical-align: .1em; }
+.score-player[data-side="b"] .player-name i { background: #101218; border-color: #b0b3bd; }
+.match-strip [data-clock] { white-space: nowrap; font: 720 1.32em/1.1 var(--display); }
+.programme:not(:has(.connection-banner:not([hidden]))) .running [data-clock] {
+  text-decoration: underline; text-decoration-color: #df3d36; text-underline-offset: .12em; text-decoration-thickness: .08em;
+}
+.programme:not(:has(.connection-banner:not([hidden]))) .running [data-clock]::before { content: ""; display: inline-block; width: .22em; height: .22em; margin-right: .14em; border-radius: 50%; background: #ea4740; vertical-align: .23em; }
+.match-meta { display: grid; place-content: center; gap: .1em; padding: .3em .46em; text-align: center; white-space: nowrap; }
+.match-meta :is(b,span) { font: 630 .68em/1.1 var(--display); color: #d7dbe6; }
+.match-meta strong { font-size: .98em; }
+#app[data-orientation="landscape"] .mini-actual .match-strip { font-size: 31px; }
+#app[data-orientation="landscape"] .mini-actual .player-card { flex-direction: column; align-items: flex-start; }
+#app[data-orientation="landscape"] .mini-actual [data-side="b"] .player-card { align-items: flex-end; }
+#app[data-orientation="portrait"] {
+  --rail-width: 54px;
+  .large-actual { top: 166px; }
+  .match-strip { position: absolute; z-index: 2; anchor-name: --scoreboard; inset: calc(186px + var(--board-side)) 32px auto; font-size: 48px; margin: 0; }
+  .player-card { flex-direction: column; align-items: flex-start; justify-content: center; gap: .12em; padding: .24em .2em; }
+  .score-player[data-side="b"] .player-card { flex-direction: column; align-items: flex-end; }
+  .match-points { min-width: 1.15em; font-size: .94em; }
+  .match-meta { padding-inline: .35em; }
+  .match-meta :is(b,span) { font-size: .73em; }
+  .board-eval-readout { font-size: 48px; }
+  .board-eval-source { font-size: 41px; }
+  .mini-actual + .match-strip { top: 780px; }
+  .programme:has(.match-strip) .panel-timer { inset: auto 48px 30px; }
+}
+.match-meta strong::before { content: "◷"; margin-right: .18em; font-size: .75em; }
+#app[data-orientation="landscape"] .board-eval-readout {
+  writing-mode: horizontal-tb; transform: none; flex-direction: column; gap: 2px; container-type: inline-size;
+}
+#app[data-orientation="landscape"] .board-eval-readout b { font-size: min(22px, calc(192cqi / var(--score-length))); }

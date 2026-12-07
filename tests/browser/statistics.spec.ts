@@ -30,7 +30,7 @@ test("ordinary panels fit both broadcast sizes with typical, missing and extende
         await page.setViewportSize({width: height*16/9,height});
         await expect(page.getByTestId("actual-board")).toBeInViewport({ratio:.999});
         await expect(page.locator(".players")).toBeInViewport({ratio:.999});
-        await expect(page.locator(".played-moves")).toBeInViewport({ratio:.999});
+        await expect(page.locator(".match-strip")).toBeInViewport({ratio:.999});
         {
           const card = page.locator(`[data-panel="${panel}"]`);
           await expect(card).toBeVisible();
@@ -124,9 +124,10 @@ test("the live tip, cumulative clock and longest thinks follow the released turn
     await send({ ...s, sequence: ++s.sequence });
     await expect(total).toHaveText("01:07:15");
     await expect(tip).not.toHaveAttribute("transform", first!);
-    await expect(page.locator(".match-strip [data-think-time]")).toHaveText("00:25:45");
-    const ranking = (await table.boundingBox())!, footer = (await page.locator(".played-moves").boundingBox())!;
-    expect(ranking.y + ranking.height).toBeLessThan(footer.y);
+    await expect(page.locator(".match-strip [data-think-time]")).toHaveText("25:45");
+    const ranking = (await table.boundingBox())!, footer = (await page.locator(".match-strip").boundingBox())!;
+    if (size.width < size.height) expect(footer.y + footer.height).toBeLessThan(ranking.y);
+    else expect(footer.x + footer.width).toBeLessThan(ranking.x);
     await expect(page.locator(".venue-time")).toHaveText(/\d\d:\d\d:\d\d UTC/);
     delete s.thinkMs;
     await send({ ...s, sequence: ++s.sequence });

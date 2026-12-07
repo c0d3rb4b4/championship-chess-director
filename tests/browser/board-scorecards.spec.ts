@@ -4,7 +4,7 @@ import { Director } from "../../src/server/director.js";
 import { demo } from "../../src/server/fixtures.js";
 import { programmeStream } from "./programme-stream.js";
 
-test("capture board-side player rows and both evaluation bars", { tag: "@review-captures" }, async ({ page }) => {
+test("both players share a scoreboard beneath the board in both landscape scenes", { tag: "@review-captures" }, async ({ page }) => {
   const dir = "test-results/provider-screenshots/scorecards";
   await mkdir(dir, { recursive: true });
   const director = new Director();
@@ -21,11 +21,10 @@ test("capture board-side player rows and both evaluation bars", { tag: "@review-
   const leela = page.locator(".leela .wdl");
   await expect(black).toContainText(demo.black);
   await expect(white).toContainText(demo.white);
-  for (const [row, country] of [[black, demo.blackCountry], [white, demo.whiteCountry]] as const) {
-    await expect.poll(() => row.getByRole("img", { name: country }).evaluate(
-      img => (img as HTMLImageElement).naturalWidth,
-    )).toBeGreaterThan(0);
-  }
+  await expect(page.locator(".match-points")).toHaveText(["0", "0"]);
+  await expect(page.locator(".match-meta")).toContainText("Game 1 of 1");
+  await expect(white.locator("[data-clock]")).toHaveCSS("text-decoration-line", "underline");
+  await expect(black.locator("[data-clock]")).toHaveCSS("text-decoration-line", "none");
   await expect(stockfish).toHaveAttribute("style", `width:${50 + comparison.engines[0].pawns! * 10}%`);
   await expect(leela.locator(".wdl-values > div")).toHaveText([/White win\s*30%/, /Draw\s*50%/, /Black win\s*20%/]);
   await expect(page.locator(".leela-eval")).toContainText("0.55 / 1");
@@ -45,17 +44,15 @@ test("capture board-side player rows and both evaluation bars", { tag: "@review-
       for (const row of [black, white]) {
         await expect(row).toBeInViewport({ ratio: .999 });
         const bounds = (await row.boundingBox())!;
-        expect(bounds.x).toBeCloseTo(board.x, 1);
-        expect(bounds.width).toBeCloseTo(board.width, 1);
+        expect(bounds.y).toBeGreaterThanOrEqual(board.y + board.height);
       }
-      const readout = page.locator(".board-eval-readout");
-      await expect(readout).toBeInViewport({ ratio: .999 });
-      const label = (await readout.boundingBox())!;
-      expect(label.y + label.height).toBeLessThan(board.y);
+      const label = (await page.locator(".board-eval-readout").boundingBox())!;
+      expect(label.y).toBeGreaterThanOrEqual(board.y);
+      expect(label.y + label.height).toBeLessThanOrEqual(board.y + board.height);
       expect(label.x + label.width).toBeLessThan(board.x);
-      const top = (await black.boundingBox())!;
-      expect(top.y + top.height).toBeLessThan(board.y);
-      expect((await white.boundingBox())!.y).toBeGreaterThan(board.y + board.height);
+      const left = (await white.boundingBox())!, right = (await black.boundingBox())!;
+      expect(left.x + left.width).toBeLessThan(right.x);
+      expect(left.y).toBeCloseTo(right.y, 1);
       await page.screenshot({ path: `${dir}/${scene}-${height}.png` });
     }
   }
@@ -77,7 +74,7 @@ test("capture board-side player rows and both evaluation bars", { tag: "@review-
   await page.screenshot({ path: dir + "/demo-exd4-720.png" });
 });
 
-test("an equal evaluation splits at rank four with the readout above the board", { tag: "@review-captures" }, async ({ page }) => {
+test("an equal evaluation splits at rank four with the readout inside the light half", { tag: "@review-captures" }, async ({ page }) => {
   const snapshot = { ...new Director().advanceTo(6000), theme: "pulse" };
   const stockfish = snapshot.engines.find(engine => engine.id === "sesse")!;
   stockfish.pawns = 0;
@@ -138,22 +135,20 @@ test("evaluation readout aligns with the rail in landscape and portrait", { tag:
       const squares = (await board.boundingBox())!;
       expect(track.y).toBeCloseTo(squares.y, 1);
       expect(track.height).toBeCloseTo(squares.height, 1);
-      expect(label.x).toBeCloseTo(track.x, 1);
-      expect(label.y + label.height).toBeLessThan(squares.y);
-      if (portrait) {
-        const turn = (await page.locator(".event p").boundingBox())!;
-        expect(label.x + label.width).toBeLessThan(turn.x);
-        expect(turn.x + turn.width).toBeCloseTo(squares.x + squares.width, 1);
-      } else {
-        expect(label.width).toBeCloseTo(track.width, 1);
-        const text = await readout.locator("b").evaluate(node => {
-          const range = document.createRange();
-          range.selectNodeContents(node);
-          return range.getBoundingClientRect().toJSON();
-        });
-        expect(text.left).toBeGreaterThanOrEqual(track.x);
-        expect(text.right).toBeLessThanOrEqual(track.x + track.width);
-      }
+      expect(label.x).toBeGreaterThanOrEqual(track.x);
+      expect(label.x + label.width).toBeLessThanOrEqual(track.x + track.width + .01);
+      expect(label.y).toBeGreaterThanOrEqual(track.y);
+      expect(label.y + label.height).toBeLessThanOrEqual(track.y + track.height);
+      const light = score === "+1.37";
+      await expect(rail).toHaveAttribute("data-label-end", light ? "white" : "black");
+      await expect(readout).toHaveCSS("color", light ? "rgb(22, 25, 32)" : "rgb(255, 255, 255)");
+      const text = await readout.locator("b").evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect().toJSON();
+      });
+      expect(text.left).toBeGreaterThanOrEqual(track.x);
+      expect(text.right).toBeLessThanOrEqual(track.x + track.width);
       if (score === "+1.37") await page.screenshot({
         path: `test-results/provider-screenshots/scorecards/rail-${width}x${height}.jpg`, quality: 93,
       });

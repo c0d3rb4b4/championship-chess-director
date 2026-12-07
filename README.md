@@ -72,7 +72,7 @@ The server polls the selected Lichess chapter every 15 seconds, backs off after 
 
 A finished selection shows the final position for 30 seconds, then loops Game in numbers, any supported time and evaluation pages, and a labelled replay of the accepted moves. Cold archives and games that finish on air share this rundown. Viewers who join or reconnect see the current page and replay position.
 
-Both player clocks and the current move timer sit in the bottom match strip. The time-used graph includes the ongoing think when the feed supplies a running clock. Its leading point pulses, and the longest-thinks table ranks the five longest observed moves, including the current one if it qualifies.
+The scoreboard beneath the live board shows each player’s name, clock and match points. A red dot and underline mark the active clock. The centre shows the game count, move number and current think. Match points come from verified results for earlier rounds and show a dash until every result clears the broadcast delay. The time-used graph includes the ongoing think when the feed supplies a running clock. Its leading point pulses, and the longest-thinks table ranks the five longest observed moves, including the current one if it qualifies.
 
 Under **Local Stockfish** in `/operator`, set the target depth (6–32 plies) and maximum search time (1–60 seconds per position). The defaults are depth 12 and five seconds. The server starts on the released candidates and upcoming variation positions while other panels are playing, gives each a quick score, then deepens the searches. Both outputs share the results. **Local SF** is measured from White’s perspective. A new position cancels superseded analysis. Settings carry across games and server restarts.
 

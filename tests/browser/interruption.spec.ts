@@ -8,7 +8,7 @@ async function captureScene(page: Page, scene: string): Promise<void> {
   await page.screenshot({ path: `docs/evidence/programme-${scene}-1080.png` });
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(page.getByTestId("actual-board")).toBeInViewport({ ratio: 0.999 });
-  await expect(page.locator(".played-moves")).toBeInViewport({ ratio: 0.999 });
+  await expect(page.locator(".match-strip")).toBeInViewport({ ratio: 0.999 });
   await page.screenshot({ path: `docs/evidence/programme-${scene}-720.png` });
   await page.setViewportSize({ width: 1920, height: 1080 });
 }
@@ -58,10 +58,9 @@ test("two programme viewers receive the played position immediately and highligh
   await expect(outcomes.locator(".wdl-values > div")).toHaveText([
     /White win\s*30%/, /Draw\s*50%/, /Black win\s*20%/,
   ]);
-  const played = programme.locator(".played-moves");
-  await expect(played).toContainText("h6");
-  await expect(played).not.toContainText("d4");
-  // Public output reserves the lower strip for the scoresheet.
+  await expect(programme.locator(".played-moves")).toHaveCount(0);
+  await expect(actual).toHaveAttribute("aria-label", /h6$/);
+  await expect(actual).not.toHaveAttribute("aria-label", /d4$/);
   await expect(programme.locator(".ticker")).toHaveCount(0);
   await captureScene(programme, "thinking");
   await page.setViewportSize({ width: 1440, height: 1050 });
@@ -100,7 +99,7 @@ test("two programme viewers receive the played position immediately and highligh
     0,
   );
   await expect(programme.locator(".variation-rail")).toContainText("d4");
-  await expect(played).not.toContainText("d4");
+  await expect(actual).not.toHaveAttribute("aria-label", /d4$/);
   await captureScene(programme, "variation");
   const second = await context.newPage();
   await second.goto("/programme");
@@ -166,8 +165,8 @@ test("two programme viewers receive the played position immediately and highligh
   await expect(
     programme.getByText("Updating for this position", { exact: true }),
   ).toBeVisible();
-  await expect(played.getByText("d4", { exact: true })).toHaveCount(1);
-  await expect(programme.locator(".event")).toContainText("Black to move");
+  await expect(actual).toHaveAttribute("aria-label", /d4$/);
+  await expect(programme.locator(".score-player.running")).toHaveAttribute("data-side", "b");
   await expect(programme.locator(".last-move strong")).toHaveText("10.d4");
   await expect(outcomes).toHaveCount(0);
   await expect(programme.locator(".board-evaluation b")).toHaveText("—");
@@ -213,9 +212,9 @@ test("two programme viewers receive the played position immediately and highligh
   await expect(leela.getByRole("rowheader", { name: "exd4" })).toBeVisible();
   await expect(actual).toHaveAttribute("data-fen", newFen!);
   await captureScene(programme, "both-return");
-  await expect(played).toContainText("exd4", { timeout: 16000 });
+  await expect(actual).toHaveAttribute("aria-label", /exd4$/, { timeout: 16000 });
   await expect(actual).not.toHaveAttribute("data-fen", newFen!);
-  await expect(output).toContainText("White to move");
+  await expect(programme.locator(".score-player.running")).toHaveAttribute("data-side", "w");
   await expect(sesse).toHaveCount(0);
   await expect(outcomes).toHaveCount(0);
 
@@ -256,10 +255,9 @@ test("reduced-motion spotlight cuts keep clocks in the match strip", async ({ pa
   const strip = viewer.locator(".actual-game .players");
   await expect(strip).toBeVisible();
   const bounds = await strip.boundingBox();
-  const played = viewer.locator(".played-moves");
-  const initialMoves = await played.textContent();
+  const names = viewer.locator(".match-strip .player-name");
+  const initialNames = await names.allTextContents();
   const clock = viewer.locator('.match-strip [data-clock="w"]');
-  const clockBounds = await clock.boundingBox();
   const initialClock = await clock.innerText();
   await expect(clock).not.toHaveText(initialClock);
   await expect(viewer.locator(".scene-enter")).toHaveCount(0);
@@ -270,13 +268,13 @@ test("reduced-motion spotlight cuts keep clocks in the match strip", async ({ pa
     programme.getAnimations({ subtree: true }).length)).toBe(0);
   const compactBoard = (await viewer.getByTestId("actual-board").boundingBox())!;
   const compactRows = (await strip.boundingBox())!;
-  expect(await clock.boundingBox()).toEqual(clockBounds);
+  expect((await clock.boundingBox())!.y).toBeGreaterThan(compactBoard.y + compactBoard.height);
   expect(compactRows.x).toBeCloseTo(compactBoard.x, 1);
   expect(compactRows.width).toBeCloseTo(compactBoard.width, 1);
   expect(compactRows.width).toBeLessThan(bounds!.width);
   await page.getByRole("button", { name: "Return to actual" }).click();
   await expect(viewer.getByTestId("analysis-board")).toHaveCount(0);
-  await expect(played).toHaveText(initialMoves!);
+  await expect(names).toHaveText(initialNames);
   await page.getByRole("button", { name: "Restart demo" }).click();
   await expect(page.locator("#command-status")).toContainText("Demo restarted");
   await page.getByRole("button", { name: "Cue variation" }).click();

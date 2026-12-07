@@ -94,9 +94,9 @@ test("capture in-play provider replay at both broadcast sizes", { tag: "@review-
     await send(current);
     await expect(board).toHaveAttribute("data-fen", current.actual.fen);
     await expect(page.locator(".connection-banner")).toBeHidden();
-    await expect(page.locator(".played-moves b")).toHaveText(time < 7 ? ["e4"] : ["e4", "e5"]);
-    await expect(page.locator('[data-clock="w"]')).toHaveText("00:09:58");
-    await expect(page.locator('[data-clock="b"]')).toHaveText(time < 7 ? "00:10:00" : "00:09:54");
+    await expect(board).toHaveAttribute("aria-label", time < 7 ? /e4$/ : /e5$/);
+    await expect(page.locator('[data-clock="w"]')).toHaveText("9:58");
+    await expect(page.locator('[data-clock="b"]')).toHaveText(time < 7 ? "10:00" : "9:54");
     for (const [source, san] of [["sesse", stockfish], ["leela", leela]]) {
       const candidates = page.locator("." + source + " tbody th");
       if (san) await expect(candidates).toHaveText([san]);
@@ -109,7 +109,7 @@ test("capture in-play provider replay at both broadcast sizes", { tag: "@review-
     for (const height of [1080, 720]) {
       await page.setViewportSize({ width: height * 16 / 9, height });
       await expect(board).toBeInViewport({ ratio: .999 });
-      await expect(page.locator(".played-moves")).toBeInViewport({ ratio: .999 });
+      await expect(page.locator(".match-strip")).toBeInViewport({ ratio: .999 });
       await page.screenshot({ path: dir + "/" + name + "-" + height + ".png" });
     }
   }

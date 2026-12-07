@@ -69,9 +69,9 @@ export function evaluationBar(score: string, pawns: number | undefined, turn: st
   const label = fallback?.score ?? (score === "—" ? "Awaiting evaluation" : score);
   const boardScore = fallback?.compactScore ?? fallback?.score ?? (score === "Tablebase draw" ? "Draw" : score);
   const fill = fallback?.whitePercent ?? share;
-  return `<aside class="board-evaluation" role="img" aria-label="${source} · ${scope} · ${metric}: ${e(label)}">
+  return `<aside class="board-evaluation" data-label-end="${fill !== undefined && fill >= 50 ? "white" : "black"}" role="img" aria-label="${source} · ${scope} · ${metric}: ${e(label)}">
     ${fill === undefined ? "" : `<i style="height:${fill}%"></i>`}
-    <span class="board-eval-readout" style="--score-length:${Math.max(1, boardScore.length)}"><span class="board-eval-source">${fallback ? "LC0" : "SF"}</span><b>${e(boardScore)}</b><small class="rail-unit">${fallback ? (fallback.compactScore ? "expected" : "1M eval") : pawns !== undefined ? "pawns" : fill === undefined ? "pending" : ""}</small></span></aside>`;
+    <span class="board-eval-readout" style="--score-length:${boardScore.length}"><span class="board-eval-source">${fallback ? "LC0" : "SF"}</span><b>${e(boardScore)}</b></span></aside>`;
 }
 export function archivedEvaluation(frame: BoardFrame, score: string | undefined, replay: boolean) {
   const pawns = score && /^[+−-]?\d+(?:\.\d+)?$/.test(score) ? Number(score.replace("−", "-")) : undefined;
@@ -101,12 +101,6 @@ function liveGame(s: RealProgramme, connected: boolean) {
   const final = summary.result;
   const recap = s.recap;
   const playback = recap?.replay;
-  const [, firstTurn, , , , firstMove] = position.startFen.split(" ");
-  const start = (Number(firstMove) - 1) * 2 + Number(firstTurn === "b");
-  const recent = position.moves.slice(-8).map((san, index, tail) => {
-    const ply = start + position.moves.length - tail.length + index;
-    return `<li><span>${Math.floor(ply / 2) + 1}${ply % 2 ? "…" : "."}</span>${e(san)}</li>`;
-  }).join("");
   const analysis = (["sesse", "leela"] as const).map(id => {
     const a = s.analysis?.[id];
     return a ? `<section class="live-engine"><h3>${id === "sesse" ? "Stockfish · Sesse" : "Leela · LCZero"}</h3>
@@ -128,7 +122,6 @@ function liveGame(s: RealProgramme, connected: boolean) {
         <h2>${e(final ? resultLabel(final) : lastMoveLabel(summary))}</h2>
         ${final ? `<p>Half-moves recorded <b>${summary.plies}</b></p>`
         : `<p>${summary.fen.split(" ")[1] === "w" ? "White" : "Black"} to move</p>`}</section>
-      ${recent ? `<section class="live-notation"><h3>Played moves</h3><ol>${recent}</ol></section>` : ""}
       ${analysis}`}
       ${s.interrupted && !recap ? '<p class="authority-gap">Game feed interrupted</p>' : ""}
     </article>${recap ? '<div class="panel-timer" aria-hidden="true" hidden><i></i></div>' : ""}<div class="connection-banner" ${connected ? "hidden" : ""}>CONNECTION INTERRUPTED</div></main>`;

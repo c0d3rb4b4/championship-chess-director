@@ -120,9 +120,8 @@ export function switchSpotlight(
   )!;
   const from = motion === "cut" ? undefined : board.getBoundingClientRect();
   const portrait = programme.parentElement?.dataset.orientation === "portrait";
-  const labels = from && portrait ? Array.from(actual.querySelectorAll<HTMLElement>(
-    ".player-identity, .board-eval-readout",
-  ), element => ({ element, before: element.getBoundingClientRect() })) : [];
+  const scoreStrip = portrait ? programme.querySelector<HTMLElement>(".match-strip") : null;
+  const scoreTop = from && scoreStrip ? scoreStrip.getBoundingClientRect().top : undefined;
   const leavingStart = pose(leaving);
   cutProgrammeMotion(leaving);
 
@@ -135,8 +134,9 @@ export function switchSpotlight(
   const position = actual.querySelector<HTMLElement>(".mini-position")!;
   position.hidden = !spotlight;
   if (!spotlight) programme.querySelector(".comparison-panel:not([data-departing])")?.remove();
-  actual.insertAdjacentHTML("afterend", incomingMarkup);
-  const incoming = actual.nextElementSibling as HTMLElement;
+  const anchor = scoreStrip ?? actual;
+  anchor.insertAdjacentHTML("afterend", incomingMarkup);
+  const incoming = anchor.nextElementSibling as HTMLElement;
   if (!from) {
     leaving.remove();
     return;
@@ -152,25 +152,16 @@ export function switchSpotlight(
   const line = (spotlight ? incoming : leaving).querySelector<HTMLElement>(".analysis-region")!;
   const outside = offstage(programme, line);
   if (canvasScale > 0 && to.width > 0) {
-    // The portrait player rows reflow when the board shrinks. Anchor the
-    // transform to the played squares, including on a mid-flight reversal.
+    // Anchor the transform to the played squares, including on a mid-flight reversal.
     const targetBoard = board.getBoundingClientRect();
     const ratio = from.width / targetBoard.width;
     const x = (from.left - to.left - (targetBoard.left - to.left) * ratio) / canvasScale;
     const y = (from.top - to.top - (targetBoard.top - to.top) * ratio) / canvasScale;
     const layoutWidth = actual.offsetWidth * canvasScale;
-    // Start each player label at its
-    // painted position and size, even when reversing a transition mid-flight.
-    for (const { element, before } of labels) {
-      const after = element.getBoundingClientRect();
-      const firstX = from.left + (after.left - targetBoard.left) * ratio;
-      const firstY = from.top + (after.top - targetBoard.top) * ratio;
-      const dx = (before.left - firstX) / (canvasScale * ratio);
-      const dy = (before.top - firstY) / (canvasScale * ratio);
-      animate(element, [
-        { transformOrigin: "top left", transform: `translate(${dx}px, ${dy}px) scale(${1 / ratio})` },
-        { transformOrigin: "top left", transform: "none" },
-      ], travel, startTime);
+    // The phone scoreboard spans the canvas and follows the board vertically at full size.
+    if (scoreStrip && scoreTop !== undefined) {
+      const dy = (scoreTop - scoreStrip.getBoundingClientRect().top) / canvasScale;
+      animate(scoreStrip, [{ transform: `translateY(${dy}px)` }, { transform: "none" }], travel, startTime);
     }
     if (portrait && spotlight) animate(actual.querySelector(".board-slug")!,
       [{ opacity: 0, offset: 0 }, { opacity: 0, offset: .66 }, { opacity: 1 }], travel, startTime);

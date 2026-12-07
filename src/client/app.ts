@@ -10,7 +10,7 @@ import { ProgrammeMusic } from "./programme-music.js";
 import { musicTransport } from "./programme-music-transport.js";
 import { clearProgrammeBackdrop, setBackdropAudio, setProgrammeBackdrop } from "./programme-backdrop.js";
 import { liveView, livePanel, type BoardProgramme } from "./live-view.js";
-import { recapLabels } from "./recap.js";
+import { points, recapLabels } from "./recap.js";
 import { statisticsPanel, updateTimeGraphic } from "./statistics.js";
 import { board, escape as e } from "./board.js";
 import { cutProgrammeMotion, interruptPanel, reducedMotion, revealPanel, switchSpotlight } from "./programme-motion.js";
@@ -52,26 +52,25 @@ function programmeAudioAvailable(s?: BroadcastSnapshot): boolean {
 function clock(ms?: number): string {
   if (ms === undefined) return "—";
   const sec = Math.ceil(Math.max(0, ms) / 1000);
-  return `${String(Math.floor(sec / 3600)).padStart(2, "0")}:${String(Math.floor((sec % 3600) / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+  const hours = Math.floor(sec / 3600);
+  const minutes = String(Math.floor(sec % 3600 / 60));
+  return (hours ? hours + ":" + minutes.padStart(2, "0") : minutes) + ":" + String(sec % 60).padStart(2, "0");
 }
 function shortTime(ms: number): string {
   return `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 }
-function player(s: BoardProgramme, side: "w" | "b"): string {
+function scoreboardPlayer(s: BoardProgramme, side: "w" | "b"): string {
   const white = side === "w";
   const name = white ? s.game.white : s.game.black;
-  const words = name.trim().split(/\s+/);
-  const displayName = isPortrait() && name.length > 18 && words.length > 1
-    ? [words[0][0] + ".", ...words.slice(1)].join(" ") : name;
-  const country = white ? s.game.whiteCountry : s.game.blackCountry;
-  const flag = country && /^[A-Z]{2}$/.test(country)
-    ? `<img class="player-flag" src="/flags/${country.toLowerCase()}.svg" alt="${country}">`
-    : "";
-  return `<div class="player${s.game.turn === side ? " running" : ""}" data-side="${side}" role="group" aria-label="${white ? "White" : "Black"}">
-      <span class="player-identity"><i class="player-piece" aria-hidden="true"></i>${flag}<span class="player-name" aria-label="${e(name)}">${e(displayName)}</span></span>
-
-    </div>`;
+  const colour = white ? "White" : "Black";
+  const running = s.game.turn === side && !s.real?.interrupted;
+  const score = s.real ? s.real.matchScore?.[white ? "white" : "black"] : 0;
+  return `<div class="score-player${running ? " running" : ""}" data-side="${side}" role="group" aria-label="${colour}">
+    <b class="match-points" aria-label="${e(name)} match score ${score === undefined ? "unavailable" : points(score)}">${score === undefined ? "—" : points(score)}</b>
+    <div class="player-card"><span class="player-name" title="${e(name)}"><i aria-hidden="true"></i>${e(name)}</span>
+      <strong data-clock="${side}" aria-label="${colour} clock${running ? ", thinking" : ""}"></strong></div></div>`;
 }
+
 function outcomeEstimate(values: [number, number, number], candidate?: string, paired = false): string {
   const labels = ["White win", "Draw", "Black win"];
   return `<div class="wdl" aria-label="Leela outcome estimate${candidate ? ` after ${e(candidate)}` : " for the current position"}">
@@ -121,48 +120,15 @@ function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, pair
   </section>`;
 }
 
-function playedMoves(s: BoardProgramme): string {
-  const moves = s.game.moves;
-  if (isPortrait()) {
-    // Bound by SAN length as well as ply count, retaining the side at the left edge.
-    const parts: string[] = [];
-    let used = 0;
-    for (let index = moves.length - 1; index >= 0 && parts.length < 4; index--) {
-      const ply = (s.startPly ?? 0) + index;
-      const prefix = `${Math.floor(ply / 2) + 1}${ply % 2 ? "…" : "."}`;
-      used += prefix.length + moves[index].length + 1;
-      if (used > 29 && parts.length) break;
-      parts.unshift(`<li><span>${prefix}</span><b>${e(moves[index])}</b></li>`);
-    }
-    return `<footer class="played-moves">${s.scene.kind === "spotlight" ? "<h2>Played</h2>" : ""}<ol>${parts.join("")}</ol></footer>`;
-  }
-  if (s.real) {
-    const tail = moves.slice(-6);
-    return `<footer class="played-moves"><h2>Played moves</h2><ol>${tail.map((san, i) => {
-      const ply = (s.startPly ?? 0) + moves.length - tail.length + i;
-      return `<li><span>${Math.floor(ply / 2) + 1}${ply % 2 ? "…" : "."}</span><b>${e(san)}</b></li>`;
-    }).join("")}</ol></footer>`;
-  }
-  const start = Math.max(0, (Math.ceil(moves.length / 2) - 3) * 2);
-  const pairs: string[] = [];
-  for (let i = start; i < moves.length; i += 2) {
-    pairs.push(`<li><span>${i / 2 + 1}.</span><b>${e(moves[i])}</b>${moves[i + 1] ? `<b>${e(moves[i + 1])}</b>` : ""}</li>`);
-  }
-  return `<footer class="played-moves"><h2>Played moves</h2><ol>${pairs.join("")}</ol></footer>`;
-}
-function matchStrip(s: BoardProgramme) {
-  const white = s.game.turn === "w";
+function matchStripContents(s: BoardProgramme) {
   const move = s.actual.fen.split(" ")[5];
-  const round = s.real?.scheduledGames ? `${s.game.round} of ${s.real.scheduledGames}` : s.game.round;
-  const sideClock = (side: "w" | "b") => `<div class="match-clock${s.game.turn === side ? " on-move" : ""}">
-    <span>${side === "w" ? "White" : "Black"} clock</span>
-    <strong data-clock="${side}"></strong></div>`;
-  return `<section class="match-strip" aria-label="Match clocks">
-    <div class="match-meta"><b>${e(round)}</b><span>${e(s.game.opening || s.game.event)}</span></div>
-    ${sideClock("w")}${sideClock("b")}
-    <div class="move-clock"><span>${white ? "White" : "Black"} think · ${e(move)}</span>
-      <strong data-think-time aria-label="Current move time"></strong></div></section>`;
+  const games = s.real?.scheduledGames ?? (s.mode === "DEMO" ? 1 : undefined);
+  const round = games ? `${s.game.round} of ${games}` : s.game.round;
+  return `${scoreboardPlayer(s, "w")}
+    <div class="match-meta"><b>${e(round)}</b><span>Move ${e(move)}</span>
+      <strong data-think-time aria-label="Current move time"></strong></div>${scoreboardPlayer(s, "b")}`;
 }
+
 function recentMoves(s: BoardProgramme): string {
   const rows = [];
   for (
@@ -224,9 +190,9 @@ function supportingScene(s: BoardProgramme, content: string): string {
 }
 function programmeHeader(s: BoardProgramme): string {
   if (isPortrait()) return `<header class="programme-header"><div class="event"><h1><span class="round-label">${e(s.game.round)}</span><span class="headline-san">${e(s.actual.moveLabel.replace("...", "…"))}</span></h1>
-    <p>${s.game.turn === "w" ? "White" : "Black"} to move</p></div><div class="broadcast-label">${s.mode === "DEMO" ? '<span class="demo-badge">DEMO</span>' : s.real?.interrupted ? '<strong>Feed interrupted</strong>' : '<strong>LIVE</strong>'}</div></header>`;
+    </div><div class="broadcast-label">${s.mode === "DEMO" ? '<span class="demo-badge">DEMO</span>' : s.real?.interrupted ? '<strong>Feed interrupted</strong>' : '<strong>LIVE</strong>'}</div></header>`;
   return `<header class="programme-header"><div class="event"><h1>${e(s.game.event)}</h1>
-       <p>${e(s.game.round)}<span>${e(s.game.opening)}</span>${s.game.turn === "w" ? "White" : "Black"} to move</p></div>
+       <p>${e(s.game.opening)}</p></div>
        <div class="broadcast-label">${s.real ? `<strong>${s.real.interrupted ? "Game feed interrupted" : e(s.actual.moveLabel)}</strong>` : '<span class="demo-badge">DEMO</span>'}</div></header>`;
 }
 function boardEvaluation(s: BoardProgramme): string {
@@ -236,18 +202,18 @@ function boardEvaluation(s: BoardProgramme): string {
   const fallback = leelaEvaluation(leela?.leelaOneMillionWdl, rootOutcomes);
   return evaluationBar(stockfish?.score || "—", stockfish?.pawns, s.game.turn, "actual position", fallback);
 }
-function programme(s: BoardProgramme, support: string): string {
+function programme(s: BoardProgramme, support: string, stripContents: string): string {
+  const strip = `<section class="match-strip" aria-label="Match scoreboard">${stripContents}</section>`;
   const spotlight = s.scene.kind === "spotlight";
   return `<main class="programme" ${s.real ? `data-state="underway" data-game-id="${e(s.game.id)}" data-revision="${s.game.revision}" data-panel="${s.panel}"` : ""} data-scene="${s.scene.kind}" data-instance="${s.scene.instance}" data-testid="programme">
     ${programmeHeader(s)}
     <section class="actual-game ${spotlight ? "mini-actual" : "large-actual"}"><h2 class="board-slug">Actual game</h2>
       <div class="players">
-        ${player(s, "b")}
         <div class="board-frame"><div class="actual-board-wrap${spotlight ? " mini-board" : ""}">${board(s.actual, "actual")}</div>${boardEvaluation(s)}</div>
-        ${player(s, "w")}
+        ${isPortrait() ? "" : strip}
       </div>
       <p class="mini-position" ${spotlight ? "" : "hidden"}>${e(s.actual.moveLabel)}</p></section>
-    ${supportingScene(s, support)}<div class="panel-timer" aria-hidden="true" hidden><i></i></div>${playedMoves(s)}${matchStrip(s)}
+    ${isPortrait() ? strip : ""}${supportingScene(s, support)}<div class="panel-timer" aria-hidden="true" hidden><i></i></div>
     <div class="connection-banner" ${connected ? "hidden" : ""}>CONNECTION INTERRUPTED · Clocks paused</div></main>`;
 }
 function resizeProgramme(): void {
@@ -262,11 +228,13 @@ function resizeProgramme(): void {
       renderKey = "";
       if (latest.mode === "DEMO" || latest.live) {
         const view = latest.mode === "DEMO" ? latest : liveView(latest);
+        const strip = app.querySelector<HTMLElement>(".match-strip");
+        if (strip) {
+          if (portrait) app.querySelector(".actual-game")!.after(strip);
+          else app.querySelector(".players")!.append(strip);
+        }
         renderProgramme(view);
-        for (const side of ["w", "b"] as const)
-          app.querySelector(`.player[data-side="${side}"]`)!.outerHTML = player(view, side);
         app.querySelector(".programme-header")!.outerHTML = programmeHeader(view);
-        app.querySelector(".played-moves")!.outerHTML = playedMoves(view);
       } else {
         // Replace only the editorial content, preserving the stage, cues and audio.
         const sheet = app.querySelector(".live-sheet");
@@ -288,6 +256,7 @@ let renderedKind = "";
 let renderedInstance = "";
 let renderedSupport = "";
 let renderedEvaluation = "";
+let renderedStrip = "";
 function isNextPlayedMove(s: BoardProgramme): boolean {
   const previous = renderedGame;
   return Boolean(previous && s.scene.kind === "actual-move" &&
@@ -297,10 +266,8 @@ function isNextPlayedMove(s: BoardProgramme): boolean {
 
 function renderProgramme(s: BoardProgramme): void {
   const game = s.game;
-  const playersChanged = renderedGame?.turn !== game.turn || renderedGame.white !== game.white ||
-    renderedGame.black !== game.black || renderedGame.whiteCountry !== game.whiteCountry ||
-    renderedGame.blackCountry !== game.blackCountry;
-  const key = JSON.stringify([game.rootKey, game.turn, game.white, game.black, game.whiteCountry, game.blackCountry,
+  const strip = matchStripContents(s);
+  const key = JSON.stringify([strip, game.rootKey, game.turn, game.white, game.black, game.whiteCountry, game.blackCountry,
     game.opening, game.round, game.event, isPortrait(), comparisonDetail(s)?.id, s.scene.instance, s.scene.frameIndex, s.scene.evaluation, s.panel === "comparison" && s.localAnalysis, s.scene.kind === "spotlight" && s.localAnalysis?.variation,
     s.thinkMs !== undefined, s.panel === "time" && Math.floor((s.thinkMs ?? 0) / 300000), s.real?.interrupted, s.engines, s.panel,
     s.panel !== "comparison" && s.real?.live?.facts, s.panel === "time" && s.moveTimes, s.panel === "history" && s.history.map(r => [r.sesse,r.leela,r.rootKey])]);
@@ -316,26 +283,16 @@ function renderProgramme(s: BoardProgramme): void {
       const evalBar = main.querySelector(".board-evaluation")!;
       const evaluation = boardEvaluation(s);
       if (evaluation !== renderedEvaluation) evalBar.outerHTML = evaluation;
-      if (playersChanged || renderedGame?.rootKey !== game.rootKey || renderedGame.opening !== game.opening ||
-          renderedGame.round !== game.round || renderedGame.event !== game.event)
-        main.querySelector(".match-strip")!.outerHTML = matchStrip(s);
-      if (playersChanged) {
-        for (const side of ["b", "w"] as const) {
-          main.querySelector(`.player[data-side="${side}"]`)!.outerHTML = player(s, side);
-        }
-      }
+      if (strip !== renderedStrip) main.querySelector(".match-strip")!.innerHTML = strip;
       if (s.real) {
         main.dataset.panel = s.panel;
         if (!interrupted) main.querySelector(".programme-header")!.outerHTML = programmeHeader(s);
       }
-      if (isPortrait() && spotlight !== (renderedKind === "spotlight"))
-        main.querySelector(".played-moves")!.outerHTML = playedMoves(s);
       if (interrupted) {
         // Publish the played position immediately, then reveal its tint on landing.
         main.querySelector(".actual-board-wrap")!.innerHTML = board(s.actual, "actual");
         main.querySelector(".mini-position")!.textContent = s.actual.moveLabel;
         main.querySelector(".programme-header")!.outerHTML = programmeHeader(s);
-        main.querySelector(".played-moves")!.outerHTML = playedMoves(s);
         const next = supportingScene(s, support);
         if (main.querySelector(".spotlight-layer")) switchSpotlight(main, false, next, "interruption");
         else interruptPanel(main, next);
@@ -357,11 +314,12 @@ function renderProgramme(s: BoardProgramme): void {
     } else {
       // A new game or correction replaces the scene immediately.
       cutProgrammeMotion();
-      app.innerHTML = programme(s, support);
+      app.innerHTML = programme(s, support, strip);
       resizeProgramme();
       const panel = app.querySelector<HTMLElement>(".comparison-panel");
       if (motion && panel && renderedGame?.revision === s.game.revision) revealPanel(panel);
     }
+    renderedStrip = strip;
     renderedEvaluation = boardEvaluation(s);
     renderedKind = s.scene.kind;
     renderedGame = s.game;

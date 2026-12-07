@@ -248,6 +248,7 @@ export interface RealProgramme extends ProgrammeAppearance {
   selectionEpoch: number;
   eventName: string;
   scheduledGames?: number;
+  matchScore?: FinishedRecap["matchScore"];
   timeZone: string;
   game: ProgrammeGame | null;
   state: "hold" | "unselected" | "pending" | "waiting" | "underway" | "finished" | "unavailable" | "buffering";
