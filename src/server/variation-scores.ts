@@ -1,8 +1,13 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
 import { Chess } from "chess.js";
+import stockfishPackage from "stockfish.wasm/package.json" with { type: "json" };
+import type { Recap } from "./recap.js";
+import type { Store } from "./store.js";
 import type { BoardFrame, ProgrammeSnapshot, RealProgramme, RecapSample } from "../shared/types.js";
 import type { LocalAnalysis, LocalScore, StockfishSettings } from "../shared/local-stockfish.js";
+
+const engineVersion = `stockfish.wasm@${stockfishPackage.version}`;
 
 // An optional or older provider line may be incomplete. It must never interrupt the programme tick.
 function linePositions(fen: string, moves: string[]): string[] {
@@ -23,9 +28,13 @@ export class VariationScores {
   private searched = new Map<string, number>();
   private framePlan?: BoardFrame[];
   private samplePlan?: RecapSample[];
+  private recapSamples: RecapSample[][] = [];
+  private settings?: StockfishSettings;
   private scoreVersion = 0;
   private planKey = "";
   private candidates = new Map<string, string>();
+
+  constructor(private readonly store?: Store) {}
 
   private cancel() {
     this.worker?.kill();
@@ -43,6 +52,7 @@ export class VariationScores {
     this.scores.clear();
     this.framePlan = undefined;
     this.samplePlan = undefined;
+    this.recapSamples = [];
     this.scoreVersion++;
     this.searched.clear();
     this.retryAt = 0;
@@ -56,7 +66,18 @@ export class VariationScores {
   }
 
   private queue(positions: string[]) {
+    const prior = new Set(this.positions);
     this.positions = [...new Set(positions)];
+    if (this.store) {
+      for (const fen of this.positions) {
+        if (prior.has(fen)) continue;
+        const saved = this.store.positionScore(engineVersion, fen);
+        if (!saved) continue;
+        this.scores.set(fen, saved);
+        this.searched.set(fen, saved.depth);
+        this.scoreVersion++;
+      }
+    }
     const wanted = new Set(this.positions);
     if (this.active && !wanted.has(this.active.fen)) this.cancel();
     for (const fen of this.searched.keys()) if (!wanted.has(fen)) {
@@ -66,6 +87,7 @@ export class VariationScores {
   }
 
   private run(settings: StockfishSettings) {
+    this.settings = settings;
     if (this.active || !this.positions.length || Date.now() < this.retryAt) return;
     const quick = Math.min(8, settings.depth);
     let depth = quick;
@@ -93,16 +115,32 @@ export class VariationScores {
           this.searched.set(message.fen, this.active.depth);
           if (message.result && message.result.depth >= (this.scores.get(message.fen)?.depth ?? 0)) {
             this.scores.set(message.fen, message.result);
+            this.store?.savePositionScore(engineVersion, message.fen, message.result);
             this.scoreVersion++;
           }
           this.active = undefined;
         }
-        this.run(settings);
+        this.run(this.settings!);
       });
     }
     if (!this.ready) return;
     this.active = { fen, depth };
     this.worker.send({ fen, depth, ms: settings.seconds * 1000 });
+  }
+
+  /** One queue and one quick pass for all released games. Provider scores always take precedence. */
+  forRecaps(recaps: readonly Recap[], settings: StockfishSettings, matchId: string) {
+    this.setScope(`match:${matchId}`);
+    if (recaps.length !== this.recapSamples.length ||
+        recaps.some((recap, index) => recap.facts.samples !== this.recapSamples[index])) {
+      this.recapSamples = recaps.map(recap => recap.facts.samples);
+      this.queue(recaps.flatMap(recap => recap.playback.frames.flatMap((frame, ply) => {
+        const sample = recap.facts.samples[ply];
+        return sample.pawns === undefined && sample.mate === undefined ? [frame.fen] : [];
+      })));
+    }
+    this.run(settings);
+    return { byFen: this.scores, version: this.scoreVersion };
   }
 
   forFrames(frames: BoardFrame[], index: number, settings: StockfishSettings, gameId: string, samples?: RecapSample[]) {

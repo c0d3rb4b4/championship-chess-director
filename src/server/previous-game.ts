@@ -96,9 +96,9 @@ export class PreviousGame {
   }
 
   scoreBefore(game: CatalogueGame, now: number, allowRead: boolean) {
-    if (this.priorScore || now < this.scoreCheckAt) return this.priorScore;
+    if (now < this.scoreCheckAt) return this.priorScore;
     this.scoreCheckAt = now + 1000;
-    if (this.candidates.length !== game.order - 1) return;
+    this.priorScore = undefined;
     let white = 0, completed = 0;
     for (const round of this.candidates) {
       const same = round.game.white.id === game.white.id && round.game.black.id === game.black.id;
@@ -112,12 +112,10 @@ export class PreviousGame {
       white += result === "1/2-1/2" ? .5 : Number(same ? result === "1-0" : result === "0-1");
       completed++;
     }
-    if (completed === this.candidates.length)
+    if (completed === game.order - 1)
       this.priorScore = { white, black: completed - white };
     return this.priorScore;
   }
-
-  get frames() { return this.cache?.replay.frames; }
 
   stop() { this.lifetime.abort(); }
 }

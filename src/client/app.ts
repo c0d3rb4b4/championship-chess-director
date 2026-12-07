@@ -11,6 +11,8 @@ import { musicTransport } from "./programme-music-transport.js";
 import { clearProgrammeBackdrop, setBackdropAudio, setProgrammeBackdrop } from "./programme-backdrop.js";
 import { criticalTicker, syncCriticalTicker } from "./critical-ticker.js";
 import { liveView, livePanel, type BoardProgramme } from "./live-view.js";
+import { isMatchRecap, renderMatchRecap } from "./match-recap.js";
+import { cardTitle } from "./match-cards.js";
 import { points, recapLabels } from "./recap.js";
 import { statisticsPanel, updateTimeGraphic } from "./statistics.js";
 import { board, escape as e } from "./board.js";
@@ -236,6 +238,8 @@ function resizeProgramme(): void {
         }
         renderProgramme(view);
         app.querySelector(".programme-header")!.outerHTML = programmeHeader(view);
+      } else if (isMatchRecap(latest)) {
+        renderMatchRecap(app, latest, connected, false);
       } else {
         // Replace only the editorial content, preserving the stage, cues and audio.
         const sheet = app.querySelector(".live-sheet");
@@ -554,7 +558,7 @@ function renderSelector(): void {
 
 function renderRealOperator(s: RealProgramme): void {
   const game = s.game;
-  const scene = s.live ? (s.live.scene.kind === "spotlight" ? "Analysis variation" : s.live.panel) : s.recap ? recapLabels[s.recap.page] : s.waiting ? waitingHeadline(s) : roundStates[s.state];
+  const scene = s.live ? (s.live.scene.kind === "spotlight" ? "Analysis variation" : s.live.panel) : s.matchRecap ? cardTitle(s.matchRecap) : s.recap ? recapLabels[s.recap.page] : s.waiting ? waitingHeadline(s) : roundStates[s.state];
   setText("#director-scene", game ? `${game.label} · ${scene}` : scene);
   setText("#bound-event", s.eventName);
   setText("#bound-round", game?.label ?? "No game selected");
@@ -815,6 +819,11 @@ function accept(s: BroadcastSnapshot): void {
       app.querySelector(".programme")?.classList.add("opening-take");
   } else if (s.mode === "DEMO") {
     renderProgramme(s);
+  } else if (isMatchRecap(s)) {
+    cutProgrammeMotion();
+    renderedGame = undefined;
+    renderedInstance = renderedKind = renderedSupport = renderKey = "";
+    renderMatchRecap(app, s, connected, !newStream && !recovering && connected && !reducedMotion.matches);
   } else {
     cutProgrammeMotion();
     renderedGame = undefined;

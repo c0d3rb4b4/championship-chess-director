@@ -43,6 +43,7 @@ export class Recap {
   private readonly pages: { page: RecapPage; ms: number }[] = [{ page: "result", ms: resultMs }];
   private localScores?: ReadonlyMap<string, PositionScore>;
   private scoreVersion = -1;
+  accuracyTotals!: ReturnType<typeof moveQuality>["totals"];
   facts: Omit<FinishedRecap, "page" | "replay">;
 
   constructor(gameId: string, position: ReleasedPosition, readonly finishedAt: number,
@@ -114,6 +115,7 @@ export class Recap {
     const scores = samples.map((sample, ply) => sample.pawns !== undefined || sample.mate !== undefined
       ? sample : this.localScores?.get(this.playback.frames[ply].fen));
     const quality = moveQuality(this.playback.moves, scores);
+    this.accuracyTotals = quality.totals;
     this.facts = { ...this.facts, white: { ...white, quality: quality.white }, black: { ...black, quality: quality.black } };
   }
 

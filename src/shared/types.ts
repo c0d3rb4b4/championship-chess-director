@@ -129,7 +129,7 @@ export interface HistoryRow {
   cutoffMs: number;
 }
 
-import type { Catalogue, CatalogueGame, GameSummary } from "./catalogue.js";
+import type { Catalogue, CatalogueGame, CataloguePlayer, GameSummary } from "./catalogue.js";
 
 export interface ClockReading { whiteMs?: number; blackMs?: number }
 
@@ -242,11 +242,31 @@ export interface FinishedRecap {
   samples: RecapSample[];
   opening?: string;
   matchScore?: { white: number; black: number };
-  next?: { label: string; start: string };
+  next?: { label: string; start: string | null; remainingSeconds: number | null };
   replay?: ReplayFrame;
 }
 
-type ProgrammeGame = Omit<CatalogueGame, "binding" | "startFen">;
+export type ProgrammeGame = Omit<CatalogueGame, "binding" | "startFen">;
+
+/** Player columns follow game one's colour order throughout the match. */
+export interface MatchRecap {
+  players: [CataloguePlayer, CataloguePlayer];
+  games: {
+    order: number;
+    whiteId: string;
+    result: GameSummary["result"];
+    accuracy: [number | null, number | null];
+    analysed: [number, number];
+    moves: [number, number];
+  }[];
+  overallAccuracy: [number | null, number | null];
+  longestThinks: { gameOrder: number; playerId: string; label: string; elapsedMs: number }[];
+  latest?: Pick<FinishedRecap, "white" | "black" | "samples" | "opening"> & {
+    game: ProgrammeGame;
+    result: NonNullable<GameSummary["result"]>;
+  };
+  slot: number;
+}
 
 export interface WaitingProgramme {
   remainingSeconds: number | null;
@@ -265,6 +285,7 @@ export interface RealProgramme extends ProgrammeAppearance {
   selectionEpoch: number;
   eventName: string;
   scheduledGames?: number;
+  matchRecap?: MatchRecap;
   matchScore?: FinishedRecap["matchScore"];
   timeZone: string;
   game: ProgrammeGame | null;

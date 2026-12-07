@@ -42,7 +42,7 @@ export function livePanel(s: BoardProgramme): string | undefined {
     samples[i] = { ...samples[i], pawns: s.real?.analysis?.sesse?.pawns ?? samples[i].pawns,
       mate: s.real?.analysis?.sesse?.pawns !== undefined ? undefined : samples[i].mate,
       wdl: s.real?.analysis?.leela?.wdl ?? samples[i].wdl };
-    return recapEvaluation({ ...facts, samples, page: "evaluation" });
+    return recapEvaluation({ samples });
   }
   if (s.panel === "numbers") return numbersPanel(facts.white, facts.black, isPortrait() ? facts.opening : undefined);
 }

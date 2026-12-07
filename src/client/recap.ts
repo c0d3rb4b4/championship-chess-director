@@ -11,7 +11,7 @@ export const recapLabels: Record<RecapPage, string> = {
 export const points = (score: number) => score % 1 ? (score === .5 ? "½" : `${Math.floor(score)}½`) : String(score);
 
 export function finishedPanel(s: RealProgramme, formatResult: (result: string) => string,
-    formatStart: (start: string, zone: string) => string): string {
+    formatStart: (start: string | null, zone: string) => string): string {
   const recap = s.recap!, game = s.game!, summary = s.position!.summary;
   const result = formatResult(summary.result!);
   switch (recap.page) {

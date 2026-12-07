@@ -104,8 +104,7 @@ test("Leela's separate one-million-node evaluation and fallback preserve White's
 
 test("pawn charts show a symmetric range, mark isolated extremes, and widen for a sustained advantage", async () => {
   const { recapEvaluation, timeUsed } = await import("../src/client/statistics.js");
-  const side = { ...gameNumbers([], []).white, timedMoves: 0, totalMs: 0 };
-  const render = (values:number[]) => recapEvaluation({page:"evaluation",white:side,black:side,samples:values.map((pawns,i)=>({label:String(i),pawns}))});
+  const render = (values:number[]) => recapEvaluation({samples:values.map((pawns,i)=>({label:String(i),pawns}))});
   const quiet = render([0,.1,-.2,.4,6]);
   assert.match(quiet,/>-1<\/text>/);
   assert.match(quiet,/>\+1<\/text>/);

@@ -100,3 +100,33 @@ test("match points follow player IDs through colour swaps and wait for every pri
     assert.deepEqual(archive.scoreBefore(third, 7000, false), { white: 1.5, black: .5 });
   } finally { archive.stop(); store.close(); }
 });
+
+test("archive backfill crosses an unbound round and the score tracks released corrections", async () => {
+  const [first, second, third, fourth] = loadCatalogue().games;
+  const store = new Store(":memory:");
+  let now = 1000;
+  const reads: string[] = [];
+  const archive = new PreviousGame(store, 1, 0, [third, first].map(game => ({ game, identity: game.id })),
+    () => now, async game => {
+      reads.push(game.id);
+      return score(game, "1. e4 e5 1-0");
+    });
+  try {
+    for (let i = 0; i < 3; i++) {
+      assert.equal(archive.scoreBefore(fourth, now, true), undefined);
+      await setImmediate();
+      now += 1000;
+    }
+    assert.deepEqual(reads, [third.id, first.id]);
+    const before = new PreviousGame(store, 2, 0, [{ game: first, identity: first.id }], () => now,
+      async game => score(game, "1. e4 e5 1-0"));
+    try {
+      assert.deepEqual(before.scoreBefore(second, now, false), { white: 0, black: 1 });
+      const prior = store.archiveAt(first.id, now, 0)!.position!;
+      prior.summary.result = "1/2-1/2";
+      store.feedEvent(2, first.id, "archive", null, now + 1, now + 3000, null, { position: prior, interrupted: false });
+      assert.deepEqual(before.scoreBefore(second, now + 1000, false), { white: 0, black: 1 });
+      assert.deepEqual(before.scoreBefore(second, now + 3000, false), { white: .5, black: .5 });
+    } finally { before.stop(); }
+  } finally { archive.stop(); store.close(); }
+});

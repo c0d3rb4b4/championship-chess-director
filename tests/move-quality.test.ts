@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Chess } from "chess.js";
 import { gameNumbers } from "../src/server/game-numbers.js";
-import { moveQuality } from "../src/server/move-quality.js";
+import { moveQuality, pooledAccuracy } from "../src/server/move-quality.js";
 
 function line(sans: string, fen?: string) {
   const board = new Chess(fen);
@@ -46,4 +46,14 @@ test("opening membership follows the played position and stops on the first unli
   assert.deepEqual([leftBook.white.bookMoves, leftBook.black.bookMoves], [2, 1]);
   const custom = gameNumbers(line("Kf3", "8/8/8/7k/8/8/4K3/8 w - - 0 1"), []);
   assert.equal(custom.white.bookMoves, null);
+});
+
+test("match accuracy pools move weights and reciprocals for the same player through colour swaps", () => {
+  const moves = line("e4 e5 Nf3 Nc6 Bb5 a6");
+  const first = moveQuality(moves, [0, -.6, .6, -1.4, -1.4, -1.4, -1.4].map(pawns => ({ pawns })));
+  const second = moveQuality(moves.slice(0, 2), [0, 0, 0].map(pawns => ({ pawns })));
+  const gap = moveQuality(moves, []);
+  assert.equal(pooledAccuracy([gap.totals.white]), null);
+  assert.equal(pooledAccuracy([first.totals.white, gap.totals.white]), first.white.accuracy);
+  assert.equal(pooledAccuracy([first.totals.white, second.totals.black])?.toFixed(2), "64.56");
 });

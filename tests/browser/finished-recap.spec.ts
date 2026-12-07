@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Chess } from "chess.js";
 import { loadCatalogue } from "../../src/server/catalogue.js";
 import { createBroadcastServer } from "../../src/server/http.js";
-import type { RealProgramme, RecapPage } from "../../src/shared/types.js";
+import type { RealProgramme } from "../../src/shared/types.js";
 import { finalResult, sans, score, startFen } from "../finished-game.js";
 
 // Keep the video recorder first so the transition clips use the full 720p viewport.
@@ -95,10 +95,10 @@ test("match-day rehearsal from countdown through replay, including cold selectio
       await operator.getByRole("combobox", { name: "Championship game" }).selectOption(game.id);
       await operator.getByRole("button", { name: `Take ${game.label} to programme` }).click();
     };
-    const showing = async (gameId: string, page: RecapPage, ply?: number) => {
+    const showing = async (gameId: string, card: string, ply?: number) => {
       await Promise.all(view.map(async output => {
         await expect(output).toHaveAttribute("data-game-id", gameId);
-        await expect(output).toHaveAttribute("data-recap-page", page);
+        await expect(output.locator(".match-card")).toHaveAttribute("data-card", card);
         if (ply !== undefined) {
           await expect(output).toHaveAttribute("data-replay-game", gameId);
           await expect(output).toHaveAttribute("data-replay-ply", String(ply));
@@ -119,16 +119,9 @@ test("match-day rehearsal from countdown through replay, including cold selectio
       expect(layout.scrollWidth).toBe(layout.viewportWidth);
       await page.screenshot({ path: `${directory}/g3/${name}-${layout.viewport}.jpg`, quality: 88, animations: "disabled" });
     };
-    const rundown = async () => {
-      const { summary, recap } = await snapshot();
-      return { result: summary?.result, page: recap?.page, white: recap?.white, black: recap?.black,
-        replay: recap?.replay };
-    };
-    const firstPass = new Map<number, Awaited<ReturnType<typeof rundown>>>();
     const stills = async (name: string) => {
-      firstPass.set(now - finishedAt, await rundown());
       await Promise.all([capture(hd, name), capture(sd, name), capture(portrait, name)]);
-      for (const content of await portrait.locator(".live-board-stack, .live-sheet :is(h1, h2, table, .stat-chart, .recap-detail)").all()) {
+      for (const content of await portrait.locator(".recap-board, .match-card :is(h1, h2, table, .stat-chart)").all()) {
         await expect(content).toBeInViewport({ ratio: .999 });
       }
     };
@@ -136,20 +129,18 @@ test("match-day rehearsal from countdown through replay, including cold selectio
     // Take the archive cold before the next round begins on this same server.
     const cold = now;
     await take(archive);
-    await showing(archive.id, "result");
-    await expect(view[0].locator(".live-player.black")).toContainText(archive.black.name);
-    await expect(view[0].locator(".live-player.white")).toContainText(archive.white.name);
-    tick(cold + 30_000);
-    await showing(archive.id, "numbers");
-    await expect(view[0].getByText("Opening · PGN")).toHaveCount(0);
-    tick(cold + 42_000);
-    await showing(archive.id, "replay", 0); // No verified times or historical engines.
-    tick(cold + 46_000);
-    await showing(archive.id, "replay", 2);
+    await showing(archive.id, "results");
+    await expect(view[0].getByTestId("actual-board")).toBeVisible();
+    await expect(view[0].locator(".live-player.black").first()).toContainText(archive.black.name);
+    await expect(view[0].locator(".live-player.white").first()).toContainText(archive.white.name);
+    tick(cold + 4_000);
+    await showing(archive.id, "results", 0);
+    tick(cold + 8_000);
+    await showing(archive.id, "results", 2);
     await hd.reload();
-    await showing(archive.id, "replay", 2);
+    await showing(archive.id, "results", 2);
     await app.close(); app = start(); await listen(port);
-    await showing(archive.id, "replay", 2);
+    await showing(archive.id, "results", 2);
 
     await take(live);
     await Promise.all(view.map(async output => {
@@ -194,76 +185,64 @@ test("match-day rehearsal from countdown through replay, including cold selectio
     livePly = sans.length; liveResult = finalResult;
     tick(pendingAt + 15_000);
     const finishedAt = now;
-    await showing(live.id, "result");
+    await showing(live.id, "results");
     await stills("result");
-
     await mkdir(`${directory}/videos`, { recursive: true });
     await sd.screencast.start({ path: `${directory}/videos/g3-result-to-recap-720p.webm`, size: sd.viewportSize()! });
     await sd.waitForTimeout(600);
-    tick(finishedAt + 29_999);
-    await showing(live.id, "result");
-    tick(finishedAt + 30_000);
+    tick(finishedAt + 3_999);
+    await expect(view[0].getByTestId("actual-board")).toBeVisible();
+    tick(finishedAt + 4_000);
+    await showing(live.id, "results", 0);
+    await sd.waitForTimeout(700);
+    await sd.screencast.stop();
+
+    const board = new Chess(startFen);
+    for (const [index, san] of sans.entries()) {
+      const move = board.move(san), ply = index + 1;
+      const offset = 4_000 + 2_000 * ply;
+      tick(finishedAt + offset);
+      await showing(live.id, offset < 12_000 ? "results" : "accuracy", ply);
+      await Promise.all(view.map(output => expect(output.getByTestId("replay-board")).toHaveAttribute("data-fen", move.after)));
+      expect((await snapshot()).recap!.replay!.frame.san).toBe(san);
+      if (ply === 3) await stills("replay");
+    }
+    tick(finishedAt + 24_000);
+    await showing(live.id, "thinks");
+    await expect(view[0].getByRole("row").filter({hasText: "1.O-O-O"}).getByText("00:00:12").first()).toBeVisible();
+
+    tick(finishedAt + 48_000);
     await showing(live.id, "numbers");
     await expect(view[1].getByRole("row", { name: /Stockfish accuracy [\d.]+% [\d.]+%/ })).toBeVisible();
     await expect(view[1].getByRole("row", { name: "Moves analysed 3/3 3/3" })).toBeVisible();
-    await sd.waitForTimeout(700);
-    await sd.screencast.stop();
     await stills("numbers");
 
-    tick(finishedAt + 42_000);
+    tick(finishedAt + 60_000);
     await showing(live.id, "time");
     await expect(view[0].getByText("White · 2/3 moves timed")).toBeVisible();
-    await expect(view[0].getByRole("row").filter({hasText: "1.O-O-O"}).getByText("00:00:12")).toBeVisible();
+    await expect(view[0].locator(".recap-time-totals").getByText("00:00:12", { exact: true })).toBeVisible();
     await expect(view[0].locator(".recap-time-totals").getByText("00:00:43", { exact: true })).toBeVisible();
     await expect(view[0].getByRole("img", { name: "Recorded cumulative time (hh:mm:ss)" }).getByText("0", { exact: true }).last()).toBeVisible();
     await stills("time");
 
     await sd.emulateMedia({ reducedMotion: "reduce" });
-    tick(finishedAt + 57_000);
-    await showing(live.id, "evaluation");
+    tick(finishedAt + 72_000);
+    await showing(live.id, "evaluation", 2);
     await expect(view[1].getByText("Stockfish 7/7 · Leela 7/7 positions")).toBeVisible();
     await expect(view[1].getByRole("img", { name: "White evaluation · pawns" }).locator("circle")).toHaveCount(7);
     await expect(view[1].getByRole("img", { name: "Leela · Probability (%)" }).locator("circle")).toHaveCount(21);
     expect(await view[1].locator(".live-sheet").evaluate(node => getComputedStyle(node).animationName)).toBe("none");
     await stills("evaluation");
-    await sd.emulateMedia({ reducedMotion: "no-preference" });
-
-    tick(finishedAt + 72_000);
-    await showing(live.id, "replay", 0);
-    const board = new Chess(startFen);
-    for (const [index, san] of sans.entries()) {
-      const move = board.move(san), ply = index + 1;
-      tick(finishedAt + 72_000 + 2_000 * ply);
-      await showing(live.id, "replay", ply);
-      await Promise.all(view.map(output => expect(output.getByTestId("replay-board")).toHaveAttribute("data-fen", move.after)));
-      expect((await snapshot()).recap!.replay!.frame.san).toBe(san);
-      if (ply === 3) {
-        await expect(view[1].locator(".live-player.white")).toContainText(live.white.name);
-        await expect(view[1].locator(".live-player.black")).toContainText(live.black.name);
-        await stills("replay");
-      }
-    }
-    await expect(view[0].getByRole("heading", { name: "3...Rxa8" })).toBeVisible();
-    await sd.screencast.start({ path: `${directory}/videos/g3-replay-to-result-720p.webm`, size: sd.viewportSize()! });
-    tick(finishedAt + 87_999);
-    await showing(live.id, "replay", 6);
-    await sd.waitForTimeout(550);
-    tick(finishedAt + 88_000);
-    await showing(live.id, "result");
-    await sd.waitForTimeout(700);
-    await sd.screencast.stop();
-
-    // Reconstruct the same game from its SQLite journal and compare the second rundown.
+    const beforeRestart = await snapshot();
     await app.close(); app = start(); await listen(port);
-    for (const [offset, expected] of firstPass) {
-      tick(finishedAt + 88_000 + offset);
-      await showing(live.id, expected.page!, expected.replay?.ply);
-      expect(await rundown()).toEqual(expected);
-    }
+    await showing(live.id, "evaluation", 2);
+    const restored = await snapshot();
+    expect(restored.recap!.replay!.frame).toEqual(beforeRestart.recap!.replay!.frame);
+    expect(restored.matchRecap!.latest!.samples).toEqual(beforeRestart.matchRecap!.latest!.samples);
 
-    // Withdraw the scored result during replay, then check a delayed completed take after restart.
-    tick(finishedAt + 168_000);
-    await showing(live.id, "replay", 4);
+    // The summary rotation wraps while the independent replay continues. A correction takes over both.
+    tick(finishedAt + 84_000);
+    await showing(live.id, "results", 0);
     liveResult = "*";
     tick(now + 15_000);
     await Promise.all(view.map(output => expect(output).toHaveAttribute("data-state", "underway")));
@@ -274,17 +253,18 @@ test("match-day rehearsal from countdown through replay, including cold selectio
     const delayedTake = now;
     livePly = 0; liveResult = "1-0";
     await take(archive);
-    await showing(archive.id, "result"); // Cached, revalidated archive already covers the delay.
+    await showing(archive.id, "results"); // Cached, revalidated archive already covers the delay.
     await take(live);
     await expect.poll(() => Number(journal.prepare("SELECT MAX(epoch) AS epoch FROM feed_events WHERE source='authority'").get()!.epoch)).toBe(4);
     tick(delayedTake + 59_999);
     await Promise.all(view.map(output => expect(output).toHaveAttribute("data-state", "buffering")));
     await expect(view[0].getByText("1–0", { exact: true })).toHaveCount(0);
     tick(delayedTake + 60_000);
-    await showing(live.id, "result");
+    await showing(live.id, "results");
     await expect(view[0].getByText("1–0", { exact: true })).toBeVisible();
     tick(delayedTake + 150_000);
-    await showing(live.id, "result"); // An explicit zero-ply result never fabricates a replay.
+    await expect(view[0]).toHaveAttribute("data-state", "finished");
+    await expect(view[0].getByTestId("replay-board")).toHaveCount(0); // Explicit zero-ply result.
   } finally {
     journal.close();
     await Promise.all([hdBrowser.close(), sdBrowser.close(), operator.close(), portrait.close()]);

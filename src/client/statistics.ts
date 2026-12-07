@@ -216,11 +216,11 @@ export function statisticsPanel(s: BoardProgramme): string {
   return `<article class="stat-panel" data-panel="${s.panel}">${body}</article>`;
 }
 
-export function recapTime(recap: FinishedRecap, white: string, black: string) {
+export function recapTime(recap: Pick<FinishedRecap, "samples">, white: string, black: string) {
   return timeGraphic(recap.samples, [white, black]);
 }
 
-export function recapEvaluation(recap: FinishedRecap): string {
+export function recapEvaluation(recap: Pick<FinishedRecap, "samples">): string {
   const labels = recap.samples.map(sample => sample.label);
   const pawns = recap.samples.map(sample => sample.pawns ?? null);
   const mates = recap.samples.map(({ mate, mover }) => mate === undefined ? undefined :

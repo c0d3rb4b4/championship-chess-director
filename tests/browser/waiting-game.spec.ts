@@ -152,7 +152,7 @@ for (const delay of [0, 60_000]) test(`waiting, archived replay and single openi
       if (!delay) await stills(`waiting-ply-${index + 1}`);
     }
     if (!delay) {
-      await expect(operator.locator("#director-scene")).toHaveText("Game 4 · Waiting for the first move");
+      await expect(operator.locator("#director-scene")).toHaveText("Game 4 · Match scorecard");
       await operator.screenshot({ path: `${out}/g4/operator-1080.jpg`, quality: 88, fullPage: true });
     }
     const replayNode = await hd.getByTestId("replay-board").elementHandle();

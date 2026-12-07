@@ -1,4 +1,4 @@
-import { defaultStockfish, isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
+import { defaultStockfish, isStockfishSettings, type LocalScore, type StockfishSettings } from "../shared/local-stockfish.js";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { HistoryPoint } from "./providers/score-history.js";
 import type { LiveDirector } from "./live-director.js";
@@ -88,6 +88,10 @@ export class Store {
       });
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS local_stockfish (id INTEGER PRIMARY KEY CHECK(id=1), depth INTEGER NOT NULL, seconds INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS stockfish_positions (
+          engine TEXT NOT NULL, fen TEXT NOT NULL, depth INTEGER NOT NULL, payload TEXT NOT NULL,
+          PRIMARY KEY(engine, fen)
+        );
         CREATE TABLE IF NOT EXISTS cadence_profile (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_theme (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_pulse_palette (id INTEGER PRIMARY KEY CHECK(id=1), palette TEXT NOT NULL);
@@ -206,11 +210,11 @@ export class Store {
   }
 
   archiveAt(identity: string, now: number, delay: number, beforeEpoch = Number.MAX_SAFE_INTEGER) {
-    const row = this.statement(`SELECT id, received_ms, eligible_ms, payload FROM feed_events WHERE identity = ?
+    const row = this.statement(`SELECT id, epoch, received_ms, eligible_ms, payload FROM feed_events WHERE identity = ?
       AND source IN ('authority', 'archive') AND epoch < ? AND received_ms <= ? AND eligible_ms <= ?
       AND json_extract(payload, '$.interrupted') = 0
       ORDER BY id DESC LIMIT 1`).get(identity, beforeEpoch, now - delay, now);
-    return row && { id: Number(row.id), eligible: Math.max(Number(row.eligible_ms), Number(row.received_ms) + delay),
+    return row && { id: Number(row.id), epoch: Number(row.epoch), eligible: Math.max(Number(row.eligible_ms), Number(row.received_ms) + delay),
       ...JSON.parse(String(row.payload)) as AuthorityState };
   }
 
@@ -250,9 +254,9 @@ export class Store {
     return { roots, samples, history };
   }
 
-  historyAfter(root: number, afterId: number, cutoff: number) {
+  historyAfter(root: number, afterId: number, cutoff: number, receivedBy = Number.MAX_SAFE_INTEGER) {
     return this.statement(`SELECT id, payload FROM feed_events WHERE root = ? AND source = 'history'
-      AND id > ? AND eligible_ms <= ? ORDER BY id`).all(root, afterId, cutoff)
+      AND id > ? AND eligible_ms <= ? AND received_ms <= ? ORDER BY id`).all(root, afterId, cutoff, receivedBy)
       .map(row => ({ id: Number(row.id), points: JSON.parse(String(row.payload)) as HistoryPoint[] }));
   }
 
@@ -286,6 +290,17 @@ export class Store {
   stockfish(): StockfishSettings {
     const row = this.statement("SELECT depth, seconds FROM local_stockfish WHERE id=1").get();
     return isStockfishSettings(row) ? row : defaultStockfish;
+  }
+
+  positionScore(engine: string, fen: string): LocalScore | undefined {
+    const row = this.statement("SELECT payload FROM stockfish_positions WHERE engine=? AND fen=?").get(engine, fen);
+    return row && JSON.parse(String(row.payload)) as LocalScore;
+  }
+
+  savePositionScore(engine: string, fen: string, score: LocalScore) {
+    this.statement(`INSERT INTO stockfish_positions (engine, fen, depth, payload) VALUES (?, ?, ?, ?)
+      ON CONFLICT(engine, fen) DO UPDATE SET depth=excluded.depth, payload=excluded.payload
+      WHERE excluded.depth > stockfish_positions.depth`).run(engine, fen, score.depth, JSON.stringify(score));
   }
 
   saveStockfish(settings: StockfishSettings) {
@@ -394,6 +409,9 @@ export class Store {
 
   compact(now: number) {
     this.transaction(() => {
+    // Bound the local engine cache while retaining several complete championship matches.
+    this.statement(`DELETE FROM stockfish_positions WHERE rowid <
+      (SELECT rowid FROM stockfish_positions ORDER BY rowid DESC LIMIT 1 OFFSET 8191)`).run();
     // Keep the last released observation and the last pre-next-root score for each engine/root.
     // Later tombstones and simultaneous next-root packets cannot erase historical evidence.
     const removed = this.statement(`DELETE FROM feed_events WHERE id IN (

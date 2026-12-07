@@ -39,7 +39,7 @@ export function startLabel(instant: string | null, timeZone?: string): string {
   return format.format(new Date(instant));
 }
 
-function resultLabel(result: string): string {
+export function resultLabel(result: string): string {
   return ({ "1/2-1/2": "½–½", "1-0": "1–0", "0-1": "0–1" })[result] ?? result;
 }
 
@@ -78,7 +78,7 @@ export function archivedEvaluation(frame: BoardFrame, score: string | undefined,
   const label = score?.replace(/^−M(\d+)$/, "M-$1") ?? "—";
   return evaluationBar(label, pawns, frame.fen.split(" ")[1], replay ? "replay position" : "actual position");
 }
-function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
+export function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
   return `<div class="board-frame">${board(frame, replay ? "replay" : "actual")}${archivedEvaluation(frame, score, replay)}</div>`;
 }
 

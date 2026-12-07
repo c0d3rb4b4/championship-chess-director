@@ -5,6 +5,8 @@ import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { Director } from "../src/server/director.ts";
 import { boardFrame, demo, replay } from "../src/server/fixtures.ts";
+import { currentCard } from "../src/client/match-cards.ts";
+import { matchFacts } from "../src/server/match-recap.ts";
 import { Recap } from "../src/server/recap.ts";
 import { createBroadcastServer } from "../src/server/http.ts";
 
@@ -13,12 +15,12 @@ const getDemo = time => new Director().advanceTo(time);
 const live = getDemo(6000);
 const history = getDemo(156000);
 const archiveGame = {
-  id: "fixture-1", label: "Game 1", scheduledStart: "2026-11-28T14:00:00Z",
-  white: {name: demo.white, country: demo.whiteCountry},
-  black: {name: demo.black, country: demo.blackCountry},
+  id: "fixture-1", order: 1, label: "Game 1", scheduledStart: "2026-11-28T14:00:00Z",
+  white: {id: "1", name: demo.white, country: demo.whiteCountry},
+  black: {id: "2", name: demo.black, country: demo.blackCountry},
 };
 const nextGame = {
-  ...archiveGame, id: "fixture-2", label: "Game 2", scheduledStart: "2026-11-29T14:00:00Z",
+  ...archiveGame, id: "fixture-2", order: 2, label: "Game 2", scheduledStart: "2026-11-29T14:00:00Z",
   white: archiveGame.black, black: archiveGame.white,
 };
 const summary = {
@@ -38,14 +40,27 @@ const finished = {
   mode: "REAL", sequence: 1, selectionEpoch: 1, eventName: demo.event, timeZone: "Europe/London",
   state: "finished", game: archiveGame, position, summary,
 };
-const recap = time => ({
-  ...finished, recap: {
-    ...archive.at(time), boardScore: "+0.15", matchScore: {white: .5, black: .5},
-    next: {label: nextGame.label, start: nextGame.scheduledStart},
-  },
-});
+function match(round, slot) {
+  const result = summary.result;
+  const rounds = new Map([[archiveGame.id, { game: archiveGame, result, recap: round }]]);
+  return { ...matchFacts([archiveGame.white, archiveGame.black], [archiveGame], rounds), slot };
+}
+function recap(card, replayMs, analysis = archive) {
+  const matchRecap = match(analysis, 0);
+  // Slot availability depends on the verified clocks and evaluations in this fixture.
+  while (currentCard(matchRecap) !== card && matchRecap.slot < 7) matchRecap.slot++;
+  assert.equal(currentCard(matchRecap), card);
+  return {
+    ...finished, matchRecap, matchScore: {white: .5, black: .5},
+    recap: {
+      ...analysis.at(0), boardScore: "+0.15",
+      replay: replayMs === undefined ? undefined : analysis.playback.at(replayMs),
+      next: {label: nextGame.label, start: nextGame.scheduledStart, remainingSeconds: 762},
+    },
+  };
+}
 const waiting = {
-  ...finished, state: "waiting", game: nextGame, position: undefined, summary: null,
+  ...finished, matchRecap: match(archive, 0), matchScore: {white: .5, black: .5}, state: "waiting", game: nextGame, position: undefined, summary: null,
   waiting: { remainingSeconds: 762, previous: {
     game: archiveGame, result: summary.result, replay: {...archive.playback.at(26_000), boardScore: "+0.21"},
   }},
@@ -87,11 +102,11 @@ longArchive.applyHistory(longArchive.facts.samples.map((_, ply) => ({
 })));
 const scenes = {
   live, sparse, spotlight: getDemo(demo.spotlightAtMs + 4000), time: getDemo(20000),
-  history, numbers: getDemo(60000), waiting, result: recap(0),
-  "live-history": liveHistory, "recap-evaluation": recap(57000),
-  "recap-replay": recap(85000), "recap-numbers": recap(30000),
-  "long-history": {...finished, position: longPosition, summary: longSummary,
-    recap: {...longArchive.facts, page: "evaluation", boardScore: "-7.45"}},
+  history, numbers: getDemo(60000), waiting, result: recap("results"),
+  "live-history": liveHistory, "recap-evaluation": recap("evaluation", 14_000),
+  "recap-replay": recap("results", 14_000), "recap-numbers": recap("numbers", 14_000),
+  "recap-time": recap("time", 14_000),
+  "long-history": {...recap("evaluation", 20_000, longArchive), position: longPosition, summary: longSummary},
 };
 const output = resolve(process.argv[2] ?? "test-results/provider-screenshots/phone");
 await mkdir(output, { recursive: true });
@@ -115,6 +130,20 @@ try {
         `[data-state="${snapshot.state}"][data-game-id="${snapshot.game.id}"]`).waitFor();
       await page.locator(".connection-banner").waitFor({state:"hidden"});
       await page.evaluate(() => document.fonts.ready);
+      if (snapshot.matchRecap && !process.argv[3]) {
+        const card = page.locator(".match-card");
+        assert.equal(await card.getAttribute("data-card"), currentCard(snapshot.matchRecap));
+        const clipped = await card.evaluate(panel => {
+          const bounds = panel.getBoundingClientRect();
+          const content = panel.querySelectorAll("h2, table, .stat-chart, .focus-facts, .recap-detail, .match-average, .ledger-note, .axis-label");
+          return [...content].filter(node => {
+            const rect = node.getBoundingClientRect();
+            return rect.height && (rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1 ||
+              rect.left < bounds.left - 1 || rect.right > bounds.right + 1);
+          }).map(node => `${node.className || node.tagName} ${Math.ceil(node.getBoundingClientRect().bottom - bounds.bottom)}px past bottom`);
+        });
+        assert.deepEqual(clipped, [], `${name} at ${width}×${height}: content left the card: ${clipped.join(", ")}`);
+      }
       if (name === "long-history" && width === 720 && !process.argv[3]) {
         const charts = page.locator(".phone-chart");
         assert.equal(await charts.count(), 2);
@@ -139,7 +168,7 @@ try {
         execFileSync("ffmpeg", ["-loglevel","error","-y","-i",file,"-vf",`scale=${phone}:${Math.round(phone*16/9)}:flags=lanczos`,"-q:v","2","-threads","1",resolve(output,`${name}-${phone}.jpg`)]);
       }
     }
-    manifest.scenes[name] = { game: snapshot.game.id, scene: snapshot.live?.panel ?? snapshot.recap?.page ?? (snapshot.scene?.kind === "thinking" ? snapshot.panel : snapshot.scene?.kind) ?? snapshot.state,
+    manifest.scenes[name] = { game: snapshot.game.id, scene: snapshot.matchRecap ? currentCard(snapshot.matchRecap) : snapshot.live?.panel ?? snapshot.recap?.page ?? (snapshot.scene?.kind === "thinking" ? snapshot.panel : snapshot.scene?.kind) ?? snapshot.state,
       ply: snapshot.game.ply ?? snapshot.summary?.plies, frame: snapshot.scene?.frameIndex ?? snapshot.recap?.replay?.ply ?? snapshot.waiting?.previous?.replay?.ply,
       fen: snapshot.actual?.fen ?? snapshot.recap?.replay?.frame.fen ?? snapshot.waiting?.previous?.replay?.frame.fen ?? snapshot.position?.actual.fen,
       clocks: snapshot.clocks ?? snapshot.live?.clocks, theme: snapshot.theme ?? "classic" };
