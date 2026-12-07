@@ -46,7 +46,9 @@ function decodeScore(value: unknown) {
   if (kind === "m") return { unit: "mate" as const, value: n, bound };
 }
 
-export function whiteScore(score: ReturnType<typeof decodeScore>) {
+export type SesseScore = ReturnType<typeof decodeScore>;
+
+export function whiteScore(score: SesseScore) {
   if (score?.unit === "pawns") return (score.bound ?? "") + (score.value >= 0 ? "+" : "") + score.value.toFixed(2);
   if (score?.unit === "mate") return (score.bound ?? "") + "M" + score.value;
   if (score?.unit === "tablebase-draw") return "Draw";

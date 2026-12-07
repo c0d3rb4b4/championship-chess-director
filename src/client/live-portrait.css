@@ -67,6 +67,7 @@
   .game-numbers table :is(th,td) { padding: 4px 10px; }
   .game-numbers table :is(thead th,tbody th) { font-size: var(--secondary); }
   .game-numbers table tbody td { font-size: var(--primary); }
+  .game-numbers table tbody tr:first-child td { font-size: var(--focal); }
   .mini-actual { transform: translate(0); }
   .mini-actual .board-slug { height: auto; font-size: var(--primary); margin-bottom: 6px; }
   .mini-actual .player { flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }

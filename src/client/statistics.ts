@@ -11,12 +11,20 @@ export function timeUsed(ms: number) {
 }
 
 export function numbersPanel(white: GameNumbers, black: GameNumbers, opening?: string) {
-  const rows: [string, keyof GameNumbers][] = [[isPortrait() ? "Material (pts)" : "Material on board · pts","material"],["Pawns left","pawns"],
-    ["Captures","captures"],[isPortrait() ? "Checks" : "Checks given","checks"],["Castling","castling"],[isPortrait() ? "Moves" : "Moves played","moves"]];
-  if (white.promotions || black.promotions) rows.push(["Promotions","promotions"]);
+  const accuracy = (side: GameNumbers) => side.quality.accuracy === null ? "—" : side.quality.accuracy.toFixed(1) + "%";
+  const errors = (key: "inaccuracies" | "mistakes" | "blunders") =>
+    (side: GameNumbers) => side.quality.analysed ? side.quality[key] : "—";
+  const rows: [string, (side: GameNumbers) => string | number][] = [
+    ["Stockfish accuracy", accuracy],
+    ["Book moves", side => side.bookMoves ?? "—"],
+    ["Inaccuracies", errors("inaccuracies")],
+    ["Mistakes", errors("mistakes")],
+    ["Blunders", errors("blunders")],
+    ["Moves analysed", side => `${side.quality.analysed}/${side.moves}`],
+  ];
   return `<article class="stat-panel recap-stats game-numbers" data-panel="numbers"><h2>Game in numbers</h2>
     <table><thead><tr><td></td><th scope="col">White</th><th scope="col">Black</th></tr></thead><tbody>
-    ${rows.map(([name,key])=>`<tr><th scope="row">${name}</th><td>${white[key] ?? "—"}</td><td>${black[key] ?? "—"}</td></tr>`).join("")}</tbody></table>
+    ${rows.map(([name, value]) => `<tr><th scope="row">${name}</th><td>${value(white)}</td><td>${value(black)}</td></tr>`).join("")}</tbody></table>
     ${opening ? `<div class="recap-detail"><span>Opening · PGN</span><strong>${e(opening)}</strong></div>` : ""}</article>`;
 }
 

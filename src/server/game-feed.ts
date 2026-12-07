@@ -22,8 +22,8 @@ export class GameFeed {
   recap?: Recap;
   rootAt = 0;
   moveAtMs?: number;
-  facts?: Recap["facts"];
-  private releasedRecap?: Recap;
+  get facts() { return this.recap ? undefined : this.releasedRecap?.facts; }
+  releasedRecap?: Recap;
   private historyCursor = 0;
   private readonly recordedScores = new Map<number, HistoryPoint>();
   private releasedRoot?: number;
@@ -76,7 +76,6 @@ export class GameFeed {
         this.historyCursor = batches.at(-1)!.id;
       }
     }
-    this.facts = this.recap ? undefined : this.releasedRecap?.facts;
     this.releaseAt = this.store.nextRelease(this.epoch, this.identity, now);
     let analysis = eligible ? this.store.analysisAt(eligible.id, now) : {};
     // Root changes, new sources and invalidations bypass value coalescing.

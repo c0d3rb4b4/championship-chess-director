@@ -204,8 +204,8 @@ test("match-day rehearsal from countdown through replay, including cold selectio
     await showing(live.id, "result");
     tick(finishedAt + 30_000);
     await showing(live.id, "numbers");
-    await expect(view[1].getByRole("row", { name: "Captures 2 2" })).toBeVisible();
-    await expect(view[1].getByRole("row", { name: "Moves played 3 3" })).toBeVisible();
+    await expect(view[1].getByRole("row", { name: /Stockfish accuracy [\d.]+% [\d.]+%/ })).toBeVisible();
+    await expect(view[1].getByRole("row", { name: "Moves analysed 3/3 3/3" })).toBeVisible();
     await sd.waitForTimeout(700);
     await sd.screencast.stop();
     await stills("numbers");

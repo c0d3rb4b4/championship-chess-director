@@ -1,7 +1,7 @@
 import { fork, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
 import { Chess } from "chess.js";
-import type { BoardFrame, ProgrammeSnapshot, RealProgramme } from "../shared/types.js";
+import type { BoardFrame, ProgrammeSnapshot, RealProgramme, RecapSample } from "../shared/types.js";
 import type { LocalAnalysis, LocalScore, StockfishSettings } from "../shared/local-stockfish.js";
 
 // An optional or older provider line may be incomplete. It must never interrupt the programme tick.
@@ -13,7 +13,7 @@ function linePositions(fen: string, moves: string[]): string[] {
 
 /** A quick pass gives every visible move a score before any one deep search can monopolise the worker. */
 export class VariationScores {
-  private scope?: string | BoardFrame[];
+  private scope?: string;
   private worker?: ChildProcess;
   private ready = false;
   private retryAt = 0;
@@ -21,6 +21,9 @@ export class VariationScores {
   private positions: string[] = [];
   private scores = new Map<string, LocalScore>();
   private searched = new Map<string, number>();
+  private framePlan?: BoardFrame[];
+  private samplePlan?: RecapSample[];
+  private scoreVersion = 0;
   private planKey = "";
   private candidates = new Map<string, string>();
 
@@ -38,11 +41,14 @@ export class VariationScores {
     this.positions = [];
     this.candidates.clear();
     this.scores.clear();
+    this.framePlan = undefined;
+    this.samplePlan = undefined;
+    this.scoreVersion++;
     this.searched.clear();
     this.retryAt = 0;
   }
 
-  private setScope(scope: string | BoardFrame[]) {
+  private setScope(scope: string) {
     if (scope !== this.scope) {
       this.stop();
       this.scope = scope;
@@ -55,7 +61,7 @@ export class VariationScores {
     if (this.active && !wanted.has(this.active.fen)) this.cancel();
     for (const fen of this.searched.keys()) if (!wanted.has(fen)) {
       this.searched.delete(fen);
-      this.scores.delete(fen);
+      if (this.scores.delete(fen)) this.scoreVersion++;
     }
   }
 
@@ -85,8 +91,10 @@ export class VariationScores {
         else {
           if (message.fen !== this.active?.fen) return;
           this.searched.set(message.fen, this.active.depth);
-          if (message.result && message.result.depth >= (this.scores.get(message.fen)?.depth ?? 0))
+          if (message.result && message.result.depth >= (this.scores.get(message.fen)?.depth ?? 0)) {
             this.scores.set(message.fen, message.result);
+            this.scoreVersion++;
+          }
           this.active = undefined;
         }
         this.run(settings);
@@ -97,13 +105,19 @@ export class VariationScores {
     this.worker.send({ fen, depth, ms: settings.seconds * 1000 });
   }
 
-  forFrames(frames: BoardFrame[], index: number, settings: StockfishSettings) {
-    if (this.scope !== frames) {
-      this.setScope(frames);
-      this.queue([...frames.slice(index), ...frames.slice(0, index)].map(frame => frame.fen));
+  forFrames(frames: BoardFrame[], index: number, settings: StockfishSettings, gameId: string, samples?: RecapSample[]) {
+    this.setScope(gameId);
+    if (this.framePlan !== frames || this.samplePlan !== samples) {
+      this.framePlan = frames;
+      this.samplePlan = samples;
+      const missing = frames.filter((_, ply) => samples?.[ply]?.pawns === undefined && samples?.[ply]?.mate === undefined);
+      // A new live move needs a pair of scores. Keep evaluated ancestors as the game advances.
+      const priority = samples ? [index, index - 1].filter(ply => frames[ply] && missing.includes(frames[ply]))
+        .map(ply => frames[ply]) : frames.slice(index);
+      this.queue([...priority, ...missing].map(frame => frame.fen));
     }
     this.run(settings);
-    return this.scores.get(frames[index].fen)?.score;
+    return { boardScore: this.scores.get(frames[index].fen)?.score, byFen: this.scores, version: this.scoreVersion };
   }
 
   live(s: ProgrammeSnapshot | RealProgramme, settings: StockfishSettings, maxPlies: number): LocalAnalysis | undefined {

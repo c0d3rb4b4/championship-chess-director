@@ -17,9 +17,9 @@ class Socket extends EventTarget {
 
 // Only the upstream transports and wall clock are replaced. Every output passes through the
 // normal decoder, journal, selector, director, HTTP server and SSE fanout.
-export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThinkSeconds?: number) {
+export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThinkSeconds?: number, catalogue = loadCatalogue()) {
   const directory = await mkdtemp(join(tmpdir(), "unattended-"));
-  const catalogue = loadCatalogue(), game = catalogue.games[0], binding = game.binding!;
+  const game = catalogue.games[0], binding = game.binding!;
   catalogue.games = [game, { ...catalogue.games[1], binding: null }];
   // Cold-take scenarios use the checked-in classical contracts. Other scenarios
   // explicitly select which upstream fields exist.
@@ -43,7 +43,9 @@ export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThi
   let wake: (() => void) | undefined;
   const chapter = `https://lichess.org/broadcast/fixture/game/${binding.roundId}/${binding.chapterId}`;
   const board = new Chess();
+  let critical: { sesse: string; leela?: string } | undefined;
   function score(moves: string[], result = "*", seconds = 7200) {
+    critical = undefined;
     board.reset();
     for (const san of moves) {
       board.move(san);
@@ -73,7 +75,10 @@ export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThi
       for (const san of line) { try { legal.push(copy.move(san).san); } catch { break; } }
       if (!legal.length) legal.push(copy.moves()[0]);
       const full = { position: { player_w: "White", player_b: "Black", fen: board.fen(), history: board.history() },
-        pv: legal, depth: 24, score: ["cp", 23], nodes: sesseNodes };
+        pv: critical ? [critical.sesse] : legal, depth: 24, score: ["cp", 23], nodes: sesseNodes,
+        ...(critical && { refutation_lines: Object.fromEntries(board.moves().map(san => [san, {
+          pv: [san], score: ["cp", san === critical!.sesse ? 23 : board.turn() === "w" ? -190 : 190],
+        }])) }) };
       // A root replacement is also a legal JSON-delta stanza.
       return Response.json(url.searchParams.has("ims") ? [[[],full]] : full, { headers: { "x-rglm": String(++sesseVersion) } });
     },
@@ -99,7 +104,8 @@ export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThi
     await setImmediate();
     return app.tick() as RealProgramme;
   };
-  function engine(work: number) {
+  function engine(work: number, only?: { sesse: string; leela?: string }) {
+    critical = only;
     sesseNodes = work;
     wake?.();
     if (feeds === "pgn" || feeds === "sesse" || !socket) return;
@@ -115,10 +121,14 @@ export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThi
       if (!next) break;
       line.push(copy.move(next.san).lan);
     }
+    const variations = only?.leela ? board.moves({ verbose: true }).map((m, i) => {
+      const best = m.san === only.leela;
+      const white = best ? 300 : board.turn() === "w" ? 40 : 480;
+      return { pvUci: m.lan, scoreW: white, scoreD: 500, scoreB: 500 - white, nodes: best ? work : i + 1 };
+    }) : [{ pvUci: line.join(" "), scoreW: 240, scoreD: 700, scoreB: 60, nodes: work }];
     socket.packet({ positions: history.map((m, i) => ({ gameId: 7, ply: i + 1, fen: m.after, moveUci: m.lan,
       scoreW: 300, scoreD: 500, scoreB: 200, scoreW1m: 180, scoreD1m: 720, scoreB1m: 100 })),
-      evaluations: [{ gameId: 7, ply: history.length, evalId: 1, nodes: work + 10,
-        variations: [{ pvUci: line.join(" "), scoreW: 240, scoreD: 700, scoreB: 60, nodes: work }] }] });
+      evaluations: [{ gameId: 7, ply: history.length, evalId: only ? work : 1, nodes: variations.reduce((sum, v) => sum + v.nodes, 10), variations }] });
   }
   return { base, game, dbPath, board, score, tick, engine, get generations() { return generations; },
     snapshot: async (): Promise<RealProgramme> => (await fetch(base + "/api/programme", { headers: { Connection: "close" } })).json(),

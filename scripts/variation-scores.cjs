@@ -16,7 +16,7 @@ async function start() {
       const value = Number(match[3]) * (white ? 1 : -1);
       const score = match[2] === "mate" ? (value === 0 ? (white ? "0–1" : "1–0") : (value < 0 ? "−M" : "M") + Math.abs(value))
         : (value > 0 ? "+" : "") + (value / 100).toFixed(2);
-      result = { score, depth: Number(match[1]) };
+      result = { score, depth: Number(match[1]), ...(match[2] === "mate" ? { mate: value } : { pawns: value / 100 }) };
     }
     if (line.startsWith("bestmove")) {
       process.send({ fen: job.fen, result });

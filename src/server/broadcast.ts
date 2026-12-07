@@ -319,12 +319,21 @@ export class Broadcast {
     const recap = this.currentRecap(now, priorScore);
     const matchScore = recap?.matchScore ?? priorScore;
     const archiveReplay = waiting?.previous?.replay;
-    const frames = recap ? this.feed?.recap?.playback.frames : archiveReplay && this.previousGame?.frames;
+    const released = live || recap ? this.feed?.releasedRecap : undefined;
+    const frames = released?.playback.frames ?? (archiveReplay && this.previousGame?.frames);
     if (frames?.length) {
-      const ply = recap ? recap.replay?.ply ?? frames.length - 1 : archiveReplay!.ply;
-      const score = this.replayScores.forFrames(frames, ply, this.stockfish);
-      if (recap) recap.boardScore = score;
-      else if (archiveReplay) archiveReplay.boardScore = score;
+      const ply = recap?.replay?.ply ?? archiveReplay?.ply ?? frames.length - 1;
+      const scores = this.replayScores.forFrames(frames, ply, this.stockfish,
+        released ? game!.id : archiveReplay!.gameId, live?.facts.samples);
+      if (released) {
+        released.applyLocalScores(scores.byFen, scores.version);
+        if (live) live = { ...live, facts: released.facts };
+        if (recap) {
+          recap.white = released.facts.white;
+          recap.black = released.facts.black;
+          recap.boardScore = scores.boardScore;
+        }
+      } else if (archiveReplay) archiveReplay.boardScore = scores.boardScore;
     } else this.replayScores.stop();
     const moveAt = this.feed?.moveAtMs;
     const moveAtMs = moveAt !== undefined && now < moveAt + 10000 && !this.feed?.released.interrupted ? moveAt : undefined;
@@ -336,6 +345,7 @@ export class Broadcast {
         previous.cues?.panel?.endMs === panel?.endMs && previous.cues?.moveAtMs === moveAtMs &&
         (!cues || Math.floor((previous.cues?.nowMs ?? -1000)/1000) === Math.floor(now/1000)) &&
         Math.floor((previous.live?.thinkMs ?? -1000)/1000) === Math.floor((live?.thinkMs ?? -1000)/1000) &&
+        previous.live?.facts === live?.facts && previous.recap?.white === recap?.white &&
         previous.live?.scene.instance === live?.scene.instance &&
         previous.live?.scene.frameIndex === live?.scene.frameIndex &&
         Math.ceil((previous.live?.clocks?.whiteMs ?? 0)/1000) === Math.ceil((live?.clocks?.whiteMs ?? 0)/1000) &&
