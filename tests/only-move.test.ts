@@ -14,7 +14,7 @@ test("Stockfish compares every sibling and its principal from the mover's perspe
   for (const turn of ["w", "b"] as const) {
     const sign = turn === "w" ? 1 : -1;
     const lines = sf([cp(0), cp(-1.3 * sign), cp(-1.5 * sign), { unit: "mate", value: -2 * sign, bound: undefined }]);
-    const principal = { ...lines[0], score: { unit: "tablebase-draw" } as const };
+    const principal = { ...lines[0], score: { unit: "tablebase", outcome: "draw", bound: undefined } as const };
     assert.deepEqual(sesseOnlyMove(legal, turn, principal, lines), { san: "Qe6", alternative: "Qxc4", gap: 12 });
     assert.equal(sesseOnlyMove(legal, turn, principal, lines.slice(0, 3)), undefined);
     assert.equal(sesseOnlyMove(legal, turn, principal, [...lines.slice(0, 3), lines[2]]), undefined);

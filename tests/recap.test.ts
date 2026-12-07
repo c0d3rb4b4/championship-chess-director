@@ -37,7 +37,7 @@ test("finished rundown is reproducible, preserves gaps and replays every accepte
       store.feedEvent(1, game.id, "authority", null, at, at, null,
         { interrupted: false, position: done ? final : position(sans.slice(0, ply)) });
     const engine = (root: number, at: number, source: "sesse" | "leela", analysis: LiveAnalysis) =>
-      store.feedEvent(1, game.id, source, root, at, at, null, analysis);
+      store.feedEvent(1, game.id, source, root, at, at, null, { ...analysis, historyVerified: true });
     const first = authority(1, 10);
     engine(first, 11, "sesse", { line: ["O-O"], pawns: 0 });
     engine(first, 20, "sesse", { line: ["O-O"], pawns: 20 }); // next authority wins this tie
@@ -101,8 +101,8 @@ test("zero-ply results, final-root-only samples and corrected suffixes stay fact
     { id: 1, position: position(moves.slice(0, 2)), interrupted: false },
   ];
   const recap = new Recap(game.id, final, 0, { roots, history: [{ root: 1, points: [{ ply: 2, wdl: [10, 80, 10] }] }], samples: [
-    { root: 3, source: "sesse", analysis: { line: ["gxh1=Q"], pawns: .75 } },
-    { root: 1, source: "sesse", analysis: { line: ["bxa8=Q"], pawns: 10 } },
+    { root: 3, source: "sesse", analysis: { historyVerified: true, line: ["gxh1=Q"], pawns: .75 } },
+    { root: 1, source: "sesse", analysis: { historyVerified: true, line: ["bxa8=Q"], pawns: 10 } },
   ] });
   assert.equal(recap.at(42_000).page, "replay");
   const samples = recap.at(42_000).samples;
@@ -124,17 +124,23 @@ test("a Black-to-move setup counts en passant and keeps its PGN full-move number
   assert.equal(recap.at(44_000).replay?.frame.moveLabel, "19...exd3");
 });
 
-test("released Sesse scores supersede local evaluations while WDL alone cannot grade a move", () => {
-  const recap = new Recap(game.id, position(sans.slice(0, 2)), 0, { roots: [], samples: [], history: [] });
-  recap.applyHistory([{ ply: 0, wdl: [30, 50, 20] }, { ply: 1, wdl: [10, 40, 50] }]);
+test("only verified Sesse before-and-after evaluations grade moves; gaps and Leela WDL stay ungraded", () => {
+  const recap = new Recap(game.id, position(sans.slice(0, 3)), 0, {
+    roots: [{ id: 1, position: position([]), interrupted: false }],
+    samples: [{ root: 1, source: "sesse", analysis: { line: [], pawns: 0 } }], history: [],
+  });
+  recap.applyHistory([{ ply: 0, wdl: [30, 50, 20] }, { ply: 1, pawns: 0, wdl: [10, 40, 50] }]);
   assert.equal(recap.facts.white.quality.accuracy, null);
-  const local = new Map(recap.playback.frames.map(frame => [frame.fen, { pawns: 0 }]));
-  recap.applyLocalScores(local, 1);
+  recap.applyHistory([{ ply: 2, pawns: 2, wdl: [0, 100, 0] }]);
+  assert.equal(recap.facts.white.quality.analysed, 0);
+  assert.equal(recap.facts.black.quality.blunders, 1);
+  assert.equal(recap.accuracyTotals.black.count, 1);
+  recap.applyHistory([{ ply: 0, pawns: 0 }]);
   assert.equal(recap.facts.white.quality.accuracy, 100);
-  recap.applyHistory([{ ply: 1, pawns: -5 }]);
-  assert.equal(recap.facts.white.quality.blunders, 1);
-  assert.equal(recap.facts.white.quality.analysed, 1);
-  recap.applyHistory([{ ply: 1, pawns: 0 }]);
-  assert.equal(recap.facts.white.quality.blunders, 0);
-  assert.equal(recap.facts.white.quality.accuracy, 100);
+  assert.equal(recap.accuracyTotals.white.count, 1); // No terminal engine evaluation for ply 3.
+  recap.applyHistory([{ ply: 2, tablebase: "draw" }, { ply: 3, tablebase: "white" }]);
+  assert.equal(recap.facts.samples[2].pawns, undefined);
+  assert.equal(recap.facts.samples[2].tablebase, "draw");
+  assert.equal(recap.facts.black.quality.accuracy, 100);
+  assert.equal(recap.accuracyTotals.white.count, 2);
 });

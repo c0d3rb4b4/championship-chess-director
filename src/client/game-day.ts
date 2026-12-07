@@ -39,7 +39,7 @@ export function startLabel(instant: string | null, timeZone?: string): string {
   return format.format(new Date(instant));
 }
 
-function resultLabel(result: string): string {
+export function resultLabel(result: string): string {
   return ({ "1/2-1/2": "½–½", "1-0": "1–0", "0-1": "0–1" })[result] ?? result;
 }
 
@@ -60,14 +60,15 @@ export function evaluationBar(score: string, pawns: number | undefined, turn: st
   else if (/^M-?\d+$/.test(score)) {
     const mate = Number(score.slice(1));
     share = mate === 0 ? (turn === "w" ? 0 : 100) : mate > 0 ? 100 : 0;
-  } else if (score === "1–0") share = 100;
-  else if (score === "0–1") share = 0;
+  } else if (score === "1–0" || score === "White wins (TB)") share = 100;
+  else if (score === "0–1" || score === "Black wins (TB)") share = 0;
   else if (score === "Draw" || score === "Tablebase draw") share = 50;
   const fallback = share === undefined ? leela : undefined;
   const source = fallback ? "Leela (LC0)" : "Stockfish";
   const metric = fallback?.label ?? "White evaluation";
   const label = fallback?.score ?? (score === "—" ? "Awaiting evaluation" : score);
-  const boardScore = fallback?.compactScore ?? fallback?.score ?? (score === "Tablebase draw" ? "Draw" : score);
+  const compact = score === "White wins (TB)" ? "TB 1–0" : score === "Black wins (TB)" ? "TB 0–1" : score === "Tablebase draw" ? "Draw" : score;
+  const boardScore = fallback?.compactScore ?? fallback?.score ?? compact;
   const fill = fallback?.whitePercent ?? share;
   return `<aside class="board-evaluation" data-label-end="${fill !== undefined && fill >= 50 ? "white" : "black"}" role="img" aria-label="${source} · ${scope} · ${metric}: ${e(label)}">
     ${fill === undefined ? "" : `<i style="height:${fill}%"></i>`}
@@ -78,7 +79,7 @@ export function archivedEvaluation(frame: BoardFrame, score: string | undefined,
   const label = score?.replace(/^−M(\d+)$/, "M-$1") ?? "—";
   return evaluationBar(label, pawns, frame.fen.split(" ")[1], replay ? "replay position" : "actual position");
 }
-function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
+export function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
   return `<div class="board-frame">${board(frame, replay ? "replay" : "actual")}${archivedEvaluation(frame, score, replay)}</div>`;
 }
 

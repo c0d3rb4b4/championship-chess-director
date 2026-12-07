@@ -1,4 +1,4 @@
-import { moveQuality, type PositionScore } from "./move-quality.js";
+import { moveQuality } from "./move-quality.js";
 import { gameNumbers } from "./game-numbers.js";
 import type { BoardFrame, FinishedRecap, RecapPage, RecapSample, RecapSide, ReleasedPosition, ReplayFrame } from "../shared/types.js";
 import { boardFrame, replay } from "./fixtures.js";
@@ -41,8 +41,7 @@ export function commonPlies(a: string[], b: string[]): number {
 export class Recap {
   readonly playback: GameReplay;
   private readonly pages: { page: RecapPage; ms: number }[] = [{ page: "result", ms: resultMs }];
-  private localScores?: ReadonlyMap<string, PositionScore>;
-  private scoreVersion = -1;
+  accuracyTotals!: ReturnType<typeof moveQuality>["totals"];
   facts: Omit<FinishedRecap, "page" | "replay">;
 
   constructor(gameId: string, position: ReleasedPosition, readonly finishedAt: number,
@@ -85,9 +84,12 @@ export class Recap {
     }
     for (const { root, source, analysis } of observations) {
       const ply = verifiedRoots.get(root);
-      if (ply === undefined) continue;
+      if (ply === undefined || !analysis.historyVerified) continue;
       const sample = samples[ply];
-      if (source === "sesse" && Number.isFinite(analysis.pawns)) sample.pawns ??= analysis.pawns;
+      if (source === "sesse" && sample.pawns === undefined && sample.tablebase === undefined) {
+        if (analysis.tablebase) sample.tablebase = analysis.tablebase;
+        else if (Number.isFinite(analysis.pawns)) sample.pawns = analysis.pawns;
+      }
       const wdl = analysis.wdl;
       if (source === "leela" && wdl?.length === 3 && wdl.every(value => value >= 0 && value <= 100) &&
           Math.abs(wdl.reduce((total, value) => total + value, 0) - 100) < .11)
@@ -102,27 +104,20 @@ export class Recap {
       points.filter(point => point.ply <= (historyLimits.get(root) ?? -1))));
   }
 
-  applyLocalScores(scores: ReadonlyMap<string, PositionScore>, version: number) {
-    if (version === this.scoreVersion && scores === this.localScores) return;
-    this.localScores = scores;
-    this.scoreVersion = version;
-    this.updateQuality();
-  }
-
   private updateQuality() {
     const { samples, white, black } = this.facts;
-    const scores = samples.map((sample, ply) => sample.pawns !== undefined || sample.mate !== undefined
-      ? sample : this.localScores?.get(this.playback.frames[ply].fen));
-    const quality = moveQuality(this.playback.moves, scores);
+    const quality = moveQuality(this.playback.moves, samples);
+    this.accuracyTotals = quality.totals;
     this.facts = { ...this.facts, white: { ...white, quality: quality.white }, black: { ...black, quality: quality.black } };
   }
 
   applyHistory(points: HistoryPoint[]) {
     const samples = [...this.facts.samples];
-    for (const { ply, pawns, mate, wdl } of points) {
+    for (const { ply, pawns, mate, tablebase, wdl } of points) {
       if (!samples[ply]) continue;
       const next = { ...samples[ply] };
-      if (pawns !== undefined || mate !== undefined) {
+      if (pawns !== undefined || mate !== undefined || tablebase !== undefined) {
+        next.tablebase = tablebase;
         next.pawns = pawns;
         next.mate = mate;
       }
@@ -133,7 +128,7 @@ export class Recap {
     this.updateQuality();
     const replayIndex = this.pages.findIndex(slot => slot.page === "replay");
     if (replayIndex >= 0 && !this.pages.some(slot => slot.page === "evaluation") &&
-        samples.slice(0, -1).some(s => s.pawns !== undefined || s.mate !== undefined || s.wdl)) {
+        samples.slice(0, -1).some(s => s.pawns !== undefined || s.mate !== undefined || s.tablebase || s.wdl)) {
       this.pages.splice(replayIndex, 0, { page: "evaluation", ms: 15_000 });
     }
   }

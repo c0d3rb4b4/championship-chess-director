@@ -53,11 +53,12 @@ async function sharedState(outputs: Locator[], id: string, state: string) {
     await expect(output).toHaveAttribute("data-state", state);
     await expect(output.getByRole("button")).toHaveCount(0);
     if (id) {
-      await expect(output.getByRole("heading", { name: `Game ${id.split("-").at(-1)}`, exact: true })).toBeVisible();
-      const white = id === "game-4" ? /White\s*Gukesh D/ : /White\s*Javokhir Sindarov/;
-      const black = id === "game-4" ? /Black\s*Javokhir Sindarov/ : /Black\s*Gukesh D/;
-      await expect(output).toContainText(white);
-      await expect(output).toContainText(black);
+      const identity = state === "finished" ? output.locator(".recap-board") : output.locator(".match-countdown");
+      await expect(identity).toContainText(`Game ${id.split("-").at(-1)}`);
+      const players = state === "finished" ? identity : output;
+      const [white, black] = id === "game-4" ? ["Gukesh D", "Javokhir Sindarov"] : ["Javokhir Sindarov", "Gukesh D"];
+      await expect(players.locator(`.live-player.white[aria-label="White: ${white}"]`).first()).toBeVisible();
+      await expect(players.locator(`.live-player.black[aria-label="Black: ${black}"]`).first()).toBeVisible();
     }
   }));
 }
@@ -132,7 +133,7 @@ test("launch on Game 4, browse and take Game 3, then choose Game 4 again on rest
     await sharedState(outputs, "game-3", "finished");
     for (const output of outputs) {
       await expect(output).toContainText(/½\s*[–-]\s*½|1\/2-1\/2/);
-      await expect(output).toContainText(/Half-moves recorded\s*4/);
+      await expect(output.getByTestId("actual-board")).toBeVisible();
       await expect(output).toContainText("2…Ng8");
     }
     await compact.waitForTimeout(1200);

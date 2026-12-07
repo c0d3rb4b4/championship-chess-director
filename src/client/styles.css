@@ -2,6 +2,7 @@
 @import "./motion-themes.css";
 @import "./game-day-portrait.css";
 @import "./live-portrait.css";
+@import "./match-recap.css";
 
 :root {
   font-family:

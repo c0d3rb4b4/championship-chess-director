@@ -23,7 +23,14 @@ export function decodeGame(
 ) {
   if (authority !== binding.authority || gameId !== binding.gameId) throw Error("Unbound authority");
   const game = new Chess();
-  game.loadPgn(pgn, { strict: true });
+  // Broadcast exports can attach a clock and a written annotation as separate
+  // comments to the same move. chess.js accepts a single brace comment there.
+  const divider = pgn.search(/\r?\n[ \t]*\r?\n/);
+  const notation = divider < 0 ? pgn : pgn.slice(0, divider) + pgn.slice(divider).replace(
+    /;[^\n]*|\{[^}]*\}(?:\s*\{[^}]*\})*/g,
+    comments => comments.startsWith("{") ? comments.replace(/\}\s*\{/g, " ") : comments,
+  );
+  game.loadPgn(notation, { strict: true });
   const h = game.getHeaders();
   if (h.Event !== binding.event || h.Round !== binding.round ||
       h.WhiteFideId !== binding.whiteId || h.BlackFideId !== binding.blackId ||
@@ -109,7 +116,7 @@ export function enPassantFen(expected: string, san: string) {
   return fields.join(" ");
 }
 
-export function wirePositions(game: Game) {
+export function wirePositions(game: { moves: string[]; binding: Pick<Binding, "startFen"> }) {
   return replay(game.moves, game.binding.startFen).history({ verbose: true }).map(move => ({
     fen: move.after, doublePush: move.isBigPawn() ? move.san : undefined, uci: move.lan,
   }));

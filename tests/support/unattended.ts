@@ -44,7 +44,9 @@ export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThi
   const chapter = `https://lichess.org/broadcast/fixture/game/${binding.roundId}/${binding.chapterId}`;
   const board = new Chess();
   let critical: { sesse: string; leela?: string } | undefined;
-  function score(moves: string[], result = "*", seconds = 7200) {
+  let centipawns: number[] | undefined;
+  function score(moves: string[], result = "*", seconds = 7200, sesseHistory?: number[]) {
+    centipawns = sesseHistory;
     critical = undefined;
     board.reset();
     for (const san of moves) {
@@ -75,7 +77,8 @@ export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThi
       for (const san of line) { try { legal.push(copy.move(san).san); } catch { break; } }
       if (!legal.length) legal.push(copy.moves()[0]);
       const full = { position: { player_w: "White", player_b: "Black", fen: board.fen(), history: board.history() },
-        pv: critical ? [critical.sesse] : legal, depth: 24, score: ["cp", 23], nodes: sesseNodes,
+        pv: critical ? [critical.sesse] : legal, depth: 24, score: ["cp", centipawns?.at(-1) ?? 23], nodes: sesseNodes,
+        ...(centipawns && { score_history: Object.fromEntries(centipawns.slice(0, -1).map((cp, ply) => [ply, ["cp", cp]])) }),
         ...(critical && { refutation_lines: Object.fromEntries(board.moves().map(san => [san, {
           pv: [san], score: ["cp", san === critical!.sesse ? 23 : board.turn() === "w" ? -190 : 190],
         }])) }) };

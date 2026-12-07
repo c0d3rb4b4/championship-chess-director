@@ -73,7 +73,9 @@ for (const seconds of [0, 60]) test(`selected feed through both viewers and prev
       moves.forEach(move => actual.move(move));
       await Promise.all(outputs.map(async surface => {
         await expect(surface).toHaveAttribute("data-state", state);
-        if (state === "finished" || state === "underway")
+        const replay = state === "finished" ? (await snapshot()).recap?.replay : undefined;
+        if (replay) await expect(surface.getByTestId("replay-board")).toHaveAttribute("data-fen", replay.frame.fen);
+        else if (state === "finished" || state === "underway")
           await expect(surface.getByTestId("actual-board")).toHaveAttribute("data-fen", actual.fen());
         if (extra) await extra(surface);
       }));

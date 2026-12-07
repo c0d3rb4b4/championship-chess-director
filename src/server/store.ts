@@ -1,6 +1,9 @@
 import { defaultStockfish, isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { HistoryPoint } from "./providers/score-history.js";
+import type { Recap } from "./recap.js";
+import type { MatchRecap } from "../shared/types.js";
+import type { RecapSample } from "../shared/types.js";
 import type { LiveDirector } from "./live-director.js";
 import type { DirectorState } from "./director.js";
 import type { Command, EngineId, LiveAnalysis, ReleasedPosition } from "../shared/types.js";
@@ -23,6 +26,25 @@ export interface AuthorityState {
   interrupted: boolean;
   finishedAt?: number;
   moveAtMs?: number;
+}
+
+export interface ArchiveScan {
+  fastDone: boolean;
+  last: number;
+  next: number;
+  expires: number;
+  failures: number;
+  checked: number[];
+}
+
+export type StoredRoundFacts = Pick<Recap, "facts" | "accuracyTotals"> & { fens: string[] };
+
+// Older servers lost the case-dependent sign when decoding Sesse mate values.
+function historyPoints(payload: unknown): HistoryPoint[] {
+  const saved = JSON.parse(String(payload));
+  if (!Array.isArray(saved)) return saved.points;
+  return saved.flatMap(({ mate, ...point }: HistoryPoint) =>
+    mate === undefined || point.pawns !== undefined || point.wdl ? [point] : []);
 }
 
 export class Store {
@@ -87,6 +109,16 @@ export class Store {
         `);
       });
       this.db.exec(`
+        CREATE TABLE IF NOT EXISTS recap_rounds (
+          root INTEGER NOT NULL, delay_ms INTEGER NOT NULL, cursor INTEGER NOT NULL, as_of INTEGER NOT NULL,
+          payload TEXT NOT NULL, PRIMARY KEY(root, delay_ms)
+        );
+        CREATE TABLE IF NOT EXISTS sesse_archive_scans (
+          identity TEXT PRIMARY KEY, moves TEXT NOT NULL, payload TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS recap_matches (
+          scope TEXT PRIMARY KEY, version TEXT NOT NULL, payload TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS local_stockfish (id INTEGER PRIMARY KEY CHECK(id=1), depth INTEGER NOT NULL, seconds INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS cadence_profile (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_theme (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
@@ -196,7 +228,7 @@ export class Store {
       received: number, eligible: number, raw: string | null, payload: AuthorityState | LiveAnalysis | HistoryPoint[] | null) {
     return Number(this.statement(`INSERT INTO feed_events
       (epoch, identity, source, root, received_ms, eligible_ms, raw, payload)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(epoch, identity, source, root, received, eligible, raw, JSON.stringify(payload)).lastInsertRowid);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(epoch, identity, source, root, received, eligible, raw, JSON.stringify(source === "history" ? { version: 2, points: payload } : payload)).lastInsertRowid);
   }
 
   authorityAt(epoch: number, identity: string, cutoff: number) {
@@ -206,11 +238,11 @@ export class Store {
   }
 
   archiveAt(identity: string, now: number, delay: number, beforeEpoch = Number.MAX_SAFE_INTEGER) {
-    const row = this.statement(`SELECT id, received_ms, eligible_ms, payload FROM feed_events WHERE identity = ?
+    const row = this.statement(`SELECT id, epoch, received_ms, eligible_ms, payload FROM feed_events WHERE identity = ?
       AND source IN ('authority', 'archive') AND epoch < ? AND received_ms <= ? AND eligible_ms <= ?
       AND json_extract(payload, '$.interrupted') = 0
       ORDER BY id DESC LIMIT 1`).get(identity, beforeEpoch, now - delay, now);
-    return row && { id: Number(row.id), eligible: Math.max(Number(row.eligible_ms), Number(row.received_ms) + delay),
+    return row && { id: Number(row.id), epoch: Number(row.epoch), eligible: Math.max(Number(row.eligible_ms), Number(row.received_ms) + delay),
       ...JSON.parse(String(row.payload)) as AuthorityState };
   }
 
@@ -232,7 +264,7 @@ export class Store {
 
   recapJournal(epoch: number, identity: string, finalId: number, finishedAt: number) {
     const roots = this.statement(`SELECT id, payload FROM feed_events WHERE epoch = ? AND identity = ?
-      AND source = 'authority' AND id <= ? AND eligible_ms <= ? ORDER BY id DESC`)
+      AND source IN ('authority','archive') AND id <= ? AND eligible_ms <= ? ORDER BY id DESC`)
       .all(epoch, identity, finalId, finishedAt).map(row => ({ id: Number(row.id),
         ...JSON.parse(String(row.payload)) as AuthorityState }));
     const samples = this.statement(`SELECT e.root, e.source, e.payload FROM feed_events e JOIN feed_events a ON a.id = e.root
@@ -245,15 +277,84 @@ export class Store {
     const history = this.statement(`SELECT root, payload FROM feed_events WHERE epoch = ? AND identity = ?
       AND source = 'history' AND root < ? AND eligible_ms <= ? ORDER BY id`)
       .all(epoch, identity, finalId, finishedAt).map(row => ({
-        root: Number(row.root), points: JSON.parse(String(row.payload)) as HistoryPoint[],
+        root: Number(row.root), points: historyPoints(row.payload),
       }));
     return { roots, samples, history };
   }
 
-  historyAfter(root: number, afterId: number, cutoff: number) {
+  historyAfter(root: number, afterId: number, cutoff: number, receivedBy = Number.MAX_SAFE_INTEGER) {
     return this.statement(`SELECT id, payload FROM feed_events WHERE root = ? AND source = 'history'
-      AND id > ? AND eligible_ms <= ? ORDER BY id`).all(root, afterId, cutoff)
-      .map(row => ({ id: Number(row.id), points: JSON.parse(String(row.payload)) as HistoryPoint[] }));
+      AND id > ? AND eligible_ms <= ? AND received_ms <= ? ORDER BY id`).all(root, afterId, cutoff, receivedBy)
+      .map(row => ({ id: Number(row.id), points: historyPoints(row.payload) }));
+  }
+
+  releasedHistory(root: number, offset: number, now: number, delay: number) {
+    // A reused archive can contain rows from different programme delays. Release by eligibility, not arrival ID.
+    return this.statement(`SELECT payload FROM feed_events WHERE root=? AND source='history'
+      AND eligible_ms<=? AND received_ms<=? ORDER BY MAX(eligible_ms,received_ms+?),id LIMIT -1 OFFSET ?`)
+      .all(root, now, now-delay, delay, offset).map(row => historyPoints(row.payload));
+  }
+
+  inheritBufferedHistory(epoch: number, identity: string, root: number, moves: string[], now: number, delay: number) {
+    // Keep old exact-line scores still in the delay buffer through a retake, with their original release times.
+    this.statement(`INSERT INTO feed_events(epoch,identity,source,root,received_ms,eligible_ms,raw,payload)
+      SELECT DISTINCT ?,?,'history',?,e.received_ms,e.eligible_ms,NULL,e.payload
+      FROM feed_events e JOIN feed_events a ON a.id=e.root WHERE a.identity=? AND a.id<?
+      AND a.source IN ('authority','archive') AND json_extract(a.payload,'$.position.moves')=? AND e.source='history'
+      AND (e.eligible_ms>? OR e.received_ms>?) AND NOT EXISTS
+      (SELECT 1 FROM feed_events n WHERE n.root=? AND n.source='history' AND n.received_ms=e.received_ms
+      AND n.eligible_ms=e.eligible_ms AND n.payload=e.payload)`).run(epoch, identity, root, identity, root,
+        JSON.stringify(moves), now, now-delay, root);
+  }
+
+  archiveScan(identity: string, moves: string[]): ArchiveScan | undefined {
+    const row = this.statement("SELECT payload FROM sesse_archive_scans WHERE identity=? AND moves=?")
+      .get(identity, JSON.stringify(moves));
+    return row && JSON.parse(String(row.payload));
+  }
+
+  saveArchiveScan(identity: string, moves: string[], scan: ArchiveScan) {
+    this.statement("INSERT OR REPLACE INTO sesse_archive_scans VALUES (?, ?, ?)")
+      .run(identity, JSON.stringify(moves), JSON.stringify(scan));
+  }
+
+  cachedRound(root: number, delay: number, now: number) {
+    const row = this.statement("SELECT cursor, payload FROM recap_rounds WHERE root=? AND delay_ms=? AND as_of<=?")
+      .get(root, delay, now);
+    return row && { cursor: Number(row.cursor), ...JSON.parse(String(row.payload)) as StoredRoundFacts };
+  }
+
+  saveRound(root: number, delay: number, cursor: number, now: number, facts: StoredRoundFacts) {
+    // Only the newest projection for this bound game and delay is needed; the journal can replay older roots.
+    this.statement(`DELETE FROM recap_rounds WHERE delay_ms=? AND root IN
+      (SELECT a.id FROM feed_events a WHERE a.identity=(SELECT identity FROM feed_events WHERE id=?)
+       AND a.source IN ('archive','authority') AND a.id<?)`).run(delay, root, root);
+    this.statement("INSERT OR REPLACE INTO recap_rounds VALUES (?, ?, ?, ?, ?)")
+      .run(root, delay, cursor, now, JSON.stringify(facts));
+  }
+
+  cachedMatch(scope: string, version: string): Omit<MatchRecap, "slot"> | undefined {
+    const row = this.statement("SELECT payload FROM recap_matches WHERE scope=? AND version=?").get(scope, version);
+    return row && JSON.parse(String(row.payload));
+  }
+
+  saveMatch(scope: string, version: string, data: Omit<MatchRecap, "slot">) {
+    this.statement("INSERT OR REPLACE INTO recap_matches VALUES (?, ?, ?)").run(scope, version, JSON.stringify(data));
+  }
+
+  // A retake or PGN clock correction can share scores only for the same bound game and exact played line.
+  priorLineHistory(identity: string, root: number, moves: string[], now: number, delay: number) {
+    const previous = this.statement(`SELECT c.payload FROM recap_rounds c JOIN feed_events a ON a.id=c.root
+      WHERE a.identity=? AND a.id<? AND json_extract(a.payload,'$.position.moves')=?
+      AND c.delay_ms=? AND c.as_of<=? ORDER BY a.id DESC LIMIT 1`).get(identity, root, JSON.stringify(moves), delay, now);
+    const saved: RecapSample[] = previous ? JSON.parse(String(previous.payload)).facts.samples : [];
+    const observations = this.statement(`SELECT e.payload FROM feed_events e JOIN feed_events a ON e.root=a.id
+      WHERE a.identity=? AND a.id<? AND a.source IN ('authority','archive')
+      AND json_extract(a.payload,'$.position.moves')=? AND e.source='history'
+      AND e.eligible_ms<=? AND e.received_ms<=? ORDER BY e.id`).all(identity, root, JSON.stringify(moves), now, now-delay)
+      .flatMap(row => historyPoints(row.payload));
+    return [...saved.map(({ pawns, mate, tablebase, wdl }, ply) => ({ ply, pawns, mate, tablebase, wdl })), ...observations]
+      .filter(p => p.pawns !== undefined || p.mate !== undefined || p.tablebase !== undefined || p.wdl);
   }
 
   previousFinal(identity: string, epoch: number) {

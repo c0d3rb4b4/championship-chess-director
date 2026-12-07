@@ -1,15 +1,20 @@
 import type { Move } from "chess.js";
 import type { MoveQuality, RecapSample } from "../shared/types.js";
 
-export type PositionScore = Pick<RecapSample, "pawns" | "mate">;
+export type PositionScore = Pick<RecapSample, "pawns" | "mate" | "tablebase">;
 type ErrorCount = "inaccuracies" | "mistakes" | "blunders";
-interface Evaluation { cp: number; mate: boolean; win: number }
+interface Evaluation { cp: number; mate: boolean; tablebase?: boolean; win: number }
 
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 export const winPercent = (cp: number) => 100 / (1 + Math.exp(-0.00368208 * cp));
 
-function evaluation(point: PositionScore | undefined, lastMover: "w" | "b", checkmate: boolean): Evaluation | undefined {
-  const mate = checkmate ? 0 : point?.mate;
+function evaluation(point: PositionScore | undefined, lastMover: "w" | "b"): Evaluation | undefined {
+  if (point?.tablebase) {
+    // An exact win uses the same winning-chance ceiling as a forced mate.
+    const cp = point.tablebase === "draw" ? 0 : point.tablebase === "white" ? 1000 : -1000;
+    return { cp, mate: false, tablebase: true, win: winPercent(cp) };
+  }
+  const mate = point?.mate;
   if (mate !== undefined && Number.isFinite(mate)) {
     const winner = mate === 0 ? lastMover : mate > 0 ? "w" : "b";
     const cp = winner === "w" ? 1000 : -1000;
@@ -24,7 +29,7 @@ function evaluation(point: PositionScore | undefined, lastMover: "w" | "b", chec
 // separate judgements for allowing or losing a forced mate.
 function judgement(before: Evaluation, after: Evaluation, sign: number): ErrorCount | undefined {
   const prev = before.cp * sign, next = after.cp * sign;
-  if (before.mate || after.mate) {
+  if ((before.mate || after.mate) && !before.tablebase && !after.tablebase) {
     let compensation: number;
     if (!before.mate && next < 0) compensation = -prev; // Already losing before allowing mate.
     else if (before.mate && prev > 0 && (!after.mate || next < 0))
@@ -52,16 +57,36 @@ function emptyQuality(): MoveQuality {
   return { accuracy: null, analysed: 0, inaccuracies: 0, mistakes: 0, blunders: 0 };
 }
 
+export interface AccuracyTotals {
+  weighted: number;
+  weights: number;
+  reciprocal: number;
+  count: number;
+}
+
+function accuracyTotals(): AccuracyTotals {
+  return { weighted: 0, weights: 0, reciprocal: 0, count: 0 };
+}
+
+/** Pool the weighted and harmonic components across moves, keeping each game's volatility windows intact. */
+export function pooledAccuracy(parts: readonly AccuracyTotals[]): number | null {
+  const total = accuracyTotals();
+  for (const part of parts) {
+    total.weighted += part.weighted;
+    total.weights += part.weights;
+    total.reciprocal += part.reciprocal;
+    total.count += part.count;
+  }
+  return total.count ? (total.weighted / total.weights + total.count / total.reciprocal) / 2 : null;
+}
+
 export function moveQuality(moves: readonly Move[], scores: readonly (PositionScore | undefined)[]) {
-  const side = () => ({
-    quality: emptyQuality(),
-    weighted: 0, weights: 0, reciprocal: 0, accuracyCount: 0,
-  });
+  const side = () => ({ quality: emptyQuality(), totals: accuracyTotals() });
   const white = side(), black = side();
   const initialMover = moves[0]?.color === "b" ? "w" : "b";
   const positions = Array.from({ length: moves.length + 1 }, (_, ply) => {
     const move = moves[ply - 1];
-    return evaluation(scores[ply], move?.color ?? initialMover, move?.san.endsWith("#") ?? false);
+    return evaluation(scores[ply], move?.color ?? initialMover);
   });
   const windowSize = clamp(Math.floor(moves.length / 10), 2, 8);
 
@@ -83,17 +108,12 @@ export function moveQuality(moves: readonly Move[], scores: readonly (PositionSc
     const loss = (before.win - after.win) * sign;
     const raw = 103.1668100711649 * Math.exp(-0.04354415386753951 * loss) - 3.166924740191411;
     const accuracy = loss <= 0 ? 100 : clamp(raw + 1, 0, 100);
-    player.weights += weight;
-    player.weighted += weight * accuracy;
-    player.reciprocal += 1 / Math.max(1, accuracy);
-    player.accuracyCount++;
+    player.totals.weights += weight;
+    player.totals.weighted += weight * accuracy;
+    player.totals.reciprocal += 1 / Math.max(1, accuracy);
+    player.totals.count++;
   }
-  for (const player of [white, black]) {
-    if (player.accuracyCount) {
-      const weightedMean = player.weighted / player.weights;
-      const harmonicMean = player.accuracyCount / player.reciprocal;
-      player.quality.accuracy = (weightedMean + harmonicMean) / 2;
-    }
-  }
-  return { white: white.quality, black: black.quality };
+  white.quality.accuracy = pooledAccuracy([white.totals]);
+  black.quality.accuracy = pooledAccuracy([black.totals]);
+  return { white: white.quality, black: black.quality, totals: { white: white.totals, black: black.totals } };
 }

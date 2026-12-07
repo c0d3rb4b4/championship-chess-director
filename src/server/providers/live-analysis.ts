@@ -16,6 +16,8 @@ export interface SesseSession {
 }
 
 export interface AnalysisTransport {
+  /** A match-wide worker handles the Sesse position archives, independently of live feed availability. */
+  externalSesseHistory?: boolean;
   request?: typeof fetch;
   waitForSessePoll?: (signal: AbortSignal) => Promise<void>;
   openSocket?: (url: string) => CaptureSocket;
@@ -41,7 +43,7 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
     }
   }
   const aliases = binding.sessePlayers;
-  if (aliases) void run("sesse", async () => {
+  if (aliases && !(game.result && transport.externalSesseHistory)) void run("sesse", async () => {
     const mapped = { ...game, binding: { ...game.binding, sessePlayers: aliases } };
     if (game.result) return fetchSesseHistory(mapped, request, signal, reportHistory);
     const decoder = wire.decoder ??= new SesseReplay(mapped);
@@ -51,6 +53,7 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
     const checks = wire.archiveChecks ??= new Map<number, number>();
     function receiveHistory(points: HistoryPoint[]) {
       reportHistory(points);
+      if (transport.externalSesseHistory) return;
       // Keep live polling independent of archive latency. Try an absent position
       // at most once a minute across ordinary moves on this same verified line.
       const supplied = new Set(points.map(p => p.ply));
@@ -89,6 +92,7 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
       const p = update?.principal, score = p?.score;
       report("sesse", p ? { line: p.pv, depth: p.depth, whiteScore: whiteScore(score), work: update.nodes, historyVerified: true,
         onlyMove: sesseOnlyMove(legal, turn, p, update.alternatives),
+        tablebase: score?.unit === "tablebase" && !score.bound ? score.outcome : undefined,
         candidates: [p, ...update.alternatives].slice(0, 3).map(c => ({ depth: c.depth, moves: c.pv, score: whiteScore(c.score) })), pawns: score?.unit === "pawns" && !score.bound ? score.value : undefined } : null, { version, body });
       if (transport.waitForSessePoll) await transport.waitForSessePoll(signal);
       else await sleep(1000, undefined, { signal });

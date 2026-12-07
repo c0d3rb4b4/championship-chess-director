@@ -39,10 +39,12 @@ export function livePanel(s: BoardProgramme): string | undefined {
   if (s.panel === "history") {
     const samples = [...facts.samples];
     const i = samples.length - 1;
-    samples[i] = { ...samples[i], pawns: s.real?.analysis?.sesse?.pawns ?? samples[i].pawns,
-      mate: s.real?.analysis?.sesse?.pawns !== undefined ? undefined : samples[i].mate,
-      wdl: s.real?.analysis?.leela?.wdl ?? samples[i].wdl };
-    return recapEvaluation({ ...facts, samples, page: "evaluation" });
+    const sesse = s.real?.analysis?.sesse;
+    if (sesse?.pawns !== undefined || sesse?.tablebase) {
+      samples[i] = { ...samples[i], pawns: sesse.pawns, tablebase: sesse.tablebase, mate: undefined };
+    }
+    samples[i] = { ...samples[i], wdl: s.real?.analysis?.leela?.wdl ?? samples[i].wdl };
+    return recapEvaluation({ samples });
   }
   if (s.panel === "numbers") return numbersPanel(facts.white, facts.black, isPortrait() ? facts.opening : undefined);
 }

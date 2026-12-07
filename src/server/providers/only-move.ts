@@ -29,8 +29,11 @@ function onlyMove<T extends Candidate>(legal: readonly string[], root: number | 
 export function sesseOnlyMove(legal: readonly string[], turn: "w" | "b", principal: ScoredLine, lines: ScoredLine[]) {
   function scoreOf({ score }: ScoredLine) {
     if (!score) return;
-    if (score.unit === "tablebase-draw") return 50;
     if (score.bound) return;
+    if (score.unit === "tablebase") {
+      if (score.outcome === "draw") return 50;
+      return score.outcome === (turn === "w" ? "white" : "black") ? 100 : 0;
+    }
     const value = turn === "w" ? score.value : -score.value;
     if (score.unit === "mate") return value === 0 ? undefined : value > 0 ? 100 : 0;
     return winPercent(value * 100);
