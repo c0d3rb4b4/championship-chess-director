@@ -72,6 +72,10 @@ The server polls the selected Lichess chapter every 15 seconds, backs off after 
 
 A finished selection shows the final position for 30 seconds, then loops Game in numbers, any supported time and evaluation pages, and a labelled replay of the accepted moves. Cold archives and games that finish on air share this rundown. Viewers who join or reconnect see the current page and replay position.
 
+Both player clocks and the current move timer sit in the bottom match strip. The time-used graph includes the ongoing think when the feed supplies a running clock. Its leading point pulses, and the longest-thinks table ranks the five longest observed moves, including the current one if it qualifies.
+
+Under **Local Stockfish** in `/operator`, set the target depth (6–32 plies) and maximum search time (1–60 seconds per position). The defaults are depth 12 and five seconds. The server starts on the released candidates and upcoming variation positions while other panels are playing, gives each a quick score, then deepens the searches. Both outputs share the results. **Local SF** is measured from White’s perspective. A new position cancels superseded analysis. Settings carry across games and server restarts.
+
 The evaluation graph fills from the starting position when you select a game mid-play or after the result. It combines Sesse’s per-position scores and Leela’s White win, draw and Black win probabilities with the scores already recorded for that game. The two counts above the graphs show how many positions each provider covers. Missing values leave a gap.
 
 Set `PROGRAMME_DELAY_SECONDS=60` for a one-minute delay (default zero). The selected session keeps its delay across restarts. To change delay on air, open **Programme direction**, choose **Emergency HOLD**, set the delay, then **Resume programme**. A fresh bound buffer fills on the new delay. A cold result waits in the buffer. A freshly validated previously released final can rejoin immediately when it covers the configured delay. PGN header dates and HTTP server dates do not establish move or result times.
@@ -167,8 +171,8 @@ The real selector, continuous delayed feed, finished-game rundown, and pre-game 
 
 The product requirements define what the audience sees. The design records the data and timing contracts. The plan breaks remaining work into reviewable changes. The [demo guide](docs/DEMO_SLICE.md) describes what this checkout can demonstrate today.
 
-During a variation, the heading pairs the line provider with a White-perspective evaluation of the displayed position. A separate local Stockfish classical search evaluates each hypothetical position to depth 12. This applies to Leela variations as well. The Time used page shows the moving player's elapsed think above the completed-move graph when the released feed supplies a running clock anchor. Finished recaps show completed times.
+During a variation, the heading pairs the line provider with a White-perspective evaluation of the displayed position. The same local Stockfish worker scores both providers’ variation positions and displays a White-perspective score beside each available move. Finished recaps rank completed thinks only.
 
 The SF bar at the left of the actual board shows Stockfish’s current White-perspective evaluation. White fills from the bottom and Black from the top, with five pawns filling either half from equality. The bar follows the actual board through spotlight motion. A striped bar and dash indicate that the programme is waiting for an evaluation of the released position.
 
-Finished-game boards and the previous-game replay on the waiting screen also carry the SF bar. The server analyses the released archive with local Stockfish at depth 12, starting with the displayed position, and reuses the per-position scores on subsequent replay loops. The demo includes a recorded Stockfish response for its final position after 10…exd4.
+Finished-game boards and the previous-game replay on the waiting screen also carry the SF bar. The server analyses the released archive with the configured local Stockfish limits, starting with the displayed position, and reuses the per-position scores on subsequent replay loops. The demo includes a recorded Stockfish response for its final position after 10…exd4.

@@ -25,8 +25,10 @@ test("two programme viewers receive the played position immediately and highligh
   await expect(
     page.getByText("Director connected", { exact: true }),
   ).toBeVisible();
+  // The metal fastener assertions below exercise the Classic board.
+  await page.getByRole("button", { name: "Classic", exact: true }).click();
   await page.getByRole("button", { name: "Restart demo", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Demo restarted");
+  await expect(page.locator("#command-status")).toContainText("Demo restarted");
   const programme = await context.newPage();
   programme.on("pageerror", (error) => errors.push(error.message));
   await programme.goto("/programme");
@@ -244,10 +246,10 @@ test("an interrupted connection retains the last board, freezes clocks and shows
   });
 });
 
-test("reduced-motion spotlight cuts keep clocks with the actual board", async ({ page, context }) => {
+test("reduced-motion spotlight cuts keep clocks in the match strip", async ({ page, context }) => {
   await page.goto("/operator");
   await page.getByRole("button", { name: "Restart demo" }).click();
-  await expect(page.getByRole("status")).toContainText("Demo restarted");
+  await expect(page.locator("#command-status")).toContainText("Demo restarted");
   const viewer = await context.newPage();
   await viewer.emulateMedia({ reducedMotion: "reduce" });
   await viewer.goto("/programme");
@@ -256,7 +258,8 @@ test("reduced-motion spotlight cuts keep clocks with the actual board", async ({
   const bounds = await strip.boundingBox();
   const played = viewer.locator(".played-moves");
   const initialMoves = await played.textContent();
-  const clock = strip.locator('[data-clock="w"]');
+  const clock = viewer.locator('.match-strip [data-clock="w"]');
+  const clockBounds = await clock.boundingBox();
   const initialClock = await clock.innerText();
   await expect(clock).not.toHaveText(initialClock);
   await expect(viewer.locator(".scene-enter")).toHaveCount(0);
@@ -267,6 +270,7 @@ test("reduced-motion spotlight cuts keep clocks with the actual board", async ({
     programme.getAnimations({ subtree: true }).length)).toBe(0);
   const compactBoard = (await viewer.getByTestId("actual-board").boundingBox())!;
   const compactRows = (await strip.boundingBox())!;
+  expect(await clock.boundingBox()).toEqual(clockBounds);
   expect(compactRows.x).toBeCloseTo(compactBoard.x, 1);
   expect(compactRows.width).toBeCloseTo(compactBoard.width, 1);
   expect(compactRows.width).toBeLessThan(bounds!.width);
@@ -274,7 +278,7 @@ test("reduced-motion spotlight cuts keep clocks with the actual board", async ({
   await expect(viewer.getByTestId("analysis-board")).toHaveCount(0);
   await expect(played).toHaveText(initialMoves!);
   await page.getByRole("button", { name: "Restart demo" }).click();
-  await expect(page.getByRole("status")).toContainText("Demo restarted");
+  await expect(page.locator("#command-status")).toContainText("Demo restarted");
   await page.getByRole("button", { name: "Cue variation" }).click();
   await expect(viewer.locator(".variation-rail")).toBeVisible();
   await page.getByRole("button", { name: "Play actual move" }).click();

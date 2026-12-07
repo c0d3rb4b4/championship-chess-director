@@ -121,7 +121,7 @@ export function switchSpotlight(
   const from = motion === "cut" ? undefined : board.getBoundingClientRect();
   const portrait = programme.parentElement?.dataset.orientation === "portrait";
   const labels = from && portrait ? Array.from(actual.querySelectorAll<HTMLElement>(
-    ".player-identity, [data-clock], .board-eval-readout",
+    ".player-identity, .board-eval-readout",
   ), element => ({ element, before: element.getBoundingClientRect() })) : [];
   const leavingStart = pose(leaving);
   cutProgrammeMotion(leaving);
@@ -159,7 +159,7 @@ export function switchSpotlight(
     const x = (from.left - to.left - (targetBoard.left - to.left) * ratio) / canvasScale;
     const y = (from.top - to.top - (targetBoard.top - to.top) * ratio) / canvasScale;
     const layoutWidth = actual.offsetWidth * canvasScale;
-    // The mini board stacks its clocks below the names. Start each label at its
+    // Start each player label at its
     // painted position and size, even when reversing a transition mid-flight.
     for (const { element, before } of labels) {
       const after = element.getBoundingClientRect();

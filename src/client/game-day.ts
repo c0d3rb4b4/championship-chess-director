@@ -73,10 +73,13 @@ export function evaluationBar(score: string, pawns: number | undefined, turn: st
     ${fill === undefined ? "" : `<i style="height:${fill}%"></i>`}
     <span class="board-eval-readout" style="--score-length:${Math.max(1, boardScore.length)}"><span class="board-eval-source">${fallback ? "LC0" : "SF"}</span><b>${e(boardScore)}</b><small class="rail-unit">${fallback ? (fallback.compactScore ? "expected" : "1M eval") : pawns !== undefined ? "pawns" : fill === undefined ? "pending" : ""}</small></span></aside>`;
 }
-function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
+export function archivedEvaluation(frame: BoardFrame, score: string | undefined, replay: boolean) {
   const pawns = score && /^[+−-]?\d+(?:\.\d+)?$/.test(score) ? Number(score.replace("−", "-")) : undefined;
   const label = score?.replace(/^−M(\d+)$/, "M-$1") ?? "—";
-  return `<div class="board-frame">${board(frame, replay ? "replay" : "actual")}${evaluationBar(label, pawns, frame.fen.split(" ")[1], replay ? "replay position" : "actual position")}</div>`;
+  return evaluationBar(label, pawns, frame.fen.split(" ")[1], replay ? "replay position" : "actual position");
+}
+function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
+  return `<div class="board-frame">${board(frame, replay ? "replay" : "actual")}${archivedEvaluation(frame, score, replay)}</div>`;
 }
 
 export function pawnEstimate(pawns: number, score: string): string {

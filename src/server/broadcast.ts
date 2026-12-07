@@ -1,3 +1,4 @@
+import { isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
 import { VariationScores } from "./variation-scores.js";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -49,6 +50,7 @@ export class Broadcast {
   private scheduleCheckAt = 0;
   private scheduleText?: string;
   private selection: Selection;
+  private stockfish: StockfishSettings;
   private appearance: ProgrammeAppearance;
   private feed?: GameFeed;
   private previousGame?: PreviousGame;
@@ -78,6 +80,7 @@ export class Broadcast {
       this.options = { ...options, wallNow: () => wall + Math.floor(performance.now() - mono) };
     }
     this.selection = store.loadSelection();
+    this.stockfish = store.stockfish();
     this.appearance = {
       theme: store.programmeTheme(), pulsePalette: store.pulsePalette(), visualization: store.musicVisualization(),
       musicTuning: store.musicTuning(), pulsePhase: store.pulsePhase(),
@@ -174,6 +177,7 @@ export class Broadcast {
   }
 
   private activate() {
+    this.variationScores.stop();
     this.replayScores.stop();
     this.feed?.stop();
     this.feed = undefined;
@@ -229,6 +233,7 @@ export class Broadcast {
           () => this.wallNow(), readAuthority, this.options.request);
     }
     this.current = this.realSnapshot(this.wallNow());
+    this.applyLocalScores();
   }
 
   private realState(game: RealProgramme["game"], presentationTime: number): RealProgramme["state"] {
@@ -332,7 +337,7 @@ export class Broadcast {
     const frames = recap ? this.feed?.recap?.playback.frames : archiveReplay && this.previousGame?.frames;
     if (frames?.length) {
       const ply = recap ? recap.replay?.ply ?? frames.length - 1 : archiveReplay!.ply;
-      const score = this.replayScores.forFrames(frames, frames, ply);
+      const score = this.replayScores.forFrames(frames, ply, this.stockfish);
       if (recap) recap.boardScore = score;
       else if (archiveReplay) archiveReplay.boardScore = score;
     } else this.replayScores.stop();
@@ -357,7 +362,7 @@ export class Broadcast {
       return previous;
     return {
       mode: "REAL", ...this.appearance, streamId: this.streamId, sequence: ++this.sequence, selectionEpoch: this.selection.epoch,
-      eventName: this.catalogue.eventName, timeZone: this.catalogue.timeZone, game,
+      eventName: this.catalogue.eventName, scheduledGames: this.catalogue.games.length, timeZone: this.catalogue.timeZone, game,
       state, ...this.feed?.released, cues, live, recap, waiting, summary,
     };
   }
@@ -385,21 +390,27 @@ export class Broadcast {
       const feedChanged = this.feed?.tick();
       this.current = this.realSnapshot(now, this.current, feedChanged);
     }
+    this.applyLocalScores(previous);
+    return this.current;
+  }
+
+  private applyLocalScores(previous?: BroadcastSnapshot) {
     const snapshot = this.current;
     const scene = snapshot.mode === "REAL" ? snapshot.live?.scene : snapshot.scene;
-    const evaluation = this.variationScores.at(scene);
-    if (scene && evaluation !== scene.evaluation) {
+    const localAnalysis = this.variationScores.live(snapshot, this.stockfish, this.live?.state.profile.maxPlies ?? 8);
+    const existing = snapshot.mode === "DEMO" ? snapshot.localAnalysis : snapshot.live?.localAnalysis;
+    const evaluation = localAnalysis?.variation?.[scene?.frameIndex ?? 0]?.score;
+    if (scene && (scene.evaluation !== evaluation || JSON.stringify(existing) !== JSON.stringify(localAnalysis))) {
       const scored = { ...scene, evaluation };
       const sequence = previous === snapshot ? ++this.sequence : snapshot.sequence;
-      this.current = snapshot.mode === "DEMO" ? { ...snapshot, sequence, scene: scored } :
-        { ...snapshot, sequence, live: { ...snapshot.live!, scene: scored } };
+      this.current = snapshot.mode === "DEMO" ? { ...snapshot, sequence, scene: scored, localAnalysis } :
+        { ...snapshot, sequence, live: { ...snapshot.live!, scene: scored, localAnalysis } };
     }
-    return this.current;
   }
 
   operator(): BroadcastOperator {
     const controls: SelectionControls = {
-      catalogue: this.catalogue, selectionEpoch: this.selection.epoch,
+      stockfish: this.stockfish, catalogue: this.catalogue, selectionEpoch: this.selection.epoch,
       authorityStatus: this.feed?.status ?? (this.game ? "pending-binding" : "idle"),
       ...(this.feed && { feedHealth: { delayMs: this.feed.delay, lastRead: this.feed.lastRead, ...this.feed.sources } }),
       ...(this.live && { direction: { profile: this.live.state.profile, held: this.live.state.held,
@@ -423,6 +434,26 @@ export class Broadcast {
     this.startup?.abort();
     this.selection = this.store.loadSelection();
     this.activate();
+    this.publish();
+    return false;
+  }
+
+  setStockfish(id: string, epoch: number, value: unknown) {
+    if (!isStockfishSettings(value)) throw new CommandError(400, "Use depth 6–32 and 1–60 seconds per position");
+    const settings = { depth: value.depth, seconds: value.seconds };
+    const request = JSON.stringify({ command: "set-stockfish", value: settings });
+    const prior = this.store.directionCommand(id);
+    if (prior?.epoch === epoch && prior.request === request) return true;
+    if (this.store.getCommand(id) || epoch !== this.selection.epoch) throw new CommandError(409, "Command or selection changed");
+    this.store.withTransaction(() => {
+      this.store.queueControl(id, epoch, request, this.wallNow(), null);
+      this.store.saveStockfish(settings);
+      this.store.finishControl(id, "applied");
+    });
+    this.stockfish = settings;
+    this.variationScores.stop();
+    this.replayScores.stop();
+    this.tick();
     this.publish();
     return false;
   }
@@ -532,6 +563,7 @@ export class Broadcast {
       director.restore(previous);
       throw new CommandError(409, error instanceof Error ? error.message : "Command rejected");
     }
+    this.applyLocalScores();
     this.publish();
     return false;
   }

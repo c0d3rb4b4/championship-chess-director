@@ -235,3 +235,23 @@ test("a published round without its feed binding can go to air and restore durin
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+test("local Stockfish limits are validated, idempotent and persist before a game is selected", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "stockfish-settings-"));
+  const db = join(directory, "broadcast.sqlite");
+  const request = controlledUpstream().request;
+  let host = await launch(db, request);
+  try {
+    const command = { command: "set-stockfish", id: "engine-settings", selectionEpoch: 0, value: { depth: 20, seconds: 12 } };
+    for (const value of [{ depth: 33, seconds: 1 }, { depth: 10, seconds: 0 }, { depth: 12.5, seconds: 5 }])
+      assert.equal((await host.command({ ...command, value })).status, 400);
+    assert.equal((await host.command(command)).status, 200);
+    assert.equal((await (await host.command(command)).json()).duplicate, true);
+    await host.app.close();
+    host = await launch(db, request);
+    assert.deepEqual((await host.operator()).stockfish, command.value);
+  } finally {
+    await host.app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

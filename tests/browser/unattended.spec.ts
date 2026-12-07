@@ -69,8 +69,8 @@ for (const feeds of ["pgn","sesse","leela","both"] as Feeds[]) test(`unattended 
         }
       }
       if (video && t === 12000) for (const v of views) {
-        await expect(v.locator(".sesse tbody td:last-child")).toHaveText("+0.23");
-        await expect(v.locator(".leela tbody td:last-child")).toHaveText("+0.41");
+        await expect(v.locator(".sesse tbody .provider-score")).toHaveText("+0.23");
+        await expect(v.locator(".leela tbody .provider-score")).toHaveText("+0.41");
         const [sf, lc, chances] = await Promise.all([".pawn-score", ".leela-eval", ".leela .wdl"].map(selector => v.locator(selector).boundingBox()));
         if (await v.evaluate(el => el.parentElement?.dataset.orientation === "portrait")) {
           expect(lc!.x).toBeGreaterThan(sf!.x + sf!.width);
@@ -219,7 +219,7 @@ test("operator overrides persist and a second take inherits the imported cadence
     await editor.fill(JSON.stringify(profile));
     const importButton = page.getByRole("button", {name:"Import profile"});
     await importButton.click();
-    await expect(page.getByRole("status")).toHaveText("Direction command accepted.");
+    await expect(page.locator("#command-status")).toHaveText("Direction command accepted.");
     await page.getByRole("button",{name:"Emergency HOLD"}).click();
     const preview = page.frameLocator("iframe").getByTestId("programme");
     await expect(preview).toHaveAttribute("data-state","hold");

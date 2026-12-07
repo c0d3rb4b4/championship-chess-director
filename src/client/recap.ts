@@ -27,7 +27,7 @@ export function finishedPanel(s: RealProgramme, formatResult: (result: string) =
     case "numbers":
       return numbersPanel(recap.white, recap.black, recap.opening);
     case "time":
-      return recapTime(recap);
+      return recapTime(recap, game.white.name, game.black.name);
     case "evaluation":
       return recapEvaluation(recap);
     case "replay": {
