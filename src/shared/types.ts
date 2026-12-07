@@ -134,6 +134,7 @@ import type { Catalogue, CatalogueGame, CataloguePlayer, GameSummary } from "./c
 export interface ClockReading { whiteMs?: number; blackMs?: number }
 
 export interface ReleasedPosition {
+  pgnEvaluations?: { ply: number; pawns?: number; mate?: number }[];
   actual: BoardFrame;
   moves: string[];
   startFen: string;
@@ -220,6 +221,7 @@ export interface RecapSide extends GameNumbers {
 }
 
 export interface RecapSample {
+  pgnEvaluation?: { pawns?: number; mate?: number };
   tablebase?: TablebaseOutcome;
   mate?: number;
   label: string;
@@ -254,6 +256,7 @@ export type ProgrammeGame = Omit<CatalogueGame, "binding" | "startFen">;
 
 /** Player columns follow game one's colour order throughout the match. */
 export interface MatchRecap {
+  scheduledOrders?: number[];
   /** Current match points in player order once the released results establish the standings. */
   standings?: [number, number];
   players: [CataloguePlayer, CataloguePlayer];

@@ -72,7 +72,7 @@ export function gamePosition(game: CatalogueGame, decoded: ReturnType<typeof dec
     now: number, revision = 1): ReleasedPosition {
   const board = replay(decoded.moves, game.startFen);
   return { ...(decoded.anchors && { clocks: decoded.anchors }), startFen: game.startFen, actual: boardFrame(board),
-    moves: decoded.moves, opening: decoded.opening, elapsed: decoded.elapsed, revision,
+    moves: decoded.moves, opening: decoded.opening, elapsed: decoded.elapsed, pgnEvaluations: decoded.pgnEvaluations, revision,
     summary: { ...gameSummary(decoded), observedAt: new Date(now).toISOString() } };
 }
 
@@ -83,8 +83,7 @@ export function decodeGameSummary(game: CatalogueGame, body: string) {
 export async function fetchGameRecord(game: CatalogueGame, signal: AbortSignal, request = fetch) {
   if (!game.binding) throw new BindingError("Game has no verified Lichess binding");
   const roundId = game.binding.roundId;
-  const comments = game.binding.elapsedTime === "pgn-emt";
-  const url = `https://lichess.org/api/broadcast/round/${roundId}.pgn?clocks=true&comments=${comments}`;
+  const url = `https://lichess.org/api/broadcast/round/${roundId}.pgn?clocks=true&comments=true`;
   const response = await request(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
   if (!response.ok) throw new AuthorityHttpError(response.status);
   const pgn = await response.text();

@@ -157,9 +157,19 @@ test("the recap rotates match-wide results, accuracy and longest thinks alongsid
     }
     const ledger = hd.locator(".game-ledger tr").filter({ has: hd.getByRole("rowheader", { name: "Sindarov" }) });
     expect(await ledger.locator(".point").allTextContents()).toEqual(["½", "0", "½", "1", "1", "½", "0", "½", "0"]);
+    await expect(hd.getByRole("columnheader", { name: "14", exact: true })).toBeVisible();
+    await expect(ledger.last().getByRole("cell").last()).toHaveText("—");
     await capture(hd, "scorecard");
     const previousFrame = await hd.getByTestId("replay-board").getAttribute("data-fen");
+    await display("time");
+    for (const page of views) {
+      await expect(page.locator(".think-table tbody tr")).toHaveCount(5);
+      await checkLayout(page);
+    }
+    await capture(hd, "time");
     await display("accuracy");
+    await expect(hd.getByRole("columnheader", { name: "14", exact: true })).toBeVisible();
+    await expect(hd.locator(".accuracy-ledger").last().locator("tbody tr").first().getByRole("cell").last()).toHaveText("—");
     await expect(hd.getByTestId("replay-board")).not.toHaveAttribute("data-fen", previousFrame!);
     for (const page of views) {
       await expect(page.locator(".match-average")).toContainText("Overall");

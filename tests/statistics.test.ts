@@ -107,7 +107,7 @@ test("pawn charts show a symmetric range, mark isolated extremes, and widen for 
   const { recapEvaluation, timeUsed } = await import("../src/client/statistics.js");
   const render = (values:number[]) => recapEvaluation({samples:values.map((pawns,i)=>({label:String(i),pawns}))});
   const solved = recapEvaluation({ samples: [{ label: "0", tablebase: "draw" }, { label: "1.a4", tablebase: "black" }] });
-  assert.match(solved, /Stockfish 2\/2 positions/);
+  assert.match(solved, /Sesse 2\/2 positions/);
   assert.match(solved, /data-tablebase="black"[^>]*><title>1.a4 · Black wins \(tablebase\)/);
   const quiet = render([0,.1,-.2,.4,6]);
   assert.match(quiet,/>-1<\/text>/);
@@ -120,4 +120,16 @@ test("pawn charts show a symmetric range, mark isolated extremes, and widen for 
   assert.doesNotMatch(wider,/data-offscale/);
   assert.equal(timeUsed(3661000),"01:01:01");
   assert.equal(timeUsed(0),"00:00:00");
+});
+
+test("PGN pawn scores fill recap graph gaps and Sesse takes priority", async () => {
+  const { recapEvaluation } = await import("../src/client/statistics.js");
+  const chart = recapEvaluation({ samples: [
+    { label: "0", pawns: 0 },
+    { label: "1.e4", pgnEvaluation: { pawns: 0.4 } },
+    { label: "1...e5", pawns: 0.1, pgnEvaluation: { pawns: 10 } },
+  ] });
+  assert.match(chart, /Sesse 2\/3 · Lichess fills 1/);
+  assert.match(chart, /data-pgn-fallback/);
+  assert.doesNotMatch(chart, /data-offscale="10"/);
 });

@@ -33,6 +33,7 @@ interface Series {
   values: (number | null)[];
   mates?: ({ distance: number; white: boolean } | undefined)[];
   tablebases?: (TablebaseOutcome | undefined)[];
+  pgn?: boolean[];
 }
 const tablebaseLabel = { white: "White wins", draw: "Draw", black: "Black wins" };
 
@@ -60,7 +61,7 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
   const ticks = [low, (low+high)/2, high].map(n =>
     `<path d="M${left-5} ${y(n)}H${right+8}" stroke="var(--chart-rule, #505451)" stroke-width="${portrait && n === 0 ? 4 : 1}"/><text x="${left-14}" y="${y(n)+(portrait ? 14 : 6)}" text-anchor="end">${label(n)}</text>`).join("");
   const lines = series.map((line,j) => {
-    let path = "";
+    let path = "", pgnPath = "";
     let last = -1;
     const endpoint = scale === "time" ? line.values.findLastIndex(v => v !== null) : -1;
     const dots = line.values.map((value,i) => {
@@ -81,7 +82,11 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
       if (value === null) return "";
       const isolated = (line.values[i-1] == null || !!line.mates?.[i-1]) && (line.values[i+1] == null || !!line.mates?.[i+1]);
       last = i;
-      path += `${i === 0 || line.values[i-1] === null || line.mates?.[i-1] ? "M" : "L"}${x(i)} ${y(value)} `;
+      const previous = line.values[i - 1];
+      const fromPgn = line.pgn?.[i];
+      const dashed = fromPgn || line.pgn?.[i - 1];
+      if (dashed && previous != null) pgnPath += `M${x(i-1)} ${y(previous)} L${x(i)} ${y(value)} `;
+      path += `${previous == null || dashed || line.mates?.[i-1] ? "M" : "L"}${x(i)} ${y(value)} `;
       if (value > high || value < low) {
         const dy = value > high ? 8 : -8;
         return `<path data-offscale="${value}" d="M${x(i)} ${y(value)}l-5 ${dy}h10z"><title>${e(labels[i])} · ${label(value)} pawns</title></path>`;
@@ -90,7 +95,7 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
           i !== endpoint) return "";
       return `<circle cx="${x(i)}" cy="${y(value)}" r="${portrait ? 8 : Math.max(2, Math.min(6, 220 / labels.length))}"/>`;
     }).join("");
-    return `<g data-last-index="${last}" fill="${colours[j]}"><path d="${path}" fill="none" stroke="${colours[j]}" stroke-width="${portrait ? 6 : 4}" ${portrait ? `stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="${["none","21 13","6 13"][j]}"` : ""}/>${dots}</g>`;
+    return `<g data-last-index="${last}" fill="${colours[j]}"><path d="${path}" fill="none" stroke="${colours[j]}" stroke-width="${portrait ? 6 : 4}" ${portrait ? `stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="${["none","21 13","6 13"][j]}"` : ""}/>${pgnPath ? `<path data-pgn-fallback d="${pgnPath}" fill="none" stroke="${colours[j]}" stroke-width="${portrait ? 6 : 4}" stroke-dasharray="9 7"/>` : ""}${dots}</g>`;
   }).join("");
   const axisText = (i: number) => scale === "time" && i > 0 && i + 1 < labels.length ? labels[i].split(/[.…]/)[0] : labels[i];
   const tipX = x(labels.length - 1);
@@ -235,18 +240,24 @@ export function recapTime(recap: Pick<FinishedRecap, "samples">, white: string, 
 
 export function recapEvaluation(recap: Pick<FinishedRecap, "samples">): string {
   const labels = recap.samples.map(sample => sample.label);
-  const pawns = recap.samples.map(sample => sample.pawns ?? null);
-  const mates = recap.samples.map(({ mate, mover }) => mate === undefined ? undefined :
-    { distance: Math.abs(mate), white: mate > 0 || (mate === 0 && mover === "w") });
+  const hasSesse = (sample: RecapSample) => sample.pawns !== undefined || sample.mate !== undefined || !!sample.tablebase;
+  const pgn = recap.samples.map(sample => !hasSesse(sample) && !!sample.pgnEvaluation);
+  const pawns = recap.samples.map((sample, i) => (pgn[i] ? sample.pgnEvaluation?.pawns : sample.pawns) ?? null);
+  const mates = recap.samples.map((sample, i) => {
+    const mate = pgn[i] ? sample.pgnEvaluation?.mate : sample.mate;
+    return mate === undefined ? undefined : { distance: Math.abs(mate), white: mate > 0 || (mate === 0 && sample.mover === "w") };
+  });
   const wdl = ["White win", "Draw", "Black win"].map((name, i) => ({
     name, values: recap.samples.map(sample => sample.wdl?.[i] ?? null),
   }));
-  const stockfishCount = recap.samples.filter(sample => sample.pawns !== undefined || sample.mate !== undefined || sample.tablebase).length;
+  const stockfishCount = recap.samples.filter(hasSesse).length;
+  const pgnCount = pgn.filter(Boolean).length;
+  const pawnGraph = stockfishCount + pgnCount > 0;
   const leelaCount = recap.samples.filter(sample => sample.wdl).length;
-  const coverage = [stockfishCount && `Stockfish ${stockfishCount}/${labels.length}`,
-    leelaCount && `Leela ${leelaCount}/${labels.length}`].filter(Boolean).join(" · ");
+  const coverage = [stockfishCount && `Sesse ${stockfishCount}/${labels.length}`,
+    pgnCount && `Lichess fills ${pgnCount}`, leelaCount && `Leela ${leelaCount}/${labels.length}`].filter(Boolean).join(" · ");
   return `<section class="recap-stats"><h2>Evaluation history</h2><p class="recap-sub">${coverage} positions</p>
-    ${stockfishCount ? chart(labels, [{ name: "Stockfish · Sesse", values: pawns, mates, tablebases: recap.samples.map(sample => sample.tablebase) }], "White evaluation · pawns", "pawns", !leelaCount, !leelaCount) : ""}
-    ${leelaCount ? chart(labels, wdl, "Leela · Probability (%)", "percentage", true, !stockfishCount) : ""}
+    ${pawnGraph ? chart(labels, [{ name: pgnCount ? "Sesse · Lichess PGN (dashed)" : "Stockfish · Sesse", values: pawns, mates, pgn, tablebases: recap.samples.map(sample => sample.tablebase) }], "White evaluation · pawns", "pawns", !leelaCount, !leelaCount) : ""}
+    ${leelaCount ? chart(labels, wdl, "Leela · Probability (%)", "percentage", true, !pawnGraph) : ""}
     <p class="axis-label">Played move</p></section>`;
 }

@@ -228,7 +228,7 @@ test("match-day rehearsal from countdown through replay, including cold selectio
     await sd.emulateMedia({ reducedMotion: "reduce" });
     tick(finishedAt + 72_000);
     await showing(live.id, "evaluation", 2);
-    await expect(view[1].getByText("Stockfish 7/7 · Leela 7/7 positions")).toBeVisible();
+    await expect(view[1].getByText("Sesse 7/7 · Leela 7/7 positions")).toBeVisible();
     await expect(view[1].getByRole("img", { name: "White evaluation · pawns" }).locator("circle")).toHaveCount(7);
     await expect(view[1].getByRole("img", { name: "Leela · Probability (%)" }).locator("circle")).toHaveCount(21);
     expect(await view[1].locator(".live-sheet").evaluate(node => getComputedStyle(node).animationName)).toBe("none");

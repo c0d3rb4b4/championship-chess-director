@@ -97,7 +97,10 @@
 .match-card .stat-chart { margin-block: 6px; }
 .match-card .stat-chart svg { max-height: 200px; }
 .match-card .recap-sub, .match-card .axis-label { font: 500 23px/1 var(--display); }
-.match-card .time-graphic .think-table { font-size: 29px; }
+#app .match-recap .match-card .time-graphic .stat-chart { margin-block: 6px; }
+.match-card .time-graphic .stat-chart svg { max-height: 155px; }
+.match-card .time-graphic .think-table { font-size: 26px; line-height: 1.17; }
+#app .match-recap .match-card .time-graphic .recap-time-totals { margin-top: 10px; }
 .match-card .time-graphic .think-table caption { font-size: 32px; }
 .match-card .time-graphic .think-table :is(th,td) { padding-block: 4px; }
 #app .match-recap .match-countdown {

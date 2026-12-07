@@ -184,7 +184,8 @@ export class MatchHistory {
     const slot = anchor === undefined ? 0 : Math.max(0, Math.floor((now - anchor) / cardMs));
     if (this.display?.aggregate !== aggregate || this.display.focus !== game?.id || this.display.snapshot.slot !== slot) {
       const latest = game && focus?.result ? { game: programmeGame(game, null), result: focus.result, ...focus.data.facts } : undefined;
-      this.display = { aggregate, focus: game?.id, snapshot: { ...aggregate, latest, slot } };
+      this.display = { aggregate, focus: game?.id, snapshot: { ...aggregate, latest, slot,
+        scheduledOrders: this.rounds.map(({ game }) => game.order) } };
     }
     const startMs = (anchor ?? now) + slot * cardMs;
     return { snapshot: this.display.snapshot, panel: anchor !== undefined ? { startMs, endMs: startMs + cardMs } : undefined };

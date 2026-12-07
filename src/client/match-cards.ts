@@ -20,7 +20,7 @@ export function currentCard(match: MatchRecap): Card {
     cards.push("focus");
     if (latest.white.moves + latest.black.moves) cards.push("numbers");
     if (latest.white.timedMoves + latest.black.timedMoves) cards.push("time");
-    if (latest.samples.some(s => s.pawns !== undefined || s.mate !== undefined || s.tablebase || s.wdl)) cards.push("evaluation");
+    if (latest.samples.some(s => s.pawns !== undefined || s.mate !== undefined || s.tablebase || s.wdl || s.pgnEvaluation)) cards.push("evaluation");
   }
   return cards[match.slot % cards.length];
 }
@@ -45,7 +45,10 @@ function percent(value: number | null) {
 }
 
 function ledger(match: MatchRecap, accuracy: boolean) {
-  const games = match.games;
+  const played = new Map(match.games.map(game => [game.order, game]));
+  const games: MatchGame[] = (match.scheduledOrders ?? [...played.keys()]).map(order => played.get(order) ?? {
+    order, whiteId: "", result: null, accuracy: [null, null], analysed: [0, 0], moves: [0, 0],
+  });
   if (!games.length) return '<p class="card-empty">The first game is still to be played.</p>';
   // Seven rounds per line keeps the two players comparable even on a phone.
   const tables: string[] = [];
@@ -54,6 +57,7 @@ function ledger(match: MatchRecap, accuracy: boolean) {
     const rows = match.players.map((player, side) => {
       const values = group.map(game => {
         if (!accuracy) return gamePoint(game, player);
+        if (!game.moves.some(Boolean)) return '<td class="missing">—</td>';
         const value = game.accuracy[side];
         const partial = value !== null && game.analysed[side] < game.moves[side];
         return `<td class="${value === null ? "missing" : ""}" title="Sesse · ${game.analysed[side]} of ${game.moves[side]} moves analysed">${value === null ? "—" : value.toFixed(1)}${partial ? "<sup>*</sup>" : ""}</td>`;
@@ -69,9 +73,9 @@ function ledger(match: MatchRecap, accuracy: boolean) {
       ${group.map(g => `<th scope="col">${g.order}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody>${coverage}</table>`);
   }
   if (!accuracy) return tables.join("") + '<p class="ledger-note">1 Win <i>·</i> ½ Draw <i>·</i> 0 Loss</p>';
-  const incomplete = match.players.map((_, side) => games.some(g => !g.accuracySource || g.analysed[side] < g.moves[side]));
-  const footnote = [match.overallAccuracy.some((v,i) => v !== null && incomplete[i]) && "* Partial analysis",
-    games.some(g => g.accuracy.includes(null)) && "— Unavailable"].filter(Boolean).join(" · ");
+  const incomplete = match.players.map((_, side) => games.some(g => g.analysed[side] < g.moves[side]));
+  const footnote = [match.overallAccuracy.some((v,i) => v !== null && incomplete[i]) && "* Missing Sesse evaluations",
+    match.games.some(g => g.moves.some(Boolean) && g.accuracy.includes(null)) && "— Unavailable"].filter(Boolean).join(" · ");
   return tables.join("") + `<div class="match-average"><span>Overall</span>${match.players.map((player, i) =>
     `<div><span>${e(shortName(player))}</span><b>${percent(match.overallAccuracy[i])}${match.overallAccuracy[i] !== null && incomplete[i] ? "<sup>*</sup>" : ""}</b></div>`).join("")}</div>
     ${footnote ? `<p class="ledger-note">${footnote}</p>` : ""}`;
