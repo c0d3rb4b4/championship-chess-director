@@ -6,7 +6,7 @@ type ErrorCount = "inaccuracies" | "mistakes" | "blunders";
 interface Evaluation { cp: number; mate: boolean; win: number }
 
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
-const winPercent = (cp: number) => 100 / (1 + Math.exp(-0.00368208 * cp));
+export const winPercent = (cp: number) => 100 / (1 + Math.exp(-0.00368208 * cp));
 
 function evaluation(point: PositionScore | undefined, lastMover: "w" | "b", checkmate: boolean): Evaluation | undefined {
   const mate = checkmate ? 0 : point?.mate;

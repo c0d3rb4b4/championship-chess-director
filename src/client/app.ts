@@ -9,6 +9,7 @@ import { ProgrammeAudioInput, type AudioInputStatus } from "./programme-audio-in
 import { ProgrammeMusic } from "./programme-music.js";
 import { musicTransport } from "./programme-music-transport.js";
 import { clearProgrammeBackdrop, setBackdropAudio, setProgrammeBackdrop } from "./programme-backdrop.js";
+import { criticalTicker, syncCriticalTicker } from "./critical-ticker.js";
 import { liveView, livePanel, type BoardProgramme } from "./live-view.js";
 import { points, recapLabels } from "./recap.js";
 import { statisticsPanel, updateTimeGraphic } from "./statistics.js";
@@ -207,14 +208,14 @@ function programme(s: BoardProgramme, support: string, stripContents: string): s
   const spotlight = s.scene.kind === "spotlight";
   return `<main class="programme" ${s.real ? `data-state="underway" data-game-id="${e(s.game.id)}" data-revision="${s.game.revision}" data-panel="${s.panel}"` : ""} data-scene="${s.scene.kind}" data-instance="${s.scene.instance}" data-testid="programme">
     ${programmeHeader(s)}
-    <section class="actual-game ${spotlight ? "mini-actual" : "large-actual"}"><h2 class="board-slug">Actual game</h2>
+    <section class="actual-game ${spotlight ? "mini-actual" : "large-actual"}"><h2 class="board-slug">Live board</h2>
       <div class="players">
         <div class="board-frame"><div class="actual-board-wrap${spotlight ? " mini-board" : ""}">${board(s.actual, "actual")}</div>${boardEvaluation(s)}</div>
         ${isPortrait() ? "" : strip}
       </div>
       <p class="mini-position" ${spotlight ? "" : "hidden"}>${e(s.actual.moveLabel)}</p></section>
     ${isPortrait() ? strip : ""}${supportingScene(s, support)}<div class="panel-timer" aria-hidden="true" hidden><i></i></div>
-    <div class="connection-banner" ${connected ? "hidden" : ""}>CONNECTION INTERRUPTED · Clocks paused</div></main>`;
+    ${s.real ? criticalTicker : ""}<div class="connection-banner" ${connected ? "hidden" : ""}>CONNECTION INTERRUPTED · Clocks paused</div></main>`;
 }
 function resizeProgramme(): void {
   if (operator) return;
@@ -326,6 +327,7 @@ function renderProgramme(s: BoardProgramme): void {
     renderedInstance = s.scene.instance;
     renderedSupport = support;
   }
+  if (s.real) syncCriticalTicker(app, s.real);
   const think = app.querySelector("[data-think-time]");
   if (think) think.textContent = clock(s.thinkMs === undefined ? undefined : Math.floor(s.thinkMs / 1000) * 1000);
   if (s.panel === "time") updateTimeGraphic(app, s.thinkMs);

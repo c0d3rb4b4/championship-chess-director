@@ -823,3 +823,29 @@ p {
   writing-mode: horizontal-tb; transform: none; flex-direction: column; gap: 2px; container-type: inline-size;
 }
 #app[data-orientation="landscape"] .board-eval-readout b { font-size: min(22px, calc(192cqi / var(--score-length))); }
+
+.critical-ticker {
+  position: absolute; z-index: 2; inset: auto 0 0; height: 58px;
+  display: flex; align-items: stretch; background: #222027; color: #fff5df;
+  border-top: 3px solid #ffcd57; font: 650 28px/1 var(--display);
+}
+.critical-call {
+  display: flex; align-items: center; gap: .7em; padding: 0 1em 0 48px;
+  color: #211a0d; background: #ffcd57; white-space: nowrap; flex: none;
+}
+.critical-call b { text-transform: uppercase; font-size: .83em; letter-spacing: .07em; }
+.critical-call strong { font-size: 1.24em; }
+.critical-scroll { overflow: hidden; flex: 1; container-type: inline-size; align-content: center; }
+.critical-track { display: flex; width: max-content; animation: critical-scroll 24s linear infinite; }
+.critical-track span { display: block; min-width: 100cqw; padding-left: 1em; white-space: pre; }
+.critical-static { display: none; align-self: center; padding-left: .7em; }
+@keyframes critical-scroll { to { transform: translateX(-50%); } }
+.programme:has(.connection-banner:not([hidden])) .critical-ticker { display: none; }
+#app[data-orientation="portrait"] .critical-ticker { height: 78px; font-size: 39px; }
+#app[data-orientation="portrait"] .critical-call { padding-inline: 32px 26px; gap: .5em; }
+#app[data-orientation="portrait"] .programme:has(.critical-ticker:not([hidden])) .panel-timer { bottom: 86px; }
+@media (prefers-reduced-motion: reduce) {
+  .critical-track { animation: none; }
+  .critical-scroll { display: none; }
+  .critical-static { display: block; }
+}

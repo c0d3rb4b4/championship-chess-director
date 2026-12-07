@@ -1,8 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { Chess } from "chess.js";
 import type { CatalogueGame } from "../../shared/catalogue.js";
 import type { EngineId, LiveAnalysis } from "../../shared/types.js";
 import { LeelaPositions, type HistoryPoint, type ReportHistory } from "./score-history.js";
 import { count, type Game } from "./game.js";
+import { leelaOnlyMove, sesseOnlyMove } from "./only-move.js";
 import { LeelaReplay } from "./leela.js";
 import { fetchSesseHistory, SesseReplay, whiteScore } from "./sesse.js";
 import { leelaUrl, listenToLeela, sesseUrl, type CaptureSocket } from "./transport.js";
@@ -23,6 +25,8 @@ export interface AnalysisTransport {
 export function followAnalysis(selected: CatalogueGame, game: Game, signal: AbortSignal, transport: AnalysisTransport,
     report: (source: EngineId, analysis: LiveAnalysis | null, raw: unknown) => void, wire: SesseSession = {}, reportHistory: ReportHistory = () => {}) {
   const binding = selected.binding!;
+  const board = new Chess(game.fen);
+  const legal = board.moves(), turn = board.turn();
   const request = transport.request ?? fetch;
   async function run(source: EngineId, read: () => Promise<void | boolean>, retryMs: number) {
     while (!signal.aborted) {
@@ -84,6 +88,7 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
       wire.base = version;
       const p = update?.principal, score = p?.score;
       report("sesse", p ? { line: p.pv, depth: p.depth, whiteScore: whiteScore(score), work: update.nodes, historyVerified: true,
+        onlyMove: sesseOnlyMove(legal, turn, p, update.alternatives),
         candidates: [p, ...update.alternatives].slice(0, 3).map(c => ({ depth: c.depth, moves: c.pv, score: whiteScore(c.score) })), pawns: score?.unit === "pawns" && !score.bound ? score.value : undefined } : null, { version, body });
       if (transport.waitForSessePoll) await transport.waitForSessePoll(signal);
       else await sleep(1000, undefined, { signal });
@@ -134,7 +139,10 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
       const value: LiveAnalysis | null = best || verifiedWdl || oneMillion ? { line: best?.pv ?? [] } : null;
       if (value && history.verified) value.historyVerified = true;
       if (value && oneMillion) value.leelaOneMillionWdl = oneMillion;
-      if (value && verifiedWdl) value.wdl = verifiedWdl;
+      if (value && verifiedWdl) {
+        value.wdl = verifiedWdl;
+        if (binding.leelaFields?.candidateWdl) value.onlyMove = leelaOnlyMove(legal, turn, verifiedWdl, candidates);
+      }
       if (value && best) {
         if (candidates.length > 1 || best.wdl && binding.leelaFields?.candidateWdl) value.candidates = [best, ...candidates.filter(c => c !== best)].slice(0, 3).map(c => ({ moves: c.pv, wdl: binding.leelaFields?.candidateWdl ? c.wdl : undefined }));
         // The binding fixes the initial position. A lone target FEN cannot prove a transposed history.

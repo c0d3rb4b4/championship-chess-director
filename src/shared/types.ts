@@ -146,7 +146,14 @@ export interface ReleasedPosition {
   elapsed?: MoveTime[];
 }
 
+export interface OnlyMove {
+  san: string;
+  alternative: string;
+  gap: number;
+}
+
 export interface LiveAnalysis {
+  onlyMove?: OnlyMove;
   leelaOneMillionWdl?: [number, number, number];
   line: string[];
   candidates?: Candidate[];
