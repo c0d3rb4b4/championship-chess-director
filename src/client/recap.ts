@@ -8,7 +8,7 @@ export const recapLabels: Record<RecapPage, string> = {
   evaluation: "Evaluation history", replay: "Replay",
 };
 
-const points = (score: number) => score % 1 ? (score === .5 ? "½" : `${Math.floor(score)}½`) : String(score);
+export const points = (score: number) => score % 1 ? (score === .5 ? "½" : `${Math.floor(score)}½`) : String(score);
 
 export function finishedPanel(s: RealProgramme, formatResult: (result: string) => string,
     formatStart: (start: string, zone: string) => string): string {
@@ -27,7 +27,7 @@ export function finishedPanel(s: RealProgramme, formatResult: (result: string) =
     case "numbers":
       return numbersPanel(recap.white, recap.black, recap.opening);
     case "time":
-      return recapTime(recap);
+      return recapTime(recap, game.white.name, game.black.name);
     case "evaluation":
       return recapEvaluation(recap);
     case "replay": {

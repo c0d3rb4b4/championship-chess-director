@@ -1,7 +1,7 @@
 import { isPortrait } from "./orientation.js";
 import type { BoardProgramme } from "./live-view.js";
 import { escape as e } from "./board.js";
-import type { FinishedRecap, GameNumbers } from "../shared/types.js";
+import type { FinishedRecap, GameNumbers, RecapSample } from "../shared/types.js";
 
 const colours = ["var(--chart-first, #f5f2e9)", "var(--chart-second, #a4c9da)", "var(--chart-third, #e4ac76)"];
 const number = (value: number) => value.toLocaleString("en-GB", { maximumFractionDigits: 2 });
@@ -23,7 +23,8 @@ export function numbersPanel(white: GameNumbers, black: GameNumbers, opening?: s
 interface Series { name: string; values: (number | null)[]; mates?: ({ distance: number; white: boolean } | undefined)[] }
 
 // All series in a plot share an axis and unit. Null breaks the line.
-function chart(labels: string[], series: Series[], unit: string, scale: "pawns" | "time" | "percentage", showAxis = true, tall = false): string {
+interface LiveTip { side: number; base: number; think: number }
+function chart(labels: string[], series: Series[], unit: string, scale: "pawns" | "time" | "percentage", showAxis = true, tall = false, tip?: LiveTip): string {
   const portrait = isPortrait();
   const values = series.flatMap(s => s.values.filter((n): n is number => n !== null));
   const neutral = values.filter(v => Math.abs(v) <= 1).length >= .8 * values.length;
@@ -31,7 +32,7 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
   const magnitude = 10 ** Math.floor(Math.log10(extent));
   const pawnLimit = neutral ? 1 : Math.ceil(extent / magnitude) * magnitude;
   const low = scale === "pawns" ? -pawnLimit : 0;
-  const high = scale === "pawns" ? pawnLimit : scale === "percentage" ? 100 : Math.max(2000, ...values);
+  const high = scale === "pawns" ? pawnLimit : scale === "percentage" ? 100 : Math.max(2000, ...values, tip ? tip.base + (1 + Math.floor(tip.think / 300000)) * 300000 : 0);
   const label = scale === "time" ? timeUsed : scale === "pawns" ? (v: number) => (v > 0 ? "+" : "") + number(v) : number;
   const left = portrait ? (scale === "time" ? 205 : 94) : 122;
   const right = portrait ? 962 : 790;
@@ -47,6 +48,7 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
   const lines = series.map((line,j) => {
     let path = "";
     let last = -1;
+    const endpoint = scale === "time" ? line.values.findLastIndex(v => v !== null) : -1;
     const dots = line.values.map((value,i) => {
       const mate = line.mates?.[i];
       if (mate !== undefined) {
@@ -64,11 +66,17 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
         const dy = value > high ? 8 : -8;
         return `<path data-offscale="${value}" d="M${x(i)} ${y(value)}l-5 ${dy}h10z"><title>${e(labels[i])} · ${label(value)} pawns</title></path>`;
       }
-      if (portrait && !isolated) return "";
+      if ((portrait || scale === "time") && !isolated &&
+          i !== endpoint) return "";
       return `<circle cx="${x(i)}" cy="${y(value)}" r="${portrait ? 8 : Math.max(2, Math.min(6, 220 / labels.length))}"/>`;
     }).join("");
     return `<g data-last-index="${last}" fill="${colours[j]}"><path d="${path}" fill="none" stroke="${colours[j]}" stroke-width="${portrait ? 6 : 4}" ${portrait ? `stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="${["none","21 13","6 13"][j]}"` : ""}/>${dots}</g>`;
   }).join("");
+  const axisText = (i: number) => scale === "time" && i > 0 && i + 1 < labels.length ? labels[i].split(/[.…]/)[0] : labels[i];
+  const tipX = x(labels.length - 1);
+  const tipMarkup = tip ? `<g data-time-tip data-x="${tipX}" data-base="${tip.base}" data-high="${high}" data-top="${top}" data-bottom="${bottom}">
+    ${series[tip.side].values.at(-2) != null ? `<line x1="${x(labels.length - 2)}" y1="${y(tip.base)}" x2="${tipX}" stroke="${colours[tip.side]}" stroke-width="${portrait ? 6 : 4}"/>` : ""}
+    <g fill="${colours[tip.side]}"><circle class="think-halo" r="${portrait ? 19 : 13}"/><circle r="${portrait ? 8 : 5}"/></g></g>` : "";
   const outside = values.filter(n => n < low || n > high);
   const extremes = [Math.min(...outside), Math.max(...outside)].filter((n,i,arr) => Number.isFinite(n) && arr.indexOf(n) === i);
   const note = outside.length ? `<text x="802" y="22" text-anchor="end">Beyond scale · ${extremes.map(label).join(" to ")} pawns</text>` : "";
@@ -82,7 +90,7 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
     const latest = first.mates?.[last];
     const value = latest ? mateLabel(latest) : last < 0 ? "Pending" : label(first.values[last]!);
     const heading = scale === "pawns" ? `Stockfish · White (pawns) <b>${value}</b>` :
-      scale === "percentage" ? "Leela outcomes (%)" : "Recorded time (hh:mm:ss)";
+      scale === "percentage" ? "Leela outcomes (%)" : "Time used";
     const latestAt = last >= 0 && scale !== "time" ? `<span>${e(move(last))} · ${count}/${labels.length}</span>` : "";
     const legend = scale === "pawns" ? "" : `<div class="phone-legend">${series.map((line,j) =>
       `<span style="--line:${colours[j]}"><i></i>${e(line.name)}${scale === "percentage" && last >= 0 ? ` <b>${number(line.values[last]!)}%</b>` : ""}</span>`).join("")}</div>`;
@@ -94,38 +102,100 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
       return `<text class="move-tick" x="${x(i)}" y="${bottom+62}" text-anchor="${endpoint ? "end" : j ? "middle" : "start"}">${e(text)}</text>`;
     }).join("") : "";
     return `<div class="stat-chart phone-chart"><div class="chart-heading">${heading}</div>${latestAt}${legend}
-      <svg viewBox="0 0 980 ${bottom+(showAxis ? 76 : 20)}" role="img" aria-label="${e(unit)}">${ticks}${lines}${axis}</svg>
+      <svg viewBox="0 0 980 ${bottom+(showAxis ? 76 : 20)}" role="img" aria-label="${e(unit)}">${ticks}${lines}${tipMarkup}${axis}</svg>
       ${alerts.length ? `<div>${e(alerts.join(" · "))}</div>` : ""}</div>`;
   }
   return `<div class="stat-chart"><div class="legend">${series.map((s,i) => `<span style="--line:${colours[i]}">${e(s.name)}</span>`).join("")}</div>
-    <svg viewBox="0 0 860 235" role="img" aria-label="${e(unit)}"><text x="20" y="22">${e(unit)}</text>${note}${ticks}${lines}
-    ${labelIndices.map(i => `<text x="${x(i)}" y="216" text-anchor="middle">${e(labels[i])}</text>`).join("")}</svg></div>`;
+    <svg viewBox="0 0 860 235" role="img" aria-label="${e(unit)}"><text x="20" y="22">${e(unit)}</text>${note}${ticks}${lines}${tipMarkup}
+    ${labelIndices.map(i => `<text x="${x(i)}" y="216" text-anchor="middle">${e(axisText(i))}</text>`).join("")}</svg></div>`;
 }
-export function currentThink(s: BoardProgramme) {
-  if (s.thinkMs === undefined) return "";
-  return `<div class="current-think"><span>${e(s.game.turn === "w" ? s.game.white : s.game.black)} · current think</span><strong data-think-time></strong></div>`;
+interface ThinkRow { name: string; move: string; ms: number; active?: boolean }
+
+function thinkRows(rows: ThinkRow[]) {
+  return rows.sort((a, b) => b.ms - a.ms).slice(0, 5).map((r, i) =>
+    `<tr${r.active ? ' class="active-think"' : ""}><td>${i + 1}</td><td>${timeUsed(r.ms)}</td><th scope="row">${e(r.name)}</th>
+    <td>${r.active ? "<b>Now</b> " : ""}${e(r.move)}</td></tr>`).join("");
 }
-function timePanel(s: BoardProgramme): string {
-  const totals = [0,0], recorded = [false,false];
-  const series: Series[] = [{ name: "White", values: [0] }, { name: "Black", values: [0] }];
-  const elapsed = new Map(s.moveTimes.map(m => [m.ply, m.elapsedMs]));
-  const labels = ["0"];
-  for (let move = 1; move <= Math.ceil(s.game.ply/2); move++) {
-    labels.push(String(move));
-    for (let side = 0; side < 2; side++) {
-      const ms = elapsed.get(move * 2 - 1 + side);
-      if (ms != null) { totals[side] += ms; recorded[side] = true; }
-      series[side].values.push(ms == null ? null : totals[side]);
-    }
+
+function timeGraphic(samples: RecapSample[], names: string[], live?: BoardProgramme) {
+  const series: Series[] = [];
+  const totals: number[] = [], counts: number[] = [], moves: number[] = [];
+  for (const [i, colour] of (["w", "b"] as const).entries()) {
+    let total = 0, count = 0, played = 0, known = true;
+    const values = samples.map(sample => {
+      if (sample.mover === colour) {
+        played++;
+        known = sample.elapsedMs !== undefined;
+        if (known) { total += sample.elapsedMs!; count++; }
+      }
+      return known ? total : null;
+    });
+    totals.push(total); counts.push(count); moves.push(played);
+    series.push({ name: i ? "Black" : "White", values });
   }
-  return `<h2>${isPortrait() ? "Time used" : "Time used since game start"}</h2>${currentThink(s)}
-    <div class="time-totals">${series.map((line,i) => `<div><span>${line.name} · ${isPortrait() ? `${series[i].values.filter(v => v !== null).length - 1}/${i ? Math.floor(s.game.ply / 2) : Math.ceil(s.game.ply / 2)} timed` : "recorded"}</span><strong>${recorded[i] ? timeUsed(totals[i]) : "—"}</strong></div>`).join("")}</div>
-    ${chart(labels,series,"Completed move time (hh:mm:ss)","time")}<p class="axis-label">Move number</p>`;
+  const labels = samples.map(s => s.label.replace("...", "…"));
+  const side = live?.game.turn === "b" ? 1 : 0;
+  const move = live?.actual.fen.split(" ")[5];
+  const tip = live?.thinkMs === undefined ? undefined : { side, base: totals[side], think: live.thinkMs };
+  if (tip) {
+    labels.push(`Move ${move}`);
+    for (const line of series) line.values.push(null);
+  }
+  const ranked = samples.flatMap(s => s.mover && s.elapsedMs !== undefined ?
+    [{ name: names[s.mover === "b" ? 1 : 0], move: s.label.replace("...", "…"), ms: s.elapsedMs }] : [])
+    .sort((a,b) => b.ms - a.ms).slice(0, 5);
+  const totalsHtml = series.map((line, i) => `<div><span>${line.name} · ${counts[i]}/${moves[i]} moves timed</span>
+    <strong${tip?.side === i ? ' data-running-total' : ''}>${counts[i] || tip?.side === i ? timeUsed(totals[i]) : "—"}</strong></div>`).join("");
+  return `<section class="time-graphic" data-panel="time"><header><h2>Time used</h2>
+    ${live ? `<time class="venue-time" data-zone="${e(live.real?.timeZone ?? "UTC")}" aria-label="Current time"></time>` : ""}</header>
+    <div class="recap-time-totals">${totalsHtml}</div>
+    ${chart(labels, series, live ? "Cumulative time used (hh:mm:ss)" : "Recorded cumulative time (hh:mm:ss)", "time", true, false, tip)}
+    <table class="think-table"><caption>Longest thinks</caption><tbody
+      ${tip ? `data-ranked="${e(JSON.stringify(ranked))}" data-name="${e(names[side])}" data-move="Move ${e(move!)}"` : ""}>${thinkRows(ranked)}</tbody></table></section>`;
+}
+
+const venueFormats = new Map<string, Intl.DateTimeFormat>();
+export function updateTimeGraphic(app: HTMLElement, ms: number | undefined) {
+  const clock = app.querySelector<HTMLTimeElement>(".comparison-panel:not([data-departing]) .venue-time");
+  if (clock) {
+    const zone = clock.dataset.zone!;
+    const format = venueFormats.get(zone) ?? new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone, hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short",
+    });
+    venueFormats.set(zone, format);
+    clock.textContent = format.format(Date.now());
+  }
+  if (ms === undefined) return;
+  const tip = app.querySelector<SVGGElement>(".comparison-panel:not([data-departing]) [data-time-tip]");
+  if (!tip) return;
+  const second = Math.floor(ms / 1000);
+  if (tip.dataset.second === String(second)) return;
+  tip.dataset.second = String(second);
+  const total = Number(tip.dataset.base) + second * 1000;
+  const bottom = Number(tip.dataset.bottom), top = Number(tip.dataset.top);
+  const y = bottom - (bottom - top) * total / Number(tip.dataset.high);
+  tip.querySelector("line")?.setAttribute("y2", String(y));
+  tip.querySelector("g")!.setAttribute("transform", `translate(${tip.dataset.x} ${y})`);
+  const card = tip.closest(".time-graphic")!;
+  card.querySelector("[data-running-total]")!.textContent = timeUsed(total);
+  const body = card.querySelector<HTMLTableSectionElement>("[data-ranked]")!;
+  const rows: ThinkRow[] = JSON.parse(body.dataset.ranked!);
+  rows.push({ name: body.dataset.name!, move: body.dataset.move!, ms: second * 1000, active: true });
+  body.innerHTML = thinkRows(rows);
+}
+
+export function timePanel(s: BoardProgramme) {
+  const start = s.startPly ?? 0;
+  const samples = s.real?.live?.facts.samples ?? [{ label: "0" }, ...s.moveTimes.map(m => {
+    const index = start + m.ply - 1;
+    return { mover: index % 2 ? "b" as const : "w" as const, label: `${Math.floor(index / 2) + 1}${index % 2 ? "…" : "."}${m.san}`, elapsedMs: m.elapsedMs ?? undefined };
+  })];
+  return timeGraphic(samples, [s.game.white, s.game.black], s);
 }
 export function statisticsPanel(s: BoardProgramme): string {
   if (s.panel === "numbers" && s.numbers) return numbersPanel(s.numbers.white, s.numbers.black, isPortrait() ? s.game.opening : undefined);
   let body = "";
-  if (s.panel === "time") body = timePanel(s);
+  if (s.panel === "time") return timePanel(s);
   else if (s.panel === "history") {
     const rows = s.history;
     const labels = rows.map(row => row.ply === 0 ? "0" : `${Math.ceil(row.ply/2)}${row.ply%2 ? "." : "…"}${row.san}`);
@@ -138,30 +208,8 @@ export function statisticsPanel(s: BoardProgramme): string {
   return `<article class="stat-panel" data-panel="${s.panel}">${body}</article>`;
 }
 
-export function recapTime(recap: FinishedRecap, think = ""): string {
-  const series = (["w", "b"] as const).map((colour, index) => {
-    let total = 0;
-    let visible = true;
-    const values = recap.samples.map(sample => {
-      if (sample.mover === colour) {
-        visible = sample.elapsedMs !== undefined;
-        total += sample.elapsedMs ?? 0;
-      }
-      return visible ? total : null;
-    });
-    return { name: index === 0 ? "White" : "Black", values };
-  });
-  const totals = [recap.white, recap.black];
-  return `<section class="recap-stats"><h2>Time used</h2>${think}
-    <div class="recap-time-totals">${series.map((line, i) => {
-      const side = totals[i];
-      return `<div><span>${line.name} · ${side.timedMoves}/${side.moves} moves timed</span>
-        <strong>${side.timedMoves ? timeUsed(side.totalMs) : "—"}</strong>
-        ${side.longest ? `<small>Longest ${side.timedMoves < side.moves ? "observed " : ""}think · ${e(side.longest.label)} · ${timeUsed(side.longest.elapsedMs)}</small>` : ""}
-      </div>`;
-    }).join("")}</div>
-    ${chart(recap.samples.map(sample => sample.label), series, "Recorded cumulative time (hh:mm:ss)", "time")}
-    <p class="axis-label">Played move</p></section>`;
+export function recapTime(recap: FinishedRecap, white: string, black: string) {
+  return timeGraphic(recap.samples, [white, black]);
 }
 
 export function recapEvaluation(recap: FinishedRecap): string {

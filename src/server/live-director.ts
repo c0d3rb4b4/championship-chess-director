@@ -135,10 +135,12 @@ export class LiveDirector {
       s.panelUntil = s.spotlight.until;
     }
     this.preferSpot = false;
+    const thinkMs = position.clockRunning && !interrupted && position.clockStartedAt !== undefined
+      ? Math.max(0, now - position.clockStartedAt) : undefined;
     if (s.spotlight) {
       const spot = s.spotlight;
       return { rootKey: s.key, panel: s.panel, panelWindow: { startMs: spot.at, endMs: spot.until }, scene: { ...spot.scene, frameIndex: Math.min(spot.scene.frames!.length - 1,
-        now < spot.at + 2000 ? 0 : 1 + Math.floor((now - spot.at - 2000) / s.profile.plyMs)) }, clocks, facts };
+        now < spot.at + 2000 ? 0 : 1 + Math.floor((now - spot.at - 2000) / s.profile.plyMs)) }, clocks, thinkMs, facts };
     }
     const basic = panels.has("comparison") ? "comparison" : "numbers";
     let panel = s.panel;
@@ -160,8 +162,6 @@ export class LiveDirector {
       const endMs = safe && sources.length && featureAt > now ? Math.min(s.panelUntil, featureAt) : s.panelUntil;
       panelWindow = { startMs: s.panelSince || endMs - slots.find(([id]) => id === panel)![1], endMs };
     }
-    const thinkMs = position.clockRunning && !interrupted && position.clockStartedAt !== undefined
-      ? Math.max(0, now - position.clockStartedAt) : undefined;
     return { rootKey: s.key, panel, clocks, thinkMs, facts, panelWindow, scene: { kind, title: panel,
       instance: `${s.key}-${kind}-${panel}` } };
   }

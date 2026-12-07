@@ -35,6 +35,8 @@ export class PreviousGame {
   private readonly candidates: { game: CatalogueGame; identity: string; checkAt: number }[];
   private cache?: { id: number; replay: GameReplay };
   private reading = false;
+  private scoreCheckAt = 0;
+  private priorScore?: { white: number; black: number };
   private retryAt = 0;
   private scanUntil: number;
   diagnostic: string | null = null;
@@ -46,9 +48,9 @@ export class PreviousGame {
     this.scanUntil = candidates.length;
   }
 
-  private async load(now: number) {
+  private async load(now: number, missing?: string) {
     if (this.reading || now < this.retryAt) return;
-    const index = this.candidates.findIndex((candidate, index) => index < this.scanUntil && now >= candidate.checkAt);
+    const index = this.candidates.findIndex((candidate, index) => (missing ? candidate.identity === missing : index < this.scanUntil) && now >= candidate.checkAt);
     if (index < 0) return;
     const next = this.candidates[index];
     const { game, identity } = next;
@@ -57,7 +59,7 @@ export class PreviousGame {
     const signal = this.lifetime.signal;
     try {
       if (this.store.previousFinal(identity, this.epoch + 1)) {
-        this.scanUntil = index;
+        this.scanUntil = Math.min(this.scanUntil, index);
         return;
       }
       const { decoded, pgn } = await this.readAuthority(game, AbortSignal.any([signal, AbortSignal.timeout(5_000)]), this.request);
@@ -68,7 +70,7 @@ export class PreviousGame {
       const position = gamePosition(game, decoded, received);
       this.store.feedEvent(this.epoch, identity, "archive", null, received, received + this.delay, pgn,
         { position, interrupted: false });
-      this.scanUntil = index;
+      this.scanUntil = Math.min(this.scanUntil, index);
     } catch (error) {
       if (signal.aborted) return;
       this.diagnostic = `${game.label} archive · ${error instanceof Error ? error.message : "Authority unavailable"}`;
@@ -91,6 +93,28 @@ export class PreviousGame {
       const { replay } = this.cache;
       return { ...detail, replay: replay.at((now - record.eligible) % replay.durationMs) };
     }
+  }
+
+  scoreBefore(game: CatalogueGame, now: number, allowRead: boolean) {
+    if (this.priorScore || now < this.scoreCheckAt) return this.priorScore;
+    this.scoreCheckAt = now + 1000;
+    if (this.candidates.length !== game.order - 1) return;
+    let white = 0, completed = 0;
+    for (const round of this.candidates) {
+      const same = round.game.white.id === game.white.id && round.game.black.id === game.black.id;
+      if (!same && !(round.game.black.id === game.white.id && round.game.white.id === game.black.id)) return;
+      const result = this.store.releasedFinal(round.identity, now, this.delay);
+      if (!result) {
+        // Work past an unavailable round while its retry or release deadline is pending.
+        if (allowRead && now >= round.checkAt) void this.load(now, round.identity);
+        continue;
+      }
+      white += result === "1/2-1/2" ? .5 : Number(same ? result === "1-0" : result === "0-1");
+      completed++;
+    }
+    if (completed === this.candidates.length)
+      this.priorScore = { white, black: completed - white };
+    return this.priorScore;
   }
 
   get frames() { return this.cache?.replay.frames; }

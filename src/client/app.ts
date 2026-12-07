@@ -1,7 +1,7 @@
 import { createClientId } from "./client-id.js";
 import { isPortrait } from "./orientation.js";
 import { leelaEvaluation, leelaWdlScore } from "./leela-evaluation.js";
-import { evaluationBar, pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
+import { archivedEvaluation, evaluationBar, pawnEstimate, authorityLabels, countdownLabel, lastMoveLabel, realProgramme, roundStates, startLabel, waitingHeadline } from "./game-day.js";
 import { syncProgrammeCues } from "./programme-cues.js";
 import { bindDirection, directionControls, updateDirection } from "./direction-controls.js";
 import { bindProgrammeTheme, programmeThemeControls, updateProgrammeAudio, updateProgrammeAudioDevices, updateProgrammeTheme } from "./theme-controls.js";
@@ -10,8 +10,8 @@ import { ProgrammeMusic } from "./programme-music.js";
 import { musicTransport } from "./programme-music-transport.js";
 import { clearProgrammeBackdrop, setBackdropAudio, setProgrammeBackdrop } from "./programme-backdrop.js";
 import { liveView, livePanel, type BoardProgramme } from "./live-view.js";
-import { recapLabels } from "./recap.js";
-import { statisticsPanel } from "./statistics.js";
+import { points, recapLabels } from "./recap.js";
+import { statisticsPanel, updateTimeGraphic } from "./statistics.js";
 import { board, escape as e } from "./board.js";
 import { cutProgrammeMotion, interruptPanel, reducedMotion, revealPanel, switchSpotlight } from "./programme-motion.js";
 import {
@@ -52,27 +52,25 @@ function programmeAudioAvailable(s?: BroadcastSnapshot): boolean {
 function clock(ms?: number): string {
   if (ms === undefined) return "—";
   const sec = Math.ceil(Math.max(0, ms) / 1000);
-  return `${String(Math.floor(sec / 3600)).padStart(2, "0")}:${String(Math.floor((sec % 3600) / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+  const hours = Math.floor(sec / 3600);
+  const minutes = String(Math.floor(sec % 3600 / 60));
+  return (hours ? hours + ":" + minutes.padStart(2, "0") : minutes) + ":" + String(sec % 60).padStart(2, "0");
 }
 function shortTime(ms: number): string {
   return `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 }
-function player(s: BoardProgramme, side: "w" | "b"): string {
+function scoreboardPlayer(s: BoardProgramme, side: "w" | "b"): string {
   const white = side === "w";
   const name = white ? s.game.white : s.game.black;
-  const words = name.trim().split(/\s+/);
-  const displayName = isPortrait() && name.length > 18 && words.length > 1
-    ? [words[0][0] + ".", ...words.slice(1)].join(" ") : name;
-  const country = white ? s.game.whiteCountry : s.game.blackCountry;
-  const ms = white ? s.clocks?.whiteMs : s.clocks?.blackMs;
-  const flag = country && /^[A-Z]{2}$/.test(country)
-    ? `<img class="player-flag" src="/flags/${country.toLowerCase()}.svg" alt="${country}">`
-    : "";
-  return `<div class="player${s.game.turn === side ? " running" : ""}" data-side="${side}" role="group" aria-label="${white ? "White" : "Black"}">
-      <span class="player-identity"><i class="player-piece" aria-hidden="true"></i>${flag}<span class="player-name" aria-label="${e(name)}">${e(displayName)}</span></span>
-      <strong data-clock="${side}">${clock(ms)}</strong>
-    </div>`;
+  const colour = white ? "White" : "Black";
+  const running = s.game.turn === side && !s.real?.interrupted;
+  const score = s.real ? s.real.matchScore?.[white ? "white" : "black"] : 0;
+  return `<div class="score-player${running ? " running" : ""}" data-side="${side}" role="group" aria-label="${colour}">
+    <b class="match-points" aria-label="${e(name)} match score ${score === undefined ? "unavailable" : points(score)}">${score === undefined ? "—" : points(score)}</b>
+    <div class="player-card"><span class="player-name" title="${e(name)}"><i aria-hidden="true"></i>${e(name)}</span>
+      <strong data-clock="${side}" aria-label="${colour} clock${running ? ", thinking" : ""}"></strong></div></div>`;
 }
+
 function outcomeEstimate(values: [number, number, number], candidate?: string, paired = false): string {
   const labels = ["White win", "Draw", "Black win"];
   return `<div class="wdl" aria-label="Leela outcome estimate${candidate ? ` after ${e(candidate)}` : " for the current position"}">
@@ -82,7 +80,13 @@ function outcomeEstimate(values: [number, number, number], candidate?: string, p
   </div>`;
 }
 
-function engineSheet(engine: EngineView, detail = false, paired = false): string {
+function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, paired = false): string {
+  const local = s.localAnalysis?.candidates;
+  const localCell = (san: string) => {
+    if (!local) return "";
+    const value = local[san];
+    return `<td class="local-score" title="Local Stockfish · White evaluation${value ? " · depth " + value.depth : ""}">${e(value?.score ?? "…")}</td>`;
+  };
   const portrait = isPortrait();
   const evaluation = engine.id === "leela" && leelaEvaluation(engine.leelaOneMillionWdl, engine.wdl);
   const leelaBar = evaluation ? `<div class="leela-eval"><div><span>${evaluation.label}</span><strong>${e(evaluation.score)}</strong></div>
@@ -97,54 +101,34 @@ function engineSheet(engine: EngineView, detail = false, paired = false): string
     const rows = engine.candidates.slice(0, 3).map((line, i) => {
       const score = line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "Pending";
       const continuation = !paired && (detail || i === 0) ? line.moves.slice(1, detail ? 5 : 3).join(" ") : "";
-      return `<tr><th scope="row">${e(line.moves[0])}</th>${paired ? "" : `<td>${e(continuation)}</td>`}<td>${e(score)}</td></tr>`;
+      return `<tr><th scope="row">${e(line.moves[0])}</th>${paired ? "" : `<td>${e(continuation)}</td>`}<td class="provider-score">${e(score)}</td>${localCell(line.moves[0])}</tr>`;
     }).join("");
     const caption = paired ? (engine.id === "leela" ? "White line eval" : "Candidates")
       : engine.id === "leela" ? "Candidate · signed White eval" : "";
     const leadLine = paired ? engine.candidates[0]?.moves.slice(0, 3) : undefined;
     return `<section class="engine-sheet ${engine.id} phone-engine${paired ? " paired-engine" : ""}"><header><h2>${name}</h2>
       ${status ? `<p>${e(status)}</p>` : ""}${stats}</header>
-      ${rows ? `<table aria-label="${name} candidates">${caption ? `<caption>${caption}</caption>` : ""}<tbody>${rows}</tbody></table>` : ""}
+      ${rows ? `<table aria-label="${name} candidates">${caption ? `<caption>${caption}</caption>` : ""}${local ? `<thead><tr><th>Move</th>${paired ? "" : "<th>Line</th>"}<th>Eval</th><th>Local SF</th></tr></thead>` : ""}<tbody>${rows}</tbody></table>` : ""}
       ${leadLine && leadLine.length > 1 ? `<p class="lead-continuation">${e(leadLine.join(" "))}</p>` : ""}</section>`;
   }
   const rows = engine.candidates.slice(0, 3).map((line, i) =>
-    `<tr><td>${i + 1}</td><th scope="row">${e(line.moves[0])}</th><td>${e(line.moves.slice(1, 5).join("  "))}</td><td>${e(line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "—")}</td></tr>`
+    `<tr><td>${i + 1}</td><th scope="row">${e(line.moves[0])}</th><td>${e(line.moves.slice(1, 5).join("  "))}</td><td class="provider-score">${e(line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "—")}</td>${localCell(line.moves[0])}</tr>`
   ).join("");
   return `<section class="engine-sheet ${engine.id}">
     <header><div><h2>${e(engine.name)}</h2><p>${engine.id === "sesse" ? e(engine.source) + " · " : ""}${e(engine.status)}</p></div>${stats}</header>
-    ${rows ? `<table aria-label="${e(engine.name)} candidates"><thead><tr><th>#</th><th>Move</th><th>Continuation</th><th>Eval</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
+    ${rows ? `<table aria-label="${e(engine.name)} candidates"><thead><tr><th>#</th><th>Move</th><th>Continuation</th><th>Eval</th>${local ? "<th>Local SF</th>" : ""}</tr></thead><tbody>${rows}</tbody></table>` : ""}
   </section>`;
 }
 
-function playedMoves(s: BoardProgramme): string {
-  const moves = s.game.moves;
-  if (isPortrait()) {
-    // Bound by SAN length as well as ply count, retaining the side at the left edge.
-    const parts: string[] = [];
-    let used = 0;
-    for (let index = moves.length - 1; index >= 0 && parts.length < 4; index--) {
-      const ply = (s.startPly ?? 0) + index;
-      const prefix = `${Math.floor(ply / 2) + 1}${ply % 2 ? "…" : "."}`;
-      used += prefix.length + moves[index].length + 1;
-      if (used > 29 && parts.length) break;
-      parts.unshift(`<li><span>${prefix}</span><b>${e(moves[index])}</b></li>`);
-    }
-    return `<footer class="played-moves">${s.scene.kind === "spotlight" ? "<h2>Played</h2>" : ""}<ol>${parts.join("")}</ol></footer>`;
-  }
-  if (s.real) {
-    const tail = moves.slice(-10);
-    return `<footer class="played-moves"><h2>Played moves</h2><ol>${tail.map((san, i) => {
-      const ply = (s.startPly ?? 0) + moves.length - tail.length + i;
-      return `<li><span>${Math.floor(ply / 2) + 1}${ply % 2 ? "…" : "."}</span><b>${e(san)}</b></li>`;
-    }).join("")}</ol></footer>`;
-  }
-  const start = Math.max(0, (Math.ceil(moves.length / 2) - 5) * 2);
-  const pairs: string[] = [];
-  for (let i = start; i < moves.length; i += 2) {
-    pairs.push(`<li><span>${i / 2 + 1}.</span><b>${e(moves[i])}</b>${moves[i + 1] ? `<b>${e(moves[i + 1])}</b>` : ""}</li>`);
-  }
-  return `<footer class="played-moves"><h2>Played moves</h2><ol>${pairs.join("")}</ol></footer>`;
+function matchStripContents(s: BoardProgramme) {
+  const move = s.actual.fen.split(" ")[5];
+  const games = s.real?.scheduledGames ?? (s.mode === "DEMO" ? 1 : undefined);
+  const round = games ? `${s.game.round} of ${games}` : s.game.round;
+  return `${scoreboardPlayer(s, "w")}
+    <div class="match-meta"><b>${e(round)}</b><span>Move ${e(move)}</span>
+      <strong data-think-time aria-label="Current move time"></strong></div>${scoreboardPlayer(s, "b")}`;
 }
+
 function recentMoves(s: BoardProgramme): string {
   const rows = [];
   for (
@@ -172,29 +156,31 @@ function supportingPanel(s: BoardProgramme): string {
   const real = livePanel(s);
   if (real) return real;
   const detail = comparisonDetail(s);
-  if (detail) return engineSheet(detail, true);
+  if (detail) return engineSheet(s, detail, true);
   if (isPortrait() && s.real && s.panel === "comparison" && s.engines.length === 1) {
     const only = s.engines[0];
-    return engineSheet(only) + `<p class="engine-absence">${only.id === "sesse" ? "Leela" : "Stockfish"} · no current line</p>`;
+    return engineSheet(s, only) + `<p class="engine-absence">${only.id === "sesse" ? "Leela" : "Stockfish"} · no current line</p>`;
   }
   const waiting = s.engines.every(engine => engine.status === "Updating for this position");
   return s.panel !== "comparison" ? statisticsPanel(s) : waiting
       ? `<div class="pending-panel"><div class="last-move"><span>Last move</span><strong>${e(s.actual.moveLabel)}</strong></div>
            <div class="analysis-status"><span>${s.engines.map(engine => e(engine.name)).join(" / ")}</span><h2>Updating for this position</h2></div></div>`
-      : s.engines.map(engine => engineSheet(engine, false, s.engines.length === 2)).join("");
+      : s.engines.map(engine => engineSheet(s, engine, false, s.engines.length === 2)).join("");
 }
 function spotlightContents(s: BoardProgramme): string {
   const index = s.scene.frameIndex ?? 0;
   const frames = s.scene.frames!;
   const engine = s.engines.find(engine => engine.id === s.scene.source);
   const portrait = isPortrait();
+  const depth = s.localAnalysis?.variation?.[index]?.depth;
+  const source = "Local Stockfish" + (depth ? ` · d${depth}` : "");
   const windowStart = portrait ? Math.max(0, Math.min(index - 2, frames.length - 4)) : 0;
   return `<section class="analysis-region"><h2>${portrait ? "Hypothetical line" : "ANALYSIS LINE NOT PLAYED"}</h2>
         <div class="analysis-board" data-frame="${index}">${board(frames[index], "analysis")}</div></section>
       <aside class="variation-rail"><header><div class="variation-head"><h2>${e(portrait && engine?.id === "leela" ? "Leela line" : engine?.name ?? s.scene.source ?? "Variation")}</h2><strong>${e(s.scene.evaluation ?? (portrait ? "Pending" : "…"))}</strong></div>
-          <span>${portrait ? `${index}/${frames.length - 1} · Local Stockfish<br>White eval · pawns` : `${index} / ${frames.length - 1} plies · Local Stockfish · White eval`}</span></header>
+          <span>${portrait ? `${index}/${frames.length - 1} · ${source}<br>White eval · pawns` : `${index} / ${frames.length - 1} plies · ${source} · White eval`}</span></header>
         <ol>${frames.slice(1 + windowStart, portrait ? windowStart + 4 : undefined).map((frame, i) =>
-          `<li${windowStart + i + 1 === index ? ' class="current" aria-current="step"' : ""}>${e(frame.moveLabel)}</li>`
+          `<li${windowStart + i + 1 === index ? ' class="current" aria-current="step"' : ""}>${e(frame.moveLabel)}${s.localAnalysis?.variation ? `<small>${e(s.localAnalysis.variation[1 + windowStart + i]?.score ?? "…")}</small>` : ""}</li>`
         ).join("")}</ol></aside>`;
 }
 function supportingScene(s: BoardProgramme, content: string): string {
@@ -204,9 +190,9 @@ function supportingScene(s: BoardProgramme, content: string): string {
 }
 function programmeHeader(s: BoardProgramme): string {
   if (isPortrait()) return `<header class="programme-header"><div class="event"><h1><span class="round-label">${e(s.game.round)}</span><span class="headline-san">${e(s.actual.moveLabel.replace("...", "…"))}</span></h1>
-    <p>${s.game.turn === "w" ? "White" : "Black"} to move</p></div><div class="broadcast-label">${s.mode === "DEMO" ? '<span class="demo-badge">DEMO</span>' : s.real?.interrupted ? '<strong>Feed interrupted</strong>' : '<strong>LIVE</strong>'}</div></header>`;
+    </div><div class="broadcast-label">${s.mode === "DEMO" ? '<span class="demo-badge">DEMO</span>' : s.real?.interrupted ? '<strong>Feed interrupted</strong>' : '<strong>LIVE</strong>'}</div></header>`;
   return `<header class="programme-header"><div class="event"><h1>${e(s.game.event)}</h1>
-       <p>${e(s.game.round)}<span>${e(s.game.opening)}</span>${s.game.turn === "w" ? "White" : "Black"} to move</p></div>
+       <p>${e(s.game.opening)}</p></div>
        <div class="broadcast-label">${s.real ? `<strong>${s.real.interrupted ? "Game feed interrupted" : e(s.actual.moveLabel)}</strong>` : '<span class="demo-badge">DEMO</span>'}</div></header>`;
 }
 function boardEvaluation(s: BoardProgramme): string {
@@ -216,18 +202,18 @@ function boardEvaluation(s: BoardProgramme): string {
   const fallback = leelaEvaluation(leela?.leelaOneMillionWdl, rootOutcomes);
   return evaluationBar(stockfish?.score || "—", stockfish?.pawns, s.game.turn, "actual position", fallback);
 }
-function programme(s: BoardProgramme, support: string): string {
+function programme(s: BoardProgramme, support: string, stripContents: string): string {
+  const strip = `<section class="match-strip" aria-label="Match scoreboard">${stripContents}</section>`;
   const spotlight = s.scene.kind === "spotlight";
   return `<main class="programme" ${s.real ? `data-state="underway" data-game-id="${e(s.game.id)}" data-revision="${s.game.revision}" data-panel="${s.panel}"` : ""} data-scene="${s.scene.kind}" data-instance="${s.scene.instance}" data-testid="programme">
     ${programmeHeader(s)}
     <section class="actual-game ${spotlight ? "mini-actual" : "large-actual"}"><h2 class="board-slug">Actual game</h2>
       <div class="players">
-        ${player(s, "b")}
         <div class="board-frame"><div class="actual-board-wrap${spotlight ? " mini-board" : ""}">${board(s.actual, "actual")}</div>${boardEvaluation(s)}</div>
-        ${player(s, "w")}
+        ${isPortrait() ? "" : strip}
       </div>
       <p class="mini-position" ${spotlight ? "" : "hidden"}>${e(s.actual.moveLabel)}</p></section>
-    ${supportingScene(s, support)}<div class="panel-timer" aria-hidden="true" hidden><i></i></div>${playedMoves(s)}
+    ${isPortrait() ? strip : ""}${supportingScene(s, support)}<div class="panel-timer" aria-hidden="true" hidden><i></i></div>
     <div class="connection-banner" ${connected ? "hidden" : ""}>CONNECTION INTERRUPTED · Clocks paused</div></main>`;
 }
 function resizeProgramme(): void {
@@ -242,11 +228,13 @@ function resizeProgramme(): void {
       renderKey = "";
       if (latest.mode === "DEMO" || latest.live) {
         const view = latest.mode === "DEMO" ? latest : liveView(latest);
+        const strip = app.querySelector<HTMLElement>(".match-strip");
+        if (strip) {
+          if (portrait) app.querySelector(".actual-game")!.after(strip);
+          else app.querySelector(".players")!.append(strip);
+        }
         renderProgramme(view);
-        for (const side of ["w", "b"] as const)
-          app.querySelector(`.player[data-side="${side}"]`)!.outerHTML = player(view, side);
         app.querySelector(".programme-header")!.outerHTML = programmeHeader(view);
-        app.querySelector(".played-moves")!.outerHTML = playedMoves(view);
       } else {
         // Replace only the editorial content, preserving the stage, cues and audio.
         const sheet = app.querySelector(".live-sheet");
@@ -268,6 +256,7 @@ let renderedKind = "";
 let renderedInstance = "";
 let renderedSupport = "";
 let renderedEvaluation = "";
+let renderedStrip = "";
 function isNextPlayedMove(s: BoardProgramme): boolean {
   const previous = renderedGame;
   return Boolean(previous && s.scene.kind === "actual-move" &&
@@ -277,11 +266,10 @@ function isNextPlayedMove(s: BoardProgramme): boolean {
 
 function renderProgramme(s: BoardProgramme): void {
   const game = s.game;
-  const playersChanged = renderedGame?.turn !== game.turn || renderedGame.white !== game.white ||
-    renderedGame.black !== game.black || renderedGame.whiteCountry !== game.whiteCountry ||
-    renderedGame.blackCountry !== game.blackCountry;
-  const key = JSON.stringify([game.rootKey, game.turn, game.white, game.black, game.whiteCountry, game.blackCountry,
-    isPortrait(), comparisonDetail(s)?.id, s.scene.instance, s.scene.frameIndex, s.scene.evaluation, s.thinkMs !== undefined, s.real?.interrupted, s.engines, s.panel,
+  const strip = matchStripContents(s);
+  const key = JSON.stringify([strip, game.rootKey, game.turn, game.white, game.black, game.whiteCountry, game.blackCountry,
+    game.opening, game.round, game.event, isPortrait(), comparisonDetail(s)?.id, s.scene.instance, s.scene.frameIndex, s.scene.evaluation, s.panel === "comparison" && s.localAnalysis, s.scene.kind === "spotlight" && s.localAnalysis?.variation,
+    s.thinkMs !== undefined, s.panel === "time" && Math.floor((s.thinkMs ?? 0) / 300000), s.real?.interrupted, s.engines, s.panel,
     s.panel !== "comparison" && s.real?.live?.facts, s.panel === "time" && s.moveTimes, s.panel === "history" && s.history.map(r => [r.sesse,r.leela,r.rootKey])]);
   if (key !== renderKey) {
     const transition = renderedInstance && renderedInstance !== s.scene.instance;
@@ -295,23 +283,16 @@ function renderProgramme(s: BoardProgramme): void {
       const evalBar = main.querySelector(".board-evaluation")!;
       const evaluation = boardEvaluation(s);
       if (evaluation !== renderedEvaluation) evalBar.outerHTML = evaluation;
-      if (playersChanged) {
-        for (const side of ["b", "w"] as const) {
-          main.querySelector(`.player[data-side="${side}"]`)!.outerHTML = player(s, side);
-        }
-      }
+      if (strip !== renderedStrip) main.querySelector(".match-strip")!.innerHTML = strip;
       if (s.real) {
         main.dataset.panel = s.panel;
         if (!interrupted) main.querySelector(".programme-header")!.outerHTML = programmeHeader(s);
       }
-      if (isPortrait() && spotlight !== (renderedKind === "spotlight"))
-        main.querySelector(".played-moves")!.outerHTML = playedMoves(s);
       if (interrupted) {
         // Publish the played position immediately, then reveal its tint on landing.
         main.querySelector(".actual-board-wrap")!.innerHTML = board(s.actual, "actual");
         main.querySelector(".mini-position")!.textContent = s.actual.moveLabel;
         main.querySelector(".programme-header")!.outerHTML = programmeHeader(s);
-        main.querySelector(".played-moves")!.outerHTML = playedMoves(s);
         const next = supportingScene(s, support);
         if (main.querySelector(".spotlight-layer")) switchSpotlight(main, false, next, "interruption");
         else interruptPanel(main, next);
@@ -333,11 +314,12 @@ function renderProgramme(s: BoardProgramme): void {
     } else {
       // A new game or correction replaces the scene immediately.
       cutProgrammeMotion();
-      app.innerHTML = programme(s, support);
+      app.innerHTML = programme(s, support, strip);
       resizeProgramme();
       const panel = app.querySelector<HTMLElement>(".comparison-panel");
       if (motion && panel && renderedGame?.revision === s.game.revision) revealPanel(panel);
     }
+    renderedStrip = strip;
     renderedEvaluation = boardEvaluation(s);
     renderedKind = s.scene.kind;
     renderedGame = s.game;
@@ -345,7 +327,8 @@ function renderProgramme(s: BoardProgramme): void {
     renderedSupport = support;
   }
   const think = app.querySelector("[data-think-time]");
-  if (think) think.textContent = clock(Math.floor((s.thinkMs ?? 0) / 1000) * 1000);
+  if (think) think.textContent = clock(s.thinkMs === undefined ? undefined : Math.floor(s.thinkMs / 1000) * 1000);
+  if (s.panel === "time") updateTimeGraphic(app, s.thinkMs);
   for (const [color, ms] of [
     ["w", s.clocks?.whiteMs],
     ["b", s.clocks?.blackMs],
@@ -378,6 +361,11 @@ function operatorShell(): void {
           <button data-command="return-live">Return to actual board</button>
         </div>
         ${directionControls}
+        <details id="local-engine"><summary>Local Stockfish</summary><form>
+          <label>Target depth (plies)<input name="depth" type="number" min="6" max="32" required></label>
+          <label>Seconds per position<input name="seconds" type="number" min="1" max="60" required></label>
+          <button>Apply settings</button></form>
+          <p>Candidate moves and upcoming variation positions get a quick score first, then a deeper search until either limit is reached.</p></details>
         <p id="command-status" role="status" aria-live="polite"></p>
       </section>
       <aside class="inspector">
@@ -432,6 +420,24 @@ function operatorShell(): void {
         () => void sendCommand(button.dataset.command as Command),
       ),
     );
+  const engineForm = app.querySelector<HTMLFormElement>("#local-engine form")!;
+  engineForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (pending || !connected || !latest || latest.selectionEpoch !== controls?.selectionEpoch) return;
+    const form = new FormData(engineForm);
+    pending = true;
+    renderSelector();
+    try {
+      const response = await fetch("/api/operator/command", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command: "set-stockfish", id: createClientId(), selectionEpoch: latest.selectionEpoch,
+          value: { depth: Number(form.get("depth")), seconds: Number(form.get("seconds")) } }) });
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error);
+      accept(result.programme);
+      setCommandStatus("Local Stockfish settings saved.");
+    } catch (error) { setCommandStatus(error instanceof Error ? error.message : "Settings update failed"); }
+    finally { await operatorDetails(); pending = false; renderSelector(); }
+  });
   bindDirection(app, () => latest?.mode === "REAL" ? latest : undefined, () => controls, setCommandStatus, operatorDetails);
   const showAudioStatus = (status: AudioInputStatus) => updateProgrammeAudio(app, status, {
     share: input.supports("share"), input: input.supports("input"),
@@ -527,6 +533,7 @@ function renderSelector(): void {
   const ready = Boolean(connected && !pending && latest && controls &&
     latest.selectionEpoch === controls.selectionEpoch);
   updateDirection(app, controls, latest?.mode === "REAL" ? latest : undefined, ready);
+  app.querySelector<HTMLButtonElement>("#local-engine button")!.disabled = !ready;
   select.disabled = !controls;
   const take = app.querySelector<HTMLButtonElement>("#take-game")!;
   take.disabled = !ready || !choice;
@@ -573,6 +580,15 @@ function showMode(mode: BroadcastSnapshot["mode"]): void {
 
 let catalogueKey = "";
 function showDetails(details: BroadcastOperator): void {
+  if (details.stockfish) {
+    for (const name of ["depth", "seconds"] as const) {
+      const field = app.querySelector<HTMLInputElement>(`#local-engine [name="${name}"]`)!;
+      const value = String(details.stockfish[name]);
+      // Preserve a producer's draft while the regular operator poll refreshes.
+      if (!field.defaultValue || field.defaultValue === field.value) field.value = value;
+      field.defaultValue = value;
+    }
+  }
   controls = details;
   const select = app.querySelector<HTMLSelectElement>("#round-choice")!;
   const key = JSON.stringify(details.catalogue.games);
@@ -804,7 +820,8 @@ function accept(s: BroadcastSnapshot): void {
     const waiting = s.waiting;
     const showsCountdown = waiting && (waiting.remainingSeconds ?? 0) > 0;
     const key = JSON.stringify([s.selectionEpoch, s.state, s.eventName, s.timeZone, s.game, s.position, s.analysis,
-      s.interrupted, s.summary, s.recap, waiting?.previous, showsCountdown]);
+      s.interrupted, s.summary, s.recap, waiting?.previous, showsCountdown],
+      (field, value) => field === "boardScore" ? undefined : value);
     if (key !== renderKey) {
       renderKey = key;
       app.innerHTML = realProgramme(s, connected);
@@ -824,9 +841,16 @@ function accept(s: BroadcastSnapshot): void {
           programme?.classList.add("recap-enter");
       }
       resizeProgramme();
-    } else if (showsCountdown && (previous?.mode !== "REAL" || waiting.remainingSeconds !== previous.waiting?.remainingSeconds)) {
-      // Update the clock without replacing the replay board or restarting its move tint.
-      setText(".waiting-clock", countdownLabel(waiting.remainingSeconds!));
+    } else if (previous?.mode === "REAL") {
+      if (showsCountdown && waiting.remainingSeconds !== previous.waiting?.remainingSeconds)
+        setText(".waiting-clock", countdownLabel(waiting.remainingSeconds!));
+      const archive = waiting?.previous?.replay;
+      const score = s.recap?.boardScore ?? archive?.boardScore;
+      const oldScore = previous.recap?.boardScore ?? previous.waiting?.previous?.replay?.boardScore;
+      const frame = s.recap?.replay?.frame ?? archive?.frame ?? s.position?.actual;
+      const bar = app.querySelector(".board-evaluation");
+      if (bar && frame && score !== oldScore)
+        bar.outerHTML = archivedEvaluation(frame, score, !!(s.recap?.replay || archive));
     }
   }
   if (!operator) {

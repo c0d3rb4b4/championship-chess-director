@@ -1,3 +1,4 @@
+import { defaultStockfish, isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { HistoryPoint } from "./providers/score-history.js";
 import type { LiveDirector } from "./live-director.js";
@@ -86,6 +87,7 @@ export class Store {
         `);
       });
       this.db.exec(`
+        CREATE TABLE IF NOT EXISTS local_stockfish (id INTEGER PRIMARY KEY CHECK(id=1), depth INTEGER NOT NULL, seconds INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS cadence_profile (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_theme (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_pulse_palette (id INTEGER PRIMARY KEY CHECK(id=1), palette TEXT NOT NULL);
@@ -279,6 +281,15 @@ export class Store {
 
   saveProfile(profile: LiveDirector["state"]["profile"]) {
     this.statement("INSERT OR REPLACE INTO cadence_profile VALUES (1,?)").run(JSON.stringify(profile));
+  }
+
+  stockfish(): StockfishSettings {
+    const row = this.statement("SELECT depth, seconds FROM local_stockfish WHERE id=1").get();
+    return isStockfishSettings(row) ? row : defaultStockfish;
+  }
+
+  saveStockfish(settings: StockfishSettings) {
+    this.statement("INSERT OR REPLACE INTO local_stockfish VALUES (1,?,?)").run(settings.depth, settings.seconds);
   }
 
   programmeTheme(): ProgrammeTheme {

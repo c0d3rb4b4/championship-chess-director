@@ -82,3 +82,21 @@ test("a late archive response after switching cannot write or restore the supers
     assert.equal(archive.at(10_000, false), undefined);
   } finally { store.close(); }
 });
+
+test("match points follow player IDs through colour swaps and wait for every prior result to clear the delay", async () => {
+  const [first, second, third] = loadCatalogue().games;
+  const store = new Store(":memory:");
+  let now = 1000;
+  const archive = new PreviousGame(store, 1, 5000,
+    [second, first].map(game => ({ game, identity: game.id })), () => now,
+    async game => score(game, game.id === first.id ? "1. e4 e5 1/2-1/2" : "1. d4 d5 0-1"));
+  try {
+    assert.equal(archive.scoreBefore(third, now, true), undefined);
+    await setImmediate();
+    now += 1000;
+    assert.equal(archive.scoreBefore(third, now, true), undefined);
+    await setImmediate();
+    assert.equal(archive.scoreBefore(third, 6000, false), undefined);
+    assert.deepEqual(archive.scoreBefore(third, 7000, false), { white: 1.5, black: .5 });
+  } finally { archive.stop(); store.close(); }
+});

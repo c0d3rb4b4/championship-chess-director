@@ -1,3 +1,4 @@
+import type { LocalAnalysis, StockfishSettings } from "./local-stockfish.js";
 import type { MusicTuning, MusicVisualization, ProgrammeTheme, PulsePalette, PulsePhaseAnchor } from "./themes.js";
 
 export interface ProgrammeAppearance {
@@ -66,6 +67,7 @@ export interface Scene {
   frames?: BoardFrame[];
 }
 export interface ProgrammeSnapshot {
+  localAnalysis?: LocalAnalysis;
   sequence: number;
   presentationMs: number;
   thinkMs?: number;
@@ -171,6 +173,7 @@ export interface LiveProfile {
   pressureMs: number;
 }
 export interface LiveDirection {
+  localAnalysis?: LocalAnalysis;
   thinkMs?: number;
   panelWindow?: PanelWindow;
   panel: LivePanel;
@@ -244,6 +247,8 @@ export interface RealProgramme extends ProgrammeAppearance {
   sequence: number;
   selectionEpoch: number;
   eventName: string;
+  scheduledGames?: number;
+  matchScore?: FinishedRecap["matchScore"];
   timeZone: string;
   game: ProgrammeGame | null;
   state: "hold" | "unselected" | "pending" | "waiting" | "underway" | "finished" | "unavailable" | "buffering";
@@ -259,6 +264,7 @@ export interface RealProgramme extends ProgrammeAppearance {
 export type BroadcastSnapshot = RealProgramme | (ProgrammeSnapshot & ProgrammeAppearance & { selectionEpoch?: number; streamId?: string });
 
 export interface SelectionControls {
+  stockfish?: StockfishSettings;
   selectionEpoch: number;
   catalogue: Catalogue;
   direction?: { profile: LiveProfile; held: boolean; automatic: boolean; pinned?: LivePanel };
