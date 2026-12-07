@@ -1,3 +1,4 @@
+import { lichessSummary } from "./support/lichess-summary.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Chess } from "chess.js";
@@ -43,7 +44,7 @@ test("only the selected chapter contributes legal moves, final position and expl
   board.move("d4"); board.move("d5");
   const body = [pgn(other), pgn(selected, "1. d4 d5 1/2-1/2", "1/2-1/2")].join("\n\n\n").replaceAll("\n", "\r\n");
   const summary = await fetchGameSummary(selected, new AbortController().signal, async (url, init) => {
-    assert.equal(String(url), "https://lichess.org/api/broadcast/round/wIwJtPqz.pgn?clocks=true&comments=false");
+    assert.equal(String(url), "https://lichess.org/api/broadcast/round/wIwJtPqz.pgn?clocks=true&comments=true");
     assert.ok(init?.signal);
     return new Response(body);
   });
@@ -80,11 +81,12 @@ test("rejects identity changes, ambiguous chapters, malformed results, illegal m
 });
 
 test("adjacent broadcast comments preserve the clock and strict legal mainline", () => {
-  const body = pgn(selected, "1. d4 { [%clk 1:59:48] } { Annotations; from the broadcast } { Also analysed } (1. e4 e5) d5 *");
+  const body = pgn(selected, "1. d4 { [%clk 1:59:48] } { Annotations; from the broadcast } { [%eval 0.22,30] } (1. e4 {[%eval 99.0]} e5) d5 {[%eval #-3]} *");
   const record = decodeBoundGame(selected, body);
   assert.deepEqual(record.moves, ["d4", "d5"]);
   assert.equal(record.elapsed?.[0].elapsedMs, 12_000);
-  assert.throws(() => decodeBoundGame(selected, body.replace("d5 *", "Qh4 *")), BindingError);
+  assert.deepEqual(record.pgnEvaluations, [{ ply: 1, pawns: 0.22 }, { ply: 2, mate: -3 }]);
+  assert.throws(() => decodeBoundGame(selected, body.replace("d5 {[%eval #-3]}", "Qh4 {[%eval #-3]}")), BindingError);
 });
 
 test("strict replay starts at the verified custom FEN", () => {
@@ -117,4 +119,18 @@ test("cold-join clock evidence binds the running side, both anchors and the exac
     {thinkTime:-1}, {players:[...game.players].reverse()}, {players:[game.players[0],{...game.players[1],clock:700000}]}])
     assert.equal(await read(patch), undefined);
   assert.equal(await read({}, "900"), undefined);
+});
+
+test("published chapter analysis must match the released result and legal main line", async () => {
+  const { fetchPublishedAnalysis, gamePosition } = await import("../src/server/game-summary.js");
+  const final = pgn(selected, "1. d4 d5 1/2-1/2", "1/2-1/2");
+  const position = gamePosition(selected, decodeBoundGame(selected, final), 0);
+  const signal = new AbortController().signal;
+  const chapter = selected.binding!.chapterId;
+  const analyse = (body: string, id: string) => fetchPublishedAnalysis(selected, position, signal,
+    async () => lichessSummary(body, id));
+  assert.equal((await analyse(final, chapter))?.black.accuracy, 96);
+  assert.equal(await analyse(final, "another-chapter"), undefined);
+  assert.equal(await analyse(pgn(selected, "1. c4 e5 1/2-1/2", "1/2-1/2"), chapter), undefined);
+  assert.equal(await analyse(pgn(selected, "1. d4 d5 1-0", "1-0"), chapter), undefined);
 });

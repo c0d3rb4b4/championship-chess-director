@@ -67,6 +67,10 @@ export class Recap {
       if (!side.longest || elapsedMs > side.longest.elapsedMs) side.longest = { label: frame.moveLabel, elapsedMs };
     }
 
+    for (const { ply, pawns, mate } of position.pgnEvaluations ?? []) {
+      if (samples[ply]) samples[ply].pgnEvaluation = { pawns, mate };
+    }
+
     // Walk the journal backwards. After a takeback or divergent move, earlier
     // samples past the common ancestor cannot return even if the SAN later matches.
     const verifiedRoots = new Map<number, number>();

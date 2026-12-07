@@ -32,7 +32,9 @@ These captures used 878 verified position scores from Sesse, including its exact
 
 Both accuracy views show the same programme snapshot at 22:33:46 UTC. The scorecard shows the previous card at 22:33:34 UTC, and the longest-thinks and Game 11 final-position views follow at 22:33:58 UTC.
 
-## Reproduce
+## Reproduce the original Sesse capture
+
+Use the [original capture script at the Sesse recap revision](https://github.com/c0d3rb4b4/championship-chess-director/blob/d1c0d1338f14ae6a547bbcfeee55d2c14efa79e4/scripts/match-recap-captures.mjs).
 
 From the repository root, install the project dependencies and Playwright Chromium, then run the capture script with Node 22.13 or later.
 
@@ -44,3 +46,17 @@ node --import tsx scripts/match-recap-captures.mjs \
 ```
 
 The script checks the Sesse archive for each completed game, including later position files that can contain earlier scores, then starts the director with a fresh SQLite database and selects Game 12 through the operator interface. It waits for each player's published accuracy and graded move count to match the verified history. Playwright then captures the programme as the cards rotate. The fourth argument can point to previously downloaded Sesse responses, keyed by their archive filenames, with a `.404` extension for recorded missing files. A fresh download can change the figures if Sesse revises its archive.
+
+## Lichess match analysis
+
+The [updated portrait capture](lichess-match-analysis-360.jpg) uses the published analysis summaries for all 11 rounds. Game figures are taken directly from each study chapter's summary. The director weights average accuracy and centipawn loss by each player's moves played.
+
+| Metric | Sindarov | Gukesh |
+| --- | ---: | ---: |
+| Inaccuracies | 13 | 8 |
+| Mistakes | 2 | 3 |
+| Blunders | 2 | 4 |
+| Average centipawn loss | 11.9 | 13.6 |
+| Average accuracy | 95.6% | 94.8% |
+
+The current capture script reads the Lichess study chapter exports. Its optional fifth argument is a directory containing `game-N.pgn` and `game-N.headers` files saved from those exports.

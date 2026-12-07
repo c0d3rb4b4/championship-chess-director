@@ -16,6 +16,7 @@
 .match-standing { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 20px; text-align: center; }
 .match-standing > span { font-size: 34px; font-weight: 650; line-height: 1; text-align: left; }
 .match-standing > span:first-child { text-align: right; }
+.match-standing .short-name { display: none; }
 .match-standing small, .card-heading p, .next-head p, .replay-caption .replay-tag {
   font: 700 21px/1.05 var(--display); text-transform: uppercase; letter-spacing: .11em;
 }
@@ -61,6 +62,11 @@
 .card-empty { font-size: 33px; color: var(--quiet); }
 .game-ledger, .match-thinks { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: center; font-size: 36px; }
 .game-ledger + .game-ledger { margin-top: 22px; }
+.match-analysis-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 32px; }
+.match-analysis-table :is(th,td) { padding: 13px 0; text-align: center; border-bottom: 1px solid var(--rule); }
+.match-analysis-table :is(th,td):first-child { width: 48%; text-align: left; }
+.match-analysis-table tbody td { font-variant-numeric: tabular-nums; }
+.match-analysis-table tbody tr:last-child td { color: var(--recap-accent); font-weight: 650; }
 .game-ledger :is(td,th), .match-thinks :is(td,th) { padding: 8px 3px; }
 .game-ledger .player-col { width: 24%; }
 .game-ledger th:first-child { text-align: left; }
@@ -97,7 +103,10 @@
 .match-card .stat-chart { margin-block: 6px; }
 .match-card .stat-chart svg { max-height: 200px; }
 .match-card .recap-sub, .match-card .axis-label { font: 500 23px/1 var(--display); }
-.match-card .time-graphic .think-table { font-size: 29px; }
+#app .match-recap .match-card .time-graphic .stat-chart { margin-block: 6px; }
+.match-card .time-graphic .stat-chart svg { max-height: 155px; }
+.match-card .time-graphic .think-table { font-size: 26px; line-height: 1.17; }
+#app .match-recap .match-card .time-graphic .recap-time-totals { margin-top: 10px; }
 .match-card .time-graphic .think-table caption { font-size: 32px; }
 .match-card .time-graphic .think-table :is(th,td) { padding-block: 4px; }
 #app .match-recap .match-countdown {
@@ -115,11 +124,12 @@
   padding: 28px 42px 42px; gap: 18px; grid-template-columns: minmax(0, 1fr);
   grid-template-areas: "mast" "board" "card" "next";
   grid-template-rows: auto auto minmax(0, 1fr) auto;
-  .recap-mast { gap: 10px; grid-template-columns: 1fr; padding-bottom: 15px; }
-  .recap-event { font-size: 37px; text-align: center; }
-  .match-standing { gap: 14px; }
-  .match-standing > span { font-size: 46px; }
-  .match-standing small { font-size: 28px; }
+  .recap-mast { grid-template-columns: 1fr; padding-bottom: 15px; }
+  .recap-event, .match-standing small { display: none; }
+  .match-standing { gap: 25px; }
+  .match-standing > span { font-size: 46px; white-space: nowrap; }
+  .match-standing .full-name { display: none; }
+  .match-standing .short-name { display: inline; }
   .match-standing strong { font-size: 62px; }
   .recap-board { --board-side: 706px; margin: 0 0 0 50px; }
   .replay-caption { font-size: 38px; padding: 8px 0; border: none; }
@@ -136,6 +146,7 @@
   .card-heading p, .next-head p { font-size: 32px; }
   .card-heading h2, .match-card > :is(.recap-stats,.time-graphic) h2 { font-size: 59px; }
   .game-ledger, .match-thinks { font-size: 43px; }
+  .match-analysis-table { font-size: 39px; }
   .game-ledger thead, .match-thinks thead { font-size: 34px; }
   .game-ledger.accuracy-ledger { font-size: 36px; }
   .game-ledger + .game-ledger { margin-top: 12px; }

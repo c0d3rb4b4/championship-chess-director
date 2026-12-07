@@ -66,9 +66,21 @@ export function decodeGame(
       bonusMs: control.bonuses.find(b => b.afterMove === fullMove)?.ms ?? 0, adjustmentMs: 0 }) };
   }) : recorded;
   const opening = h.Opening?.trim();
+  const positions = [binding.startFen, ...game.history({ verbose: true }).map(move => move.after)];
+  const comments = new Map(game.getComments().map(({ fen, comment }) => [fen, comment]));
+  const pgnEvaluations: { ply: number; pawns?: number; mate?: number }[] = [];
+  for (const [ply, fen] of positions.entries()) {
+    const tags = [...(comments.get(fen) ?? "").matchAll(/\[%eval\s+(#[+-]?\d+|[+-]?\d+(?:\.\d+)?)(?:,\d+)?\s*\]/g)];
+    if (tags.length !== 1) continue;
+    const tag = tags[0][1];
+    const value = Number(tag.startsWith("#") ? tag.slice(1) : tag);
+    if (Number.isFinite(value)) pgnEvaluations.push(tag.startsWith("#") ? { ply, mate: value } : { ply, pawns: value });
+  }
+
   return {
     white: h.White, black: h.Black, clocks, ...(anchors && { anchors }), binding: { ...binding }, moves, fen: game.fen(), result,
     ...(opening && { opening }),
+    pgnEvaluations,
     ...(elapsed?.some(row => row.elapsedMs !== null) && { elapsed }),
     ...(clock && { clockAnnotation: {
       ...clock, ply: moves.length, san: moves[moves.length - 1], mover: game.turn() === "b" ? "white" : "black",

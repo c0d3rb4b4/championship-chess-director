@@ -1,4 +1,5 @@
 import type { CatalogueGame } from "../shared/catalogue.js";
+import { AuthorityHttpError, fetchPublishedAnalysis } from "./game-summary.js";
 import type { ReleasedPosition } from "../shared/types.js";
 import type { HistoryPoint } from "./providers/score-history.js";
 import { fetchSesseHistory, SesseArchiveRetryError } from "./providers/sesse.js";
@@ -21,6 +22,9 @@ export class ArchiveAnalysis {
   private active?: { root: number; controller: AbortController };
   private attempts = new Map<number, ArchiveScan>();
   private after = 0;
+  private summaryRequest?: { root: number; controller: AbortController };
+  private summaryAfter = 0;
+  private readonly summaryRetries = new Map<number, number>();
   constructor(private store: Store, private delay: number, private now: () => number, private request: typeof fetch,
       private onHistory: (root: number, eligible: number) => void) {}
 
@@ -40,7 +44,11 @@ export class ArchiveAnalysis {
   }
 
   update(rounds: ArchivedRound[]) {
-    if (this.active && !rounds.some(r => r.id === this.active!.root)) this.stop();
+    this.updateSummaries(rounds);
+    if (this.active && !rounds.some(r => r.id === this.active!.root)) {
+      this.active.controller.abort();
+      this.active = undefined;
+    }
     if (this.active || this.now() < this.after) return;
     for (const id of this.attempts.keys()) if (!rounds.some(round => round.id === id)) this.attempts.delete(id);
     const now = this.now();
@@ -107,8 +115,50 @@ export class ArchiveAnalysis {
     }
   }
 
+  private updateSummaries(rounds: ArchivedRound[]) {
+    const now = this.now();
+    const finished = rounds.filter(round => round.position.summary.result && round.position.moves.length);
+    if (this.summaryRequest && !finished.some(round => round.id === this.summaryRequest!.root)) {
+      this.summaryRequest.controller.abort();
+      this.summaryRequest = undefined;
+    }
+    if (this.summaryRequest || now < this.summaryAfter) return;
+    for (const id of this.summaryRetries.keys()) {
+      if (!finished.some(round => round.id === id)) this.summaryRetries.delete(id);
+    }
+    const next = finished.find(round => now >= (this.summaryRetries.get(round.id) ?? 0) &&
+      !this.store.publishedAnalysis(round.identity, round.position, Number.MAX_SAFE_INTEGER, 0));
+    if (!next) return;
+    const controller = new AbortController();
+    this.summaryRequest = { root: next.id, controller };
+    void this.readSummary(next, controller);
+  }
+
+  private async readSummary(round: ArchivedRound, controller: AbortController) {
+    let retry = 300_000;
+    try {
+      const data = await fetchPublishedAnalysis(round.game, round.position, controller.signal, this.request);
+      if (data && !controller.signal.aborted) {
+        const now = this.now();
+        this.store.savePublishedAnalysis(round.identity, round.position, now, this.delay, data);
+        this.onHistory(round.id, now + this.delay);
+      }
+    } catch (error) {
+      retry = 60_000;
+      if (error instanceof AuthorityHttpError && error.status === 429) this.summaryAfter = this.now() + retry;
+    } finally {
+      if (!controller.signal.aborted) {
+        this.summaryRetries.set(round.id, this.now() + retry);
+        this.summaryAfter = Math.max(this.summaryAfter, this.now() + 1000);
+        this.summaryRequest = undefined;
+      }
+    }
+  }
+
   stop() {
     this.active?.controller.abort();
     this.active = undefined;
+    this.summaryRequest?.controller.abort();
+    this.summaryRequest = undefined;
   }
 }

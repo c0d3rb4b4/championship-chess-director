@@ -163,7 +163,8 @@ export class GameFeed {
       const summary = gameSummary(decoded);
       const sameMoves = old && JSON.stringify(old.moves) === JSON.stringify(decoded.moves);
       const sameResult = old?.summary.result === summary.result;
-      const sameFacts = old?.opening === decoded.opening && JSON.stringify(old?.elapsed) === JSON.stringify(decoded.elapsed) &&
+      const sameFacts = (!summary.result || JSON.stringify(old?.pgnEvaluations) === JSON.stringify(decoded.pgnEvaluations)) &&
+        old?.opening === decoded.opening && JSON.stringify(old?.elapsed) === JSON.stringify(decoded.elapsed) &&
         JSON.stringify(old?.clocks) === JSON.stringify(decoded.anchors);
       // The optional round-clock request runs alongside PGN polling. Consume its
       // evidence only when another authority read confirms the very same mainline.

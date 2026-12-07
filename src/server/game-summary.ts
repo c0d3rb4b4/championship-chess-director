@@ -1,6 +1,6 @@
 import { DEFAULT_POSITION } from "chess.js";
 import { boardFrame, replay } from "./fixtures.js";
-import type { ReleasedPosition } from "../shared/types.js";
+import type { PublishedAnalysis, PublishedPlayerAnalysis, ReleasedPosition } from "../shared/types.js";
 import { decodeGame, providerFenMatches } from "./providers/game.js";
 import type { CatalogueGame, GameSummary, RoundBinding } from "../shared/catalogue.js";
 
@@ -72,7 +72,7 @@ export function gamePosition(game: CatalogueGame, decoded: ReturnType<typeof dec
     now: number, revision = 1): ReleasedPosition {
   const board = replay(decoded.moves, game.startFen);
   return { ...(decoded.anchors && { clocks: decoded.anchors }), startFen: game.startFen, actual: boardFrame(board),
-    moves: decoded.moves, opening: decoded.opening, elapsed: decoded.elapsed, revision,
+    moves: decoded.moves, opening: decoded.opening, elapsed: decoded.elapsed, pgnEvaluations: decoded.pgnEvaluations, revision,
     summary: { ...gameSummary(decoded), observedAt: new Date(now).toISOString() } };
 }
 
@@ -83,12 +83,35 @@ export function decodeGameSummary(game: CatalogueGame, body: string) {
 export async function fetchGameRecord(game: CatalogueGame, signal: AbortSignal, request = fetch) {
   if (!game.binding) throw new BindingError("Game has no verified Lichess binding");
   const roundId = game.binding.roundId;
-  const comments = game.binding.elapsedTime === "pgn-emt";
-  const url = `https://lichess.org/api/broadcast/round/${roundId}.pgn?clocks=true&comments=${comments}`;
+  const url = `https://lichess.org/api/broadcast/round/${roundId}.pgn?clocks=true&comments=true`;
   const response = await request(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
   if (!response.ok) throw new AuthorityHttpError(response.status);
   const pgn = await response.text();
   return { decoded: decodeBoundGame(game, pgn), pgn };
+}
+
+function publishedPlayer(value: unknown): PublishedPlayerAnalysis | undefined {
+  if (!value || typeof value !== "object") return;
+  const { accuracy, acpl, inaccuracy, mistake, blunder } = value as PublishedPlayerAnalysis;
+  if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100 ||
+      ![acpl, inaccuracy, mistake, blunder].every(n => Number.isSafeInteger(n) && n >= 0)) return;
+  return { accuracy, acpl, inaccuracy, mistake, blunder };
+}
+
+export async function fetchPublishedAnalysis(game: CatalogueGame, position: ReleasedPosition, signal: AbortSignal, request = fetch) {
+  const binding = game.binding!;
+  const url = `https://lichess.org/api/study/${binding.roundId}/${binding.chapterId}.pgn?analysisSummaryHeader=1&analysisHeader=1&comments=true`;
+  const response = await request(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
+  if (!response.ok) throw new AuthorityHttpError(response.status);
+  const header = response.headers.get("x-lichess-analysis");
+  if (!header) return;
+  const { summary } = JSON.parse(header) ?? {};
+  if (summary?.id !== binding.chapterId) return;
+  const white = publishedPlayer(summary.white), black = publishedPlayer(summary.black);
+  if (!white || !black) return;
+  const match = decodeBoundGame(game, await response.text());
+  if (match.result !== position.summary.result || JSON.stringify(match.moves) !== JSON.stringify(position.moves)) return;
+  return { white, black } satisfies PublishedAnalysis;
 }
 
 export async function fetchGameSummary(game: CatalogueGame, signal: AbortSignal, request = fetch) {

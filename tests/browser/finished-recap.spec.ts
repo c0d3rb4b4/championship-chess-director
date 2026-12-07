@@ -1,3 +1,4 @@
+import { lichessSummary } from "../support/lichess-summary.js";
 import { expect, test, type Page } from "@playwright/test";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -43,8 +44,10 @@ test("match-day rehearsal from countdown through replay, including cold selectio
             history.map((_, ply) => [ply, ["cp", (ply % 3 - 1) * 25]])) }),
           pv: [position.moves()[0]], score: ["cp", 42], depth: 18 }, { headers: { "x-rglm": "v1" } });
       }
-      return new Response(url.pathname.includes(live.binding!.roundId)
-        ? score(live, livePly, liveResult) : score(archive, sans.length, finalResult, { opening: false }));
+      const current = url.pathname.includes(live.binding!.roundId) || url.pathname.includes(live.binding!.chapterId);
+      const game = current ? live : archive;
+      const pgn = current ? score(live, livePly, liveResult) : score(archive, sans.length, finalResult, { opening: false });
+      return url.pathname.startsWith("/api/study/") ? lichessSummary(pgn, game.binding!.chapterId) : new Response(pgn);
     },
     openSocket() {
       class Socket extends EventTarget {
@@ -213,8 +216,8 @@ test("match-day rehearsal from countdown through replay, including cold selectio
 
     tick(finishedAt + 48_000);
     await showing(live.id, "numbers");
-    await expect(view[1].getByRole("row", { name: /Sesse accuracy [\d.]+% [\d.]+%/ })).toBeVisible();
-    await expect(view[1].getByRole("row", { name: "Moves analysed 3/3 3/3" })).toBeVisible();
+    await expect(view[1].getByRole("row", { name: "Lichess accuracy 90% 96%" })).toBeVisible();
+    await expect(view[1].getByRole("row", { name: "Average centipawn loss 12 12" })).toBeVisible();
     await stills("numbers");
 
     tick(finishedAt + 60_000);
@@ -228,7 +231,7 @@ test("match-day rehearsal from countdown through replay, including cold selectio
     await sd.emulateMedia({ reducedMotion: "reduce" });
     tick(finishedAt + 72_000);
     await showing(live.id, "evaluation", 2);
-    await expect(view[1].getByText("Stockfish 7/7 · Leela 7/7 positions")).toBeVisible();
+    await expect(view[1].getByText("Sesse 7/7 · Leela 7/7 positions")).toBeVisible();
     await expect(view[1].getByRole("img", { name: "White evaluation · pawns" }).locator("circle")).toHaveCount(7);
     await expect(view[1].getByRole("img", { name: "Leela · Probability (%)" }).locator("circle")).toHaveCount(21);
     expect(await view[1].locator(".live-sheet").evaluate(node => getComputedStyle(node).animationName)).toBe("none");
@@ -242,7 +245,10 @@ test("match-day rehearsal from countdown through replay, including cold selectio
 
     // The summary rotation wraps while the independent replay continues. A correction takes over both.
     tick(finishedAt + 84_000);
-    await showing(live.id, "results", 0);
+    await showing(live.id, "match-analysis");
+    await expect(view[1].getByRole("row", { name: "Inaccuracies 2 2" })).toBeVisible();
+    tick(finishedAt + 96_000);
+    await showing(live.id, "results");
     liveResult = "*";
     tick(now + 15_000);
     await Promise.all(view.map(output => expect(output).toHaveAttribute("data-state", "underway")));

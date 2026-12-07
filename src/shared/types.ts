@@ -134,6 +134,7 @@ import type { Catalogue, CatalogueGame, CataloguePlayer, GameSummary } from "./c
 export interface ClockReading { whiteMs?: number; blackMs?: number }
 
 export interface ReleasedPosition {
+  pgnEvaluations?: { ply: number; pawns?: number; mate?: number }[];
   actual: BoardFrame;
   moves: string[];
   startFen: string;
@@ -220,6 +221,7 @@ export interface RecapSide extends GameNumbers {
 }
 
 export interface RecapSample {
+  pgnEvaluation?: { pawns?: number; mate?: number };
   tablebase?: TablebaseOutcome;
   mate?: number;
   label: string;
@@ -253,7 +255,21 @@ export interface FinishedRecap {
 export type ProgrammeGame = Omit<CatalogueGame, "binding" | "startFen">;
 
 /** Player columns follow game one's colour order throughout the match. */
+export interface PublishedAnalysis {
+  white: PublishedPlayerAnalysis;
+  black: PublishedPlayerAnalysis;
+}
+
+export interface PublishedPlayerAnalysis {
+  accuracy: number;
+  acpl: number;
+  inaccuracy: number;
+  mistake: number;
+  blunder: number;
+}
+
 export interface MatchRecap {
+  scheduledOrders?: number[];
   /** Current match points in player order once the released results establish the standings. */
   standings?: [number, number];
   players: [CataloguePlayer, CataloguePlayer];
@@ -261,15 +277,20 @@ export interface MatchRecap {
     order: number;
     whiteId: string;
     result: GameSummary["result"];
-    accuracySource?: "sesse";
+    accuracySource?: "lichess";
     accuracy: [number | null, number | null];
     analysed: [number, number];
     moves: [number, number];
   }[];
   overallAccuracy: [number | null, number | null];
+  analysis?: {
+    games: number;
+    players: [PublishedPlayerAnalysis, PublishedPlayerAnalysis];
+  };
   longestThinks: { gameOrder: number; playerId: string; label: string; elapsedMs: number }[];
   latest?: Pick<FinishedRecap, "white" | "black" | "samples" | "opening"> & {
     game: ProgrammeGame;
+    analysis?: PublishedAnalysis;
     result: NonNullable<GameSummary["result"]>;
   };
   slot: number;

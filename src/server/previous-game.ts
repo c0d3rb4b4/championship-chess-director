@@ -94,6 +94,7 @@ export class PreviousGame {
       const sameResult = old?.summary.result === (decoded.result ?? null);
       if (sameMoves && sameResult && old.opening === decoded.opening &&
           JSON.stringify(old.elapsed) === JSON.stringify(decoded.elapsed) &&
+          JSON.stringify(old.pgnEvaluations) === JSON.stringify(decoded.pgnEvaluations) &&
           JSON.stringify(old.clocks) === JSON.stringify(decoded.anchors)) return;
       const corrected = old && (!old.moves.every((move, i) => decoded.moves[i] === move) ||
         (old.summary.result !== null && (!sameMoves || !sameResult)));

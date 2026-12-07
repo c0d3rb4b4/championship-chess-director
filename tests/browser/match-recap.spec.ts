@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { lichessSummary } from "../support/lichess-summary.js";
 import { Chess } from "chess.js";
 import { loadCatalogue } from "../../src/server/catalogue.js";
 import { createBroadcastServer } from "../../src/server/http.js";
@@ -99,10 +100,12 @@ test("the recap rotates match-wide results, accuracy and longest thinks alongsid
         const archive = archives.get(url.pathname);
         return archive ? Response.json(archive) : new Response(null, {status: 404});
       }
-      const game = catalogue.games.find(g => url.pathname === `/api/broadcast/round/${g.binding?.roundId}.pgn`);
+      const game = catalogue.games.find(g => url.pathname === `/api/broadcast/round/${g.binding?.roundId}.pgn` ||
+        url.pathname === `/api/study/${g.binding?.roundId}/${g.binding?.chapterId}.pgn`);
       if (!game || game.order > selected.order) return new Response(null, { status: 404 });
       const current = game.id === selected.id;
-      return new Response(pgn(game, current ? selectedPlies : Infinity, current ? selectedResult : results[game.order - 1]));
+      const scoresheet = pgn(game, current ? selectedPlies : Infinity, current ? selectedResult : results[game.order - 1]);
+      return url.pathname.startsWith("/api/study/") ? lichessSummary(scoresheet, game.binding!.chapterId, 90 + game.order, 100 - game.order) : new Response(scoresheet);
     }, openSocket() { throw Error("No engine feed in fixture"); } });
   const context = await browser.newContext({ reducedMotion: "reduce" });
   try {
@@ -131,7 +134,7 @@ test("the recap rotates match-wide results, accuracy and longest thinks alongsid
     }, { timeout: 35_000 }).toBe(results.length);
     await expect.poll(async () => {
       tick(1000);
-      return (await snapshot()).matchRecap?.games.every(game => game.accuracySource === "sesse" && game.analysed.every((n, i) => n > 0 && n === game.moves[i]));
+      return (await snapshot()).matchRecap?.games.every(game => game.accuracySource === "lichess" && game.analysed.every((n, i) => n > 0 && n === game.moves[i]));
     }, { timeout: 25_000 }).toBe(true);
 
     const display = async (id: string) => {
@@ -157,9 +160,23 @@ test("the recap rotates match-wide results, accuracy and longest thinks alongsid
     }
     const ledger = hd.locator(".game-ledger tr").filter({ has: hd.getByRole("rowheader", { name: "Sindarov" }) });
     expect(await ledger.locator(".point").allTextContents()).toEqual(["½", "0", "½", "1", "1", "½", "0", "½", "0"]);
+    await expect(phone.locator(".recap-event")).toBeHidden();
+    await expect(phone.locator(".match-standing small")).toBeHidden();
+    await expect(phone.locator(".match-standing .short-name").first()).toHaveText("Sindarov");
+    await expect(hd.locator(".recap-event")).toBeVisible();
+    await expect(hd.getByRole("columnheader", { name: "14", exact: true })).toBeVisible();
+    await expect(ledger.last().getByRole("cell").last()).toHaveText("—");
     await capture(hd, "scorecard");
     const previousFrame = await hd.getByTestId("replay-board").getAttribute("data-fen");
+    await display("time");
+    for (const page of views) {
+      await expect(page.locator(".think-table tbody tr")).toHaveCount(5);
+      await checkLayout(page);
+    }
+    await capture(hd, "time");
     await display("accuracy");
+    await expect(hd.getByRole("columnheader", { name: "14", exact: true })).toBeVisible();
+    await expect(hd.locator(".accuracy-ledger").last().locator("tbody tr").first().getByRole("cell").last()).toHaveText("—");
     await expect(hd.getByTestId("replay-board")).not.toHaveAttribute("data-fen", previousFrame!);
     for (const page of views) {
       await expect(page.locator(".match-average")).toContainText("Overall");
