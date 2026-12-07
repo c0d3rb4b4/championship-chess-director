@@ -173,7 +173,10 @@ ${moves} ${result}`);
       pv: ["c5", "Nf3"], score: ["cp", 25], depth: "20",
     }));
     await expect.poll(() => journal.prepare("SELECT count(*) AS n FROM feed_events WHERE source='sesse'").get()!.n).toBe(1);
-    await release(() => after("underway", first, async s => { await expect(s).not.toContainText("Stockfish"); }));
+    await release(async () => {
+      expect((await snapshot()).analysis?.sesse).toBeUndefined();
+      await after("underway", first, async s => { await expect(s.locator(".engine-sheet.sesse")).toHaveCount(0); });
+    });
     // A released candidate becomes visible on its scheduled panel after move emphasis.
     for (let i = 0; i < 100; i++) {
       const live = (await snapshot()).live;
@@ -189,7 +192,8 @@ ${moves} ${result}`);
     const played = ["e4", "e5", "Nf3"];
     await respond("1. e4 e5 2. Nf3");
     await release(() => after("underway", first));
-    await after("underway", played, async s => { await expect(s).not.toContainText("Stockfish"); });
+    await after("underway", played, async s => { await expect(s.locator(".engine-sheet.sesse")).toHaveCount(0); });
+    expect((await snapshot()).analysis?.sesse).toBeUndefined();
     poll();
     await respond("", "*", 503);
     await release(() => after("underway", played, async s => { await expect(s).not.toContainText("feed interrupted"); }));

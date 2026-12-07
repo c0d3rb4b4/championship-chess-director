@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { gameNumbers } from "../src/server/game-numbers.js";
 import { Director } from "../src/server/director.js";
 import { demo, validateFixtures } from "../src/server/fixtures.js";
 import { FixtureHistory } from "../src/server/history.js";
@@ -103,7 +104,7 @@ test("Leela's separate one-million-node evaluation and fallback preserve White's
 
 test("pawn charts show a symmetric range, mark isolated extremes, and widen for a sustained advantage", async () => {
   const { recapEvaluation, timeUsed } = await import("../src/client/statistics.js");
-  const side = { moves: 0, captures: 0, checks: 0, castling: null, promotions: 0, material: 0, pawns: 0, timedMoves: 0, totalMs: 0 };
+  const side = { ...gameNumbers([], []).white, timedMoves: 0, totalMs: 0 };
   const render = (values:number[]) => recapEvaluation({page:"evaluation",white:side,black:side,samples:values.map((pawns,i)=>({label:String(i),pawns}))});
   const quiet = render([0,.1,-.2,.4,6]);
   assert.match(quiet,/>-1<\/text>/);

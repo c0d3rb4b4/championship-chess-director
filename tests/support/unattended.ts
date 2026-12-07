@@ -17,9 +17,9 @@ class Socket extends EventTarget {
 
 // Only the upstream transports and wall clock are replaced. Every output passes through the
 // normal decoder, journal, selector, director, HTTP server and SSE fanout.
-export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThinkSeconds?: number) {
+export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThinkSeconds?: number, catalogue = loadCatalogue()) {
   const directory = await mkdtemp(join(tmpdir(), "unattended-"));
-  const catalogue = loadCatalogue(), game = catalogue.games[0], binding = game.binding!;
+  const game = catalogue.games[0], binding = game.binding!;
   catalogue.games = [game, { ...catalogue.games[1], binding: null }];
   // Cold-take scenarios use the checked-in classical contracts. Other scenarios
   // explicitly select which upstream fields exist.

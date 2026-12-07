@@ -270,7 +270,7 @@ function renderProgramme(s: BoardProgramme): void {
   const key = JSON.stringify([strip, game.rootKey, game.turn, game.white, game.black, game.whiteCountry, game.blackCountry,
     game.opening, game.round, game.event, isPortrait(), comparisonDetail(s)?.id, s.scene.instance, s.scene.frameIndex, s.scene.evaluation, s.panel === "comparison" && s.localAnalysis, s.scene.kind === "spotlight" && s.localAnalysis?.variation,
     s.thinkMs !== undefined, s.panel === "time" && Math.floor((s.thinkMs ?? 0) / 300000), s.real?.interrupted, s.engines, s.panel,
-    s.panel !== "comparison" && s.real?.live?.facts, s.panel === "time" && s.moveTimes, s.panel === "history" && s.history.map(r => [r.sesse,r.leela,r.rootKey])]);
+    s.panel !== "comparison" && s.real?.live?.facts, s.panel === "numbers" && s.numbers, s.panel === "time" && s.moveTimes, s.panel === "history" && s.history.map(r => [r.sesse,r.leela,r.rootKey])]);
   if (key !== renderKey) {
     const transition = renderedInstance && renderedInstance !== s.scene.instance;
     const motion = Boolean(transition && connected && !recovering && !reducedMotion.matches);

@@ -184,7 +184,17 @@ export interface LiveDirection {
 }
 export type RecapPage = "result" | "numbers" | "time" | "evaluation" | "replay";
 
+export interface MoveQuality {
+  accuracy: number | null;
+  analysed: number;
+  inaccuracies: number;
+  mistakes: number;
+  blunders: number;
+}
+
 export interface GameNumbers {
+  bookMoves: number | null;
+  quality: MoveQuality;
   moves: number;
   captures: number;
   checks: number;

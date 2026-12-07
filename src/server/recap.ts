@@ -1,3 +1,4 @@
+import { moveQuality, type PositionScore } from "./move-quality.js";
 import { gameNumbers } from "./game-numbers.js";
 import type { BoardFrame, FinishedRecap, RecapPage, RecapSample, RecapSide, ReleasedPosition, ReplayFrame } from "../shared/types.js";
 import { boardFrame, replay } from "./fixtures.js";
@@ -40,6 +41,8 @@ export function commonPlies(a: string[], b: string[]): number {
 export class Recap {
   readonly playback: GameReplay;
   private readonly pages: { page: RecapPage; ms: number }[] = [{ page: "result", ms: resultMs }];
+  private localScores?: ReadonlyMap<string, PositionScore>;
+  private scoreVersion = -1;
   facts: Omit<FinishedRecap, "page" | "replay">;
 
   constructor(gameId: string, position: ReleasedPosition, readonly finishedAt: number,
@@ -99,6 +102,21 @@ export class Recap {
       points.filter(point => point.ply <= (historyLimits.get(root) ?? -1))));
   }
 
+  applyLocalScores(scores: ReadonlyMap<string, PositionScore>, version: number) {
+    if (version === this.scoreVersion && scores === this.localScores) return;
+    this.localScores = scores;
+    this.scoreVersion = version;
+    this.updateQuality();
+  }
+
+  private updateQuality() {
+    const { samples, white, black } = this.facts;
+    const scores = samples.map((sample, ply) => sample.pawns !== undefined || sample.mate !== undefined
+      ? sample : this.localScores?.get(this.playback.frames[ply].fen));
+    const quality = moveQuality(this.playback.moves, scores);
+    this.facts = { ...this.facts, white: { ...white, quality: quality.white }, black: { ...black, quality: quality.black } };
+  }
+
   applyHistory(points: HistoryPoint[]) {
     const samples = [...this.facts.samples];
     for (const { ply, pawns, mate, wdl } of points) {
@@ -112,6 +130,7 @@ export class Recap {
       samples[ply] = next;
     }
     this.facts = { ...this.facts, samples };
+    this.updateQuality();
     const replayIndex = this.pages.findIndex(slot => slot.page === "replay");
     if (replayIndex >= 0 && !this.pages.some(slot => slot.page === "evaluation") &&
         samples.slice(0, -1).some(s => s.pawns !== undefined || s.mate !== undefined || s.wdl)) {

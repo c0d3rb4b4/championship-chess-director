@@ -237,7 +237,7 @@ export class Director {
       },
       actual,
       engines, panel, moveTimes, history,
-      ...(panel === "numbers" && { numbers: gameNumbers(actualGame.history({ verbose: true }), actual.pieces) }),
+      ...(panel === "numbers" && { numbers: gameNumbers(actualGame.history({ verbose: true }), actual.pieces, history.map(row => row.sesse)) }),
       scene,
       clocks: {
         whiteMs: Math.max(0, (lastMove ?? demo.clocks).whiteMs -

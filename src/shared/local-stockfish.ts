@@ -1,5 +1,5 @@
 export interface StockfishSettings { depth: number; seconds: number }
-export interface LocalScore { score: string; depth: number }
+export interface LocalScore { score: string; depth: number; pawns?: number; mate?: number }
 export interface LocalAnalysis {
   candidates: Record<string, LocalScore>;
   variation?: (LocalScore | null)[];

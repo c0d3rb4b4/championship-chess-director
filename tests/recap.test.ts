@@ -56,9 +56,10 @@ test("finished rundown is reproducible, preserves gaps and replays every accepte
     assert.equal(at(41_999).page, "numbers");
     const times = at(42_000);
     assert.equal(times.page, "time");
-    assert.deepEqual(times.white, { moves: 3, captures: 2, checks: 0, castling: "Queenside", pawns: 0, material: 5, promotions: 1, timedMoves: 2, totalMs: 12_000,
+    const pending = { accuracy: null, analysed: 0, inaccuracies: 0, mistakes: 0, blunders: 0 };
+    assert.deepEqual(times.white, { bookMoves: null, quality: pending, moves: 3, captures: 2, checks: 0, castling: "Queenside", pawns: 0, material: 5, promotions: 1, timedMoves: 2, totalMs: 12_000,
       longest: { label: "1.O-O-O", elapsedMs: 12_000 } });
-    assert.deepEqual(times.black, { moves: 3, captures: 2, checks: 0, castling: "Kingside", pawns: 0, material: 5, promotions: 1, timedMoves: 3, totalMs: 43_000,
+    assert.deepEqual(times.black, { bookMoves: null, quality: pending, moves: 3, captures: 2, checks: 0, castling: "Kingside", pawns: 0, material: 5, promotions: 1, timedMoves: 3, totalMs: 43_000,
       longest: { label: "2...gxh1=Q", elapsedMs: 21_000 } });
     assert.equal(times.opening, "Local composition");
     assert.equal(times.samples[3].elapsedMs, undefined);
@@ -121,4 +122,19 @@ test("a Black-to-move setup counts en passant and keeps its PGN full-move number
   assert.equal(recap.at(30_000).black.captures, 1);
   assert.equal(recap.at(30_000).white.moves, 0);
   assert.equal(recap.at(44_000).replay?.frame.moveLabel, "19...exd3");
+});
+
+test("released Sesse scores supersede local evaluations while WDL alone cannot grade a move", () => {
+  const recap = new Recap(game.id, position(sans.slice(0, 2)), 0, { roots: [], samples: [], history: [] });
+  recap.applyHistory([{ ply: 0, wdl: [30, 50, 20] }, { ply: 1, wdl: [10, 40, 50] }]);
+  assert.equal(recap.facts.white.quality.accuracy, null);
+  const local = new Map(recap.playback.frames.map(frame => [frame.fen, { pawns: 0 }]));
+  recap.applyLocalScores(local, 1);
+  assert.equal(recap.facts.white.quality.accuracy, 100);
+  recap.applyHistory([{ ply: 1, pawns: -5 }]);
+  assert.equal(recap.facts.white.quality.blunders, 1);
+  assert.equal(recap.facts.white.quality.analysed, 1);
+  recap.applyHistory([{ ply: 1, pawns: 0 }]);
+  assert.equal(recap.facts.white.quality.blunders, 0);
+  assert.equal(recap.facts.white.quality.accuracy, 100);
 });
