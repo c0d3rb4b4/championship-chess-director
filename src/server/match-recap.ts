@@ -1,7 +1,6 @@
 import type { CatalogueGame, GameSummary } from "../shared/catalogue.js";
 import { createHash } from "node:crypto";
-import type { MatchRecap } from "../shared/types.js";
-import { pooledAccuracy, type AccuracyTotals } from "./move-quality.js";
+import type { MatchRecap, PublishedAnalysis, PublishedPlayerAnalysis } from "../shared/types.js";
 import { programmeGame } from "./previous-game.js";
 import { Recap } from "./recap.js";
 import { whiteScore } from "./providers/sesse.js";
@@ -11,13 +10,20 @@ import type { AnalysisTransport } from "./providers/live-analysis.js";
 
 
 type Result = NonNullable<GameSummary["result"]>;
-interface RoundRecord { result: GameSummary["result"]; recap?: Pick<Recap, "facts" | "accuracyTotals"> }
+interface RoundRecord {
+  result: GameSummary["result"];
+  recap?: Pick<Recap, "facts">;
+  analysis?: PublishedAnalysis;
+}
 export interface CompletedRound extends RoundRecord { result: Result; game: CatalogueGame; recap: Recap }
 
 export function matchFacts(players: MatchRecap["players"], games: CatalogueGame[], records: ReadonlyMap<string, RoundRecord>) {
   const rows: MatchRecap["games"] = [];
   const longestThinks: MatchRecap["longestThinks"] = [];
-  const totals: [AccuracyTotals[], AccuracyTotals[]] = [[], []];
+  const rated = [0, 0];
+  const empty = (): PublishedPlayerAnalysis => ({ accuracy: 0, acpl: 0, inaccuracy: 0, mistake: 0, blunder: 0 });
+  const totals: [PublishedPlayerAnalysis, PublishedPlayerAnalysis] = [empty(), empty()];
+  let analysedGames = 0;
   let latest: MatchRecap["latest"];
   for (const game of games) {
     const samePair = players.every(p => p.id === game.white.id || p.id === game.black.id);
@@ -27,24 +33,45 @@ export function matchFacts(players: MatchRecap["players"], games: CatalogueGame[
       accuracy: [null, null], analysed: [0, 0], moves: [0, 0] };
     rows.push(row);
     if (!record?.recap) continue;
-    const { facts, accuracyTotals } = record.recap;
-    if (accuracyTotals.white.count || accuracyTotals.black.count) row.accuracySource = "sesse";
+    const { facts } = record.recap;
+    const official = record.analysis;
+    if (official) {
+      row.accuracySource = "lichess";
+      analysedGames++;
+    }
     for (const [index, player] of players.entries()) {
       const side = game.white.id === player.id ? "white" : "black";
-      row.accuracy[index] = facts[side].quality.accuracy;
-      row.analysed[index] = accuracyTotals[side].count;
       row.moves[index] = facts[side].moves;
-      totals[index].push(accuracyTotals[side]);
+      if (official) {
+        const stats = official[side];
+        const count = row.moves[index];
+        row.accuracy[index] = stats.accuracy;
+        row.analysed[index] = count;
+        rated[index] += count;
+        totals[index].accuracy += stats.accuracy * count;
+        totals[index].acpl += stats.acpl * count;
+        totals[index].inaccuracy += stats.inaccuracy;
+        totals[index].mistake += stats.mistake;
+        totals[index].blunder += stats.blunder;
+      }
     }
     for (const sample of facts.samples) {
       if (sample.elapsedMs == null || !sample.mover) continue;
       longestThinks.push({ gameOrder: game.order, playerId: (sample.mover === "w" ? game.white : game.black).id,
         label: sample.label, elapsedMs: sample.elapsedMs });
     }
-    if (record.result) latest = { game: programmeGame(game, null), result: record.result, ...facts };
+    if (record.result) latest = { game: programmeGame(game, null), result: record.result, ...facts, analysis: official };
   }
   longestThinks.sort((a, b) => b.elapsedMs - a.elapsedMs);
-  const overallAccuracy: MatchRecap["overallAccuracy"] = [pooledAccuracy(totals[0]), pooledAccuracy(totals[1])];
+  for (const [i, total] of totals.entries()) {
+    if (!rated[i]) continue;
+    total.accuracy /= rated[i];
+    total.acpl /= rated[i];
+  }
+  const overallAccuracy: MatchRecap["overallAccuracy"] = [
+    rated[0] ? totals[0].accuracy : null, rated[1] ? totals[1].accuracy : null,
+  ];
+  const analysed = analysedGames ? { games: analysedGames, players: totals } : undefined;
   const decided = rows.filter(row => row.result);
   const last = rows.at(-1);
   const expected = last && last.order - Number(!last.result);
@@ -54,7 +81,7 @@ export function matchFacts(players: MatchRecap["players"], games: CatalogueGame[
       Number((players[0].id === row.whiteId) === (row.result === "1-0"))), 0);
     standings = [first, decided.length - first];
   }
-  return { players, games: rows, latest, standings, longestThinks: longestThinks.slice(0, 5), overallAccuracy };
+  return { players, games: rows, latest, standings, analysis: analysed, longestThinks: longestThinks.slice(0, 5), overallAccuracy };
 }
 
 const cardMs = 12_000;
@@ -92,7 +119,7 @@ export class MatchHistory {
       ...newestFirst.filter(r => r.game.order > selected.order),
     ];
     // A changed catalogue, delay or calculation version gets its own set of aggregates.
-    this.scope = createHash("sha256").update(JSON.stringify([2, delay, rounds.map(r =>
+    this.scope = createHash("sha256").update(JSON.stringify([4, delay, rounds.map(r =>
       [r.identity, r.game.id, r.game.order, r.game.label, r.game.white, r.game.black])])).digest("hex");
   }
 
@@ -148,7 +175,8 @@ export class MatchHistory {
         cached.cursor += batches.length;
         this.store.saveRound(record.id, this.delay, cached.cursor, now, cached.data);
       }
-      this.records.set(game.id, { result, recap: cached.data });
+      const analysis = result ? this.store.publishedAnalysis(identity, position, now, this.delay)?.data : undefined;
+      this.records.set(game.id, { result, recap: cached.data, analysis });
       // Archive recovery also works when the live Sesse feed has moved to a different position.
       probes.push({ game, position, id: record.id, epoch: record.epoch, identity, facts: cached.data.facts });
     }
@@ -156,7 +184,7 @@ export class MatchHistory {
     const games = this.rounds.map(r => r.game).filter(game => this.records.has(game.id));
     const version = JSON.stringify(games.map(g => {
       const cached = this.indexed.get(g.id);
-      return [g.id, this.records.get(g.id)?.result, cached?.id, cached?.cursor];
+      return [g.id, this.records.get(g.id)?.result, cached?.id, cached?.cursor, this.records.get(g.id)?.analysis];
     }));
     if (this.aggregate?.version === version) return;
     const scope = this.scope;
@@ -183,7 +211,7 @@ export class MatchHistory {
       this.indexed.values().next().value?.finishedAt;
     const slot = anchor === undefined ? 0 : Math.max(0, Math.floor((now - anchor) / cardMs));
     if (this.display?.aggregate !== aggregate || this.display.focus !== game?.id || this.display.snapshot.slot !== slot) {
-      const latest = game && focus?.result ? { game: programmeGame(game, null), result: focus.result, ...focus.data.facts } : undefined;
+      const latest = game && focus?.result ? { game: programmeGame(game, null), result: focus.result, ...focus.data.facts, analysis: this.records.get(game.id)?.analysis } : undefined;
       this.display = { aggregate, focus: game?.id, snapshot: { ...aggregate, latest, slot,
         scheduledOrders: this.rounds.map(({ game }) => game.order) } };
     }

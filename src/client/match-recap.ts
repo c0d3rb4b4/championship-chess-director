@@ -2,7 +2,7 @@ import type { CataloguePlayer } from "../shared/catalogue.js";
 import type { MatchRecap, ProgrammeGame, RealProgramme } from "../shared/types.js";
 import { escape as e } from "./board.js";
 import { archivedBoard, archivedEvaluation, countdownLabel, resultLabel, startLabel, waitingHeadline } from "./game-day.js";
-import { cardHtml, currentCard } from "./match-cards.js";
+import { cardHtml, currentCard, shortName } from "./match-cards.js";
 import { isPortrait } from "./orientation.js";
 import { points } from "./recap.js";
 
@@ -34,11 +34,12 @@ function standings(s: RecapProgramme) {
   const [first, second] = s.matchRecap.players;
   const score = (player: CataloguePlayer) => s.matchScore?.[player.id === s.game.white.id ? "white" : "black"];
   const firstPoints = score(first), secondPoints = score(second);
+  const name = (player: CataloguePlayer) => `<span><span class="full-name">${e(player.name)}</span><span class="short-name">${e(shortName(player))}</span></span>`;
   return `<span class="recap-event">${e(s.eventName)}</span>
     <section class="match-standing" aria-label="Match score">
-      <span>${e(first.name)}</span><div><small>Match score</small>
+      ${name(first)}<div><small>Match score</small>
       <strong>${firstPoints === undefined || secondPoints === undefined ? "Pending" : `${points(firstPoints)}<i>–</i>${points(secondPoints)}`}</strong></div>
-      <span>${e(second.name)}</span></section>`;
+      ${name(second)}</section>`;
 }
 
 function updateBoard(main: HTMLElement, s: RecapProgramme, animate: boolean) {
@@ -131,7 +132,8 @@ export function renderMatchRecap(app: HTMLElement, s: RecapProgramme, connected:
   const key = currentCard(s.matchRecap), card = main.querySelector<HTMLElement>(".match-card")!;
   const {games, players, overallAccuracy, longestThinks, latest} = s.matchRecap;
   const content = key === "results" ? [players, games.map(g => [g.order, g.whiteId, g.result])] :
-    key === "accuracy" ? [players, games, overallAccuracy] : key === "thinks" ? [players, longestThinks] : latest;
+    key === "accuracy" ? [players, games, overallAccuracy] : key === "thinks" ? [players, longestThinks] :
+    key === "match-analysis" ? [players, games, s.matchRecap.analysis] : latest;
   if (changed(card, [key, content, isPortrait()])) {
     const previous = card.dataset.card;
     card.dataset.card = key;

@@ -5,10 +5,10 @@ import { resultLabel } from "./game-day.js";
 import { numbersPanel, recapEvaluation, recapTime, timeUsed } from "./statistics.js";
 
 type MatchGame = MatchRecap["games"][number];
-type Card = "results" | "accuracy" | "thinks" | "focus" | "numbers" | "time" | "evaluation";
+type Card = "results" | "accuracy" | "thinks" | "focus" | "numbers" | "time" | "evaluation" | "match-analysis";
 const titles: Record<Card, string> = {
-  results: "Match scorecard", accuracy: "Sesse accuracy", thinks: "Longest thinks",
-  focus: "Game in focus", numbers: "Game in numbers", time: "Time used", evaluation: "Evaluation history",
+  results: "Match scorecard", accuracy: "Lichess accuracy", thinks: "Longest thinks",
+  "match-analysis": "Match analysis", focus: "Game in focus", numbers: "Game in numbers", time: "Time used", evaluation: "Evaluation history",
 };
 
 export function currentCard(match: MatchRecap): Card {
@@ -22,13 +22,14 @@ export function currentCard(match: MatchRecap): Card {
     if (latest.white.timedMoves + latest.black.timedMoves) cards.push("time");
     if (latest.samples.some(s => s.pawns !== undefined || s.mate !== undefined || s.tablebase || s.wdl || s.pgnEvaluation)) cards.push("evaluation");
   }
+  if (match.analysis) cards.push("match-analysis");
   return cards[match.slot % cards.length];
 }
 
 export const cardTitle = (match: MatchRecap) => titles[currentCard(match)];
 
 // Keep a surname or a given name that precedes a trailing initial, e.g. Gukesh D.
-function shortName(player: CataloguePlayer) {
+export function shortName(player: CataloguePlayer) {
   const words = player.name.split(/\s+/);
   return words.length < 2 || words.at(-1)!.replace(".", "").length === 1 ? player.name : words.at(-1)!;
 }
@@ -60,12 +61,12 @@ function ledger(match: MatchRecap, accuracy: boolean) {
         if (!game.moves.some(Boolean)) return '<td class="missing">—</td>';
         const value = game.accuracy[side];
         const partial = value !== null && game.analysed[side] < game.moves[side];
-        return `<td class="${value === null ? "missing" : ""}" title="Sesse · ${game.analysed[side]} of ${game.moves[side]} moves analysed">${value === null ? "—" : value.toFixed(1)}${partial ? "<sup>*</sup>" : ""}</td>`;
+        return `<td class="${value === null ? "missing" : ""}" title="${value === null ? "Waiting for Lichess analysis" : "Published Lichess accuracy"}">${value === null ? "—" : value.toFixed(1)}${partial ? "<sup>*</sup>" : ""}</td>`;
       });
       return `<tr><th scope="row" title="${e(player.name)}">${e(shortName(player))}</th>${values.join("")}</tr>`;
     });
-    const partial = accuracy && group.some(g => g.analysed.some((n, side) => n < g.moves[side]));
-    const coverage = partial ? `<tfoot><tr><th scope="row">Moves graded</th>${group.map(g => {
+    const partial = accuracy && group.some(g => g.result && g.analysed.some((n, side) => n < g.moves[side]));
+    const coverage = partial ? `<tfoot><tr><th scope="row">Moves covered</th>${group.map(g => {
       const total = g.moves[0] + g.moves[1];
       return `<td>${total ? (g.analysed[0] + g.analysed[1]) + "/" + total : "—"}</td>`;
     }).join("")}</tr></tfoot>` : "";
@@ -73,12 +74,28 @@ function ledger(match: MatchRecap, accuracy: boolean) {
       ${group.map(g => `<th scope="col">${g.order}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody>${coverage}</table>`);
   }
   if (!accuracy) return tables.join("") + '<p class="ledger-note">1 Win <i>·</i> ½ Draw <i>·</i> 0 Loss</p>';
-  const incomplete = match.players.map((_, side) => games.some(g => g.analysed[side] < g.moves[side]));
-  const footnote = [match.overallAccuracy.some((v,i) => v !== null && incomplete[i]) && "* Missing Sesse evaluations",
+  const incomplete = match.players.map((_, side) => games.some(g => g.result && g.analysed[side] < g.moves[side]));
+  const footnote = [match.overallAccuracy.some((v,i) => v !== null && incomplete[i]) && "* Awaiting Lichess analysis",
     match.games.some(g => g.moves.some(Boolean) && g.accuracy.includes(null)) && "— Unavailable"].filter(Boolean).join(" · ");
-  return tables.join("") + `<div class="match-average"><span>Overall</span>${match.players.map((player, i) =>
+  return tables.join("") + `<div class="match-average"><span title="Game accuracy weighted by moves played">Overall</span>${match.players.map((player, i) =>
     `<div><span>${e(shortName(player))}</span><b>${percent(match.overallAccuracy[i])}${match.overallAccuracy[i] !== null && incomplete[i] ? "<sup>*</sup>" : ""}</b></div>`).join("")}</div>
     ${footnote ? `<p class="ledger-note">${footnote}</p>` : ""}`;
+}
+
+function matchAnalysis(match: MatchRecap) {
+  const analysis = match.analysis!;
+  const rows: [string, (string | number)[]][] = [
+    ["Inaccuracies", analysis.players.map(player => player.inaccuracy)],
+    ["Mistakes", analysis.players.map(player => player.mistake)],
+    ["Blunders", analysis.players.map(player => player.blunder)],
+    ["Average centipawn loss", analysis.players.map(player => player.acpl.toFixed(1))],
+    ["Average accuracy", match.overallAccuracy.map(percent)],
+  ];
+  return `<table class="match-analysis-table"><thead><tr><td></td>${match.players.map(player =>
+    `<th scope="col" title="${e(player.name)}">${e(shortName(player))}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(([name, values]) => `<tr><th scope="row">${name}</th>${values.map(value =>
+      `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table>
+    <p class="ledger-note">Averages weighted by moves played</p>`;
 }
 
 function longest(match: MatchRecap) {
@@ -103,16 +120,18 @@ function focus(latest: NonNullable<MatchRecap["latest"]>) {
 
 export function cardHtml(match: MatchRecap, card: Card) {
   const latest = match.latest;
-  const matchCard = card === "results" || card === "accuracy" || card === "thinks";
+  const matchCard = card === "match-analysis" || card === "results" || card === "accuracy" || card === "thinks";
   const known = match.games.filter(g => g.result).length;
   const drawn = match.games.filter(g => g.result === "1/2-1/2").length;
-  const scope = matchCard ? (card === "results" ? `${known} verified · ${known - drawn} decisive · ${drawn} drawn` : card === "accuracy" ? "Match to date · Percent" : "Match to date") : latest!.game.label;
+  const scope = card === "match-analysis" ? `Lichess · ${match.analysis!.games}/${known} games` :
+    matchCard ? (card === "results" ? `${known} verified · ${known - drawn} decisive · ${drawn} drawn` : card === "accuracy" ? "Match to date · Percent" : "Match to date") : latest!.game.label;
   const header = `<header class="card-heading"><p>${e(scope)}</p><h2>${titles[card]}</h2></header>`;
   if (card === "results" || card === "accuracy") return header + ledger(match, card === "accuracy");
   if (card === "thinks") return header + longest(match);
+  if (card === "match-analysis") return header + matchAnalysis(match);
   if (card === "focus") return header + focus(latest!);
 
-  const graphic = card === "numbers" ? numbersPanel(latest!.white, latest!.black, latest!.opening) :
+  const graphic = card === "numbers" ? numbersPanel(latest!.white, latest!.black, latest!.opening, latest!.analysis ?? null) :
     card === "time" ? recapTime(latest!, latest!.game.white.name, latest!.game.black.name) : recapEvaluation(latest!);
   return `<header class="card-heading"><p>${e(scope)}</p></header>${graphic}`;
 }

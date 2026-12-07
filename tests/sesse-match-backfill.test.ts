@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Chess } from "chess.js";
+import { lichessSummary } from "./support/lichess-summary.js";
 import { Broadcast } from "../src/server/broadcast.js";
 import { loadCatalogue } from "../src/server/catalogue.js";
 import { Store } from "../src/server/store.js";
@@ -53,6 +54,12 @@ test("a live programme backfills earlier Sesse rounds, serves them offline after
       if (archive && !offline) return Response.json(archive.body);
     }
     if (offline) return new Response(null, { status: 503 });
+    if (url.hostname === "lichess.org" && url.pathname.startsWith("/api/study/")) {
+      if (url.pathname.includes(one.binding!.chapterId))
+        return lichessSummary(scoresheet(one, firstLine, "1/2-1/2"), one.binding!.chapterId, 100, 100);
+      if (url.pathname.includes(two.binding!.chapterId))
+        return lichessSummary(scoresheet(two, secondLine, "1-0"), two.binding!.chapterId, 40, 100);
+    }
     if (url.hostname === "lichess.org") {
       const game = catalogue.games.find(g => url.pathname === `/api/broadcast/round/${g.binding!.roundId}.pgn`);
       if (game?.id === one.id) return new Response(firstPgn);
@@ -94,14 +101,14 @@ test("a live programme backfills earlier Sesse rounds, serves them offline after
 
     take(one);
     await until(() => programme().state === "finished" && programme().matchRecap?.latest?.game.id === one.id &&
-      programme().matchRecap?.games.find(row => row.order === two.order)?.accuracySource === "sesse",
-      "Replaying the first game should retain the second game's Sesse accuracy");
+      programme().matchRecap?.games.find(row => row.order === two.order)?.accuracySource === "lichess",
+      "Replaying the first game should retain the second game's Lichess accuracy");
     assert.deepEqual(programme().matchRecap!.games.filter(row => row.result).map(row => row.order), [1, 2]);
     assert.deepEqual(programme().matchScore, { white: 0.5, black: 1.5 });
     assert.deepEqual(programme().recap?.matchScore, programme().matchScore);
 
     take(waiting);
-    const graded = () => programme().matchRecap?.games.filter(row => row.accuracySource === "sesse");
+    const graded = () => programme().matchRecap?.games.filter(row => row.accuracySource === "lichess");
     await until(() => graded()?.length === 2, "Both completed rounds should have remote accuracy");
     const rows = graded()!;
     assert.deepEqual(rows.map(row => row.analysed), [[1, 1], [1, 1]]);

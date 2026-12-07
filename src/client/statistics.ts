@@ -1,7 +1,7 @@
 import { isPortrait } from "./orientation.js";
 import type { BoardProgramme } from "./live-view.js";
 import { escape as e } from "./board.js";
-import type { FinishedRecap, GameNumbers, RecapSample, TablebaseOutcome } from "../shared/types.js";
+import type { FinishedRecap, GameNumbers, PublishedAnalysis, RecapSample, TablebaseOutcome } from "../shared/types.js";
 
 const colours = ["var(--chart-first, #f5f2e9)", "var(--chart-second, #a4c9da)", "var(--chart-third, #e4ac76)"];
 const number = (value: number) => value.toLocaleString("en-GB", { maximumFractionDigits: 2 });
@@ -10,11 +10,18 @@ export function timeUsed(ms: number) {
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2,"0")).join(":");
 }
 
-export function numbersPanel(white: GameNumbers, black: GameNumbers, opening?: string) {
+export function numbersPanel(white: GameNumbers, black: GameNumbers, opening?: string, published?: PublishedAnalysis | null) {
   const accuracy = (side: GameNumbers) => side.quality.accuracy === null ? "—" : side.quality.accuracy.toFixed(1) + "%";
   const errors = (key: "inaccuracies" | "mistakes" | "blunders") =>
     (side: GameNumbers) => side.quality.analysed ? side.quality[key] : "—";
-  const rows: [string, (side: GameNumbers) => string | number][] = [
+  const rows: [string, (side: GameNumbers, colour: "white" | "black") => string | number][] = published !== undefined ? [
+    ["Lichess accuracy", (_, colour) => published ? `${published[colour].accuracy}%` : "—"],
+    ["Book moves", side => side.bookMoves ?? "—"],
+    ["Inaccuracies", (_, colour) => published?.[colour].inaccuracy ?? "—"],
+    ["Mistakes", (_, colour) => published?.[colour].mistake ?? "—"],
+    ["Blunders", (_, colour) => published?.[colour].blunder ?? "—"],
+    ["Average centipawn loss", (_, colour) => published?.[colour].acpl ?? "—"],
+  ] : [
     ["Sesse accuracy", accuracy],
     ["Book moves", side => side.bookMoves ?? "—"],
     ["Inaccuracies", errors("inaccuracies")],
@@ -24,7 +31,7 @@ export function numbersPanel(white: GameNumbers, black: GameNumbers, opening?: s
   ];
   return `<article class="stat-panel recap-stats game-numbers" data-panel="numbers"><h2>Game in numbers</h2>
     <table><thead><tr><td></td><th scope="col">White</th><th scope="col">Black</th></tr></thead><tbody>
-    ${rows.map(([name, value]) => `<tr><th scope="row">${name}</th><td>${value(white)}</td><td>${value(black)}</td></tr>`).join("")}</tbody></table>
+    ${rows.map(([name, value]) => `<tr><th scope="row">${name}</th><td>${value(white,"white")}</td><td>${value(black,"black")}</td></tr>`).join("")}</tbody></table>
     ${opening ? `<div class="recap-detail"><span>Opening · PGN</span><strong>${e(opening)}</strong></div>` : ""}</article>`;
 }
 

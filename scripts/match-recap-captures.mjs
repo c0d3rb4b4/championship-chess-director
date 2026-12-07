@@ -5,16 +5,13 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright";
-import { replay } from "../src/server/fixtures.ts";
-import { moveQuality } from "../src/server/move-quality.ts";
-import { fetchSesseHistory } from "../src/server/providers/sesse.ts";
 import { loadCatalogue } from "../src/server/catalogue.ts";
-import { decodeBoundGame } from "../src/server/game-summary.ts";
+import { decodeBoundGame, fetchPublishedAnalysis, gamePosition } from "../src/server/game-summary.ts";
 import { createBroadcastServer } from "../src/server/http.ts";
 
-const [pgnFile, asOf, outputDir = "docs/evidence/match-recap", sesseCache] = process.argv.slice(2);
+const [pgnFile, asOf, outputDir = "docs/evidence/match-recap", sesseCache, lichessCache] = process.argv.slice(2);
 if (!pgnFile || !Number.isFinite(Date.parse(asOf))) {
-  throw Error("Supply a Lichess tournament PGN file and its capture time in ISO format, then optionally an output directory and a Sesse response-cache directory.");
+  throw Error("Supply a Lichess tournament PGN file and its capture time in ISO format, then optionally an output directory and Sesse and Lichess response-cache directories.");
 }
 const pgn = await readFile(pgnFile, "utf8");
 const catalogue = loadCatalogue();
@@ -52,6 +49,15 @@ async function archiveResponse(url, init) {
 }
 async function request(input, init) {
   const url = new URL(String(input));
+  if (url.origin === "https://lichess.org" && url.pathname.startsWith("/api/study/")) {
+    if (!lichessCache) return fetch(url, init);
+    const game = completed.find(game => basename(url.pathname, ".pgn") === game.binding.chapterId);
+    if (!game) return new Response(null, { status: 404 });
+    const body = await readFile(join(lichessCache, game.id + ".pgn"), "utf8");
+    const raw = await readFile(join(lichessCache, game.id + ".headers"), "utf8");
+    const analysis = /^x-lichess-analysis: (.+)$/im.exec(raw)?.[1].trim();
+    return new Response(body, { headers: analysis ? { "x-lichess-analysis": analysis } : {} });
+  }
   if (url.origin === "https://lichess.org" && /^\/api\/broadcast\/round\/\w+\.pgn$/.test(url.pathname)) return new Response(pgn);
   if (url.origin !== "https://analysis.sesse.net" || !url.pathname.startsWith("/history/")) return new Response(null, { status: 404 });
   const key = url.href;
@@ -70,21 +76,18 @@ const expected = new Map();
 const playerIds = [catalogue.games[0].white.id, catalogue.games[0].black.id];
 for (const game of completed) {
   const decoded = decodeBoundGame(game, pgn);
-  const samples = [];
-  const checked = new Set();
-  await fetchSesseHistory({ ...decoded, binding: { ...decoded.binding, sessePlayers: game.binding.sessePlayers } },
-    request, AbortSignal.timeout(300_000), points => {
-      for (const point of points) samples[point.ply] = point;
-    }, undefined, { deep: true, checked, checkedPly: ply => checked.add(ply) });
-  const moves = replay(decoded.moves, game.startFen).history({ verbose: true });
-  const quality = moveQuality(moves, samples);
+  const position = gamePosition(game, decoded, now);
+  const summary = await fetchPublishedAnalysis(game, position, AbortSignal.timeout(15_000), request);
+  assert(summary, `${game.label} has no verified Lichess summary`);
   const sides = playerIds.map(id => id === game.white.id ? "white" : "black");
-  expected.set(game.order, { accuracy: sides.map(side => quality[side].accuracy), analysed: sides.map(side => quality.totals[side].count) });
+  expected.set(game.order, { accuracy: sides.map(side => summary[side].accuracy),
+    analysed: sides.map(side => side === "white" ? Math.ceil(decoded.moves.length / 2) : Math.floor(decoded.moves.length / 2)) });
+
 }
 const database = await mkdtemp(join(tmpdir(), "chess-recap-capture-"));
 const server = createBroadcastServer({
   autoSelectGame: false, dbPath: join(database, "programme.sqlite"), publicDir: resolve("dist/public"), wallNow: () => now, request,
-  openSocket() { throw Error("The historical accuracy capture only connects to Sesse."); },
+  openSocket() { throw Error("The accuracy capture uses the Lichess summaries."); },
 });
 
 let browser;
@@ -126,7 +129,7 @@ try {
       if (game.analysed[side] !== wanted.analysed[side]) return false;
       const reference = wanted.accuracy[side];
       return reference === null ? accuracy === null :
-        game.accuracySource === "sesse" && accuracy !== null && Math.abs(accuracy - reference) < 1e-7;
+        game.accuracySource === "lichess" && accuracy !== null && Math.abs(accuracy - reference) < 1e-7;
     });
   }
 
@@ -159,6 +162,8 @@ try {
   await selectCard("accuracy");
   await capture(sd, "accuracy-1280");
   await capture(phone, "accuracy-360");
+  await selectCard("match-analysis");
+  await capture(phone, "match-analysis-360");
   await selectCard("thinks");
   await capture(hd, "longest-thinks-1920");
 

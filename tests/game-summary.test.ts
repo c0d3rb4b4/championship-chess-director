@@ -1,3 +1,4 @@
+import { lichessSummary } from "./support/lichess-summary.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Chess } from "chess.js";
@@ -118,4 +119,18 @@ test("cold-join clock evidence binds the running side, both anchors and the exac
     {thinkTime:-1}, {players:[...game.players].reverse()}, {players:[game.players[0],{...game.players[1],clock:700000}]}])
     assert.equal(await read(patch), undefined);
   assert.equal(await read({}, "900"), undefined);
+});
+
+test("published chapter analysis must match the released result and legal main line", async () => {
+  const { fetchPublishedAnalysis, gamePosition } = await import("../src/server/game-summary.js");
+  const final = pgn(selected, "1. d4 d5 1/2-1/2", "1/2-1/2");
+  const position = gamePosition(selected, decodeBoundGame(selected, final), 0);
+  const signal = new AbortController().signal;
+  const chapter = selected.binding!.chapterId;
+  const analyse = (body: string, id: string) => fetchPublishedAnalysis(selected, position, signal,
+    async () => lichessSummary(body, id));
+  assert.equal((await analyse(final, chapter))?.black.accuracy, 96);
+  assert.equal(await analyse(final, "another-chapter"), undefined);
+  assert.equal(await analyse(pgn(selected, "1. c4 e5 1/2-1/2", "1/2-1/2"), chapter), undefined);
+  assert.equal(await analyse(pgn(selected, "1. d4 d5 1-0", "1-0"), chapter), undefined);
 });

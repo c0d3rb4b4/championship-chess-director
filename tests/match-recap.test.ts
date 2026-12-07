@@ -9,6 +9,7 @@ import { loadCatalogue } from "../src/server/catalogue.js";
 import { decodeBoundGame, gamePosition } from "../src/server/game-summary.js";
 import { MatchHistory, matchFacts, type CompletedRound } from "../src/server/match-recap.js";
 import { Recap } from "../src/server/recap.js";
+import { lichessSummary, published } from "./support/lichess-summary.js";
 import { Store } from "../src/server/store.js";
 import type { GameSummary } from "../src/shared/catalogue.js";
 import { sans, score, startFen } from "./finished-game.js";
@@ -30,7 +31,7 @@ test("the ledger, accuracy and five longest moves use stable player identities a
     const position = final(game, i === 0 ? "1-0" : "1/2-1/2");
     const recap = new Recap(game.id, position, 1000, emptyJournal);
     recap.applyHistory(recap.playback.frames.map((_, ply) => ({ ply, pawns: ply >= 1 ? -2 : 0 })));
-    completed.set(game.id, { game, result: position.summary.result!, recap });
+    completed.set(game.id, { game, result: position.summary.result!, recap, analysis: { white: published(80), black: published(96) } });
   }
   const facts = matchFacts([first.white,first.black], games.slice(0, 3), completed);
   assert.deepEqual(facts.games.map(row => row.result), ["1-0", "1/2-1/2", null]);
@@ -40,6 +41,8 @@ test("the ledger, accuracy and five longest moves use stable player identities a
   assert.deepEqual(facts.games[2].accuracy, [null, null]);
   assert.deepEqual(facts.games[2].analysed, [0, 0]);
   assert.equal(facts.overallAccuracy[0], facts.overallAccuracy[1]);
+  assert.equal(facts.analysis?.games, 2);
+  assert.deepEqual(facts.analysis?.players.map(player => [player.inaccuracy, player.acpl]), [[2, 12], [2, 12]]);
   assert.deepEqual(facts.longestThinks.map(row => row.elapsedMs), [21000,21000,17000,17000,12000]);
   assert.deepEqual(facts.longestThinks.slice(0, 2).map(row => [row.playerId, row.gameOrder, row.label]),
     [[first.black.id, 1, "2...gxh1=Q"], [second.black.id, 2, "2...gxh1=Q"]]);
@@ -47,17 +50,18 @@ test("the ledger, accuracy and five longest moves use stable player identities a
   assert.equal(facts.latest?.opening, "Local composition");
 });
 
-test("match accuracy excludes games without verified Sesse comparisons even with Leela history", () => {
+test("match accuracy excludes games without published Lichess analysis", () => {
   const completed = new Map<string, CompletedRound>();
   for (const game of [first, second]) {
     const position = final(game, "1/2-1/2", 2);
     const recap = new Recap(game.id, position, 1000, emptyJournal);
     if (game === first) recap.applyHistory([{ ply: 0, pawns: 0 }, { ply: 1, pawns: -2 }, { ply: 2, pawns: -2 }]);
     else recap.applyHistory([{ ply: 0, wdl: [0, 100, 0] }, { ply: 1, wdl: [0, 100, 0] }]);
-    completed.set(game.id, { game, result: position.summary.result!, recap });
+    completed.set(game.id, { game, result: position.summary.result!, recap,
+      analysis: game === first ? { white: published(80), black: published(96) } : undefined });
   }
   const { games: rows, overallAccuracy } = matchFacts([first.white, first.black], games.slice(0, 2), completed);
-  assert.deepEqual(rows.map(row => row.accuracySource), ["sesse", undefined]);
+  assert.deepEqual(rows.map(row => row.accuracySource), ["lichess", undefined]);
   assert.deepEqual(rows[1].accuracy, [null, null]);
   assert.deepEqual(rows[1].analysed, [0, 0]);
   assert.deepEqual(overallAccuracy, rows[0].accuracy);
@@ -98,7 +102,9 @@ test("the persisted round and overall recap can be served read-only with the ori
   const names = first.binding.sessePlayers!;
   let clock = 5000, calls = 0;
   let store = new Store(path);
-  const open = () => new MatchHistory(store, 2000, rounds, second, () => clock, { request: async () => {
+  const open = () => new MatchHistory(store, 2000, rounds, second, () => clock, { request: async input => {
+    if (new URL(String(input)).pathname.startsWith("/api/study/"))
+      return lichessSummary(score(first, 2, "1-0"), first.binding!.chapterId);
     calls++;
     return Response.json({ position: { player_w: names.white, player_b: names.black, fen: position.actual.fen, history: position.moves },
       score_history: { 0: ["cp", 0], 1: ["cp", -200] }, score: ["T", 0] });
@@ -156,8 +162,8 @@ test("a completed sparse Sesse scan resumes from its cached positions across a r
   const path = join(dir, "sparse.sqlite"), position = final(first, "1-0", 2);
   const rounds = [first, second].map(game => ({ game, identity: game.id }));
   let now = 1000, calls = 0, store = new Store(path);
-  const stats = () => new MatchHistory(store, 0, rounds, second, () => now, { request: async () => {
-    calls++;
+  const stats = () => new MatchHistory(store, 0, rounds, second, () => now, { request: async input => {
+    if (new URL(String(input)).hostname === "analysis.sesse.net") calls++;
     return new Response(null, { status: 404 });
   } });
   const add = (epoch: number) => store.feedEvent(epoch, first.id, "archive", null, now, now, null, { position, interrupted: false });

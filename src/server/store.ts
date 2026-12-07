@@ -2,7 +2,7 @@ import { defaultStockfish, isStockfishSettings, type StockfishSettings } from ".
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { HistoryPoint } from "./providers/score-history.js";
 import type { Recap } from "./recap.js";
-import type { MatchRecap } from "../shared/types.js";
+import type { MatchRecap, PublishedAnalysis } from "../shared/types.js";
 import type { RecapSample } from "../shared/types.js";
 import type { LiveDirector } from "./live-director.js";
 import type { DirectorState } from "./director.js";
@@ -115,6 +115,10 @@ export class Store {
         );
         CREATE TABLE IF NOT EXISTS sesse_archive_scans (
           identity TEXT PRIMARY KEY, moves TEXT NOT NULL, payload TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS lichess_recap_analysis (
+          identity TEXT PRIMARY KEY, moves TEXT NOT NULL, result TEXT NOT NULL,
+          received_ms INTEGER NOT NULL, eligible_ms INTEGER NOT NULL, payload TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS recap_matches (
           scope TEXT PRIMARY KEY, version TEXT NOT NULL, payload TEXT NOT NULL
@@ -331,6 +335,18 @@ export class Store {
        AND a.source IN ('archive','authority') AND a.id<?)`).run(delay, root, root);
     this.statement("INSERT OR REPLACE INTO recap_rounds VALUES (?, ?, ?, ?, ?)")
       .run(root, delay, cursor, now, JSON.stringify(facts));
+  }
+
+  publishedAnalysis(identity: string, position: ReleasedPosition, now: number, delay: number) {
+    const row = this.statement(`SELECT received_ms,payload FROM lichess_recap_analysis
+      WHERE identity=? AND moves=? AND result=? AND eligible_ms<=? AND received_ms<=?`)
+      .get(identity, JSON.stringify(position.moves), position.summary.result, now, now-delay);
+    return row && { received: Number(row.received_ms), data: JSON.parse(String(row.payload)) as PublishedAnalysis };
+  }
+
+  savePublishedAnalysis(identity: string, position: ReleasedPosition, now: number, delay: number, data: PublishedAnalysis) {
+    this.statement("INSERT OR REPLACE INTO lichess_recap_analysis VALUES (?, ?, ?, ?, ?, ?)")
+      .run(identity, JSON.stringify(position.moves), position.summary.result, now, now+delay, JSON.stringify(data));
   }
 
   cachedMatch(scope: string, version: string): Omit<MatchRecap, "slot"> | undefined {
