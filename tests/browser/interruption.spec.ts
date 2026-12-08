@@ -45,11 +45,11 @@ test("two programme viewers receive the played position immediately and highligh
   // The two engine sheets are independent: each move shows its own evaluation.
   const sesse = programme.getByRole("table", { name: /Stockfish.*candidates/i });
   const leela = programme.getByRole("table", { name: /Leela.*candidates/i });
-  for (const [table, score] of [[sesse, "+0.07"], [leela, "+0.05"]] as const) {
+  for (const [table, score] of [[sesse, "+0.35"], [leela, "+0.12"]] as const) {
     const candidate = table.getByRole("row").filter({
-      has: programme.getByRole("rowheader", { name: "h3", exact: true }),
+      has: programme.getByRole("rowheader", { name: "d4", exact: true }),
     });
-    await expect(candidate.getByRole("cell", { name: score, exact: true })).toBeVisible();
+    await expect(candidate.locator(".provider-score")).toHaveText(score);
   }
   await expect(programme.locator(".board-evaluation b")).toHaveText("+0.35");
   await expect(programme.locator(".board-evaluation i")).toHaveAttribute("style", "height:53.5%");

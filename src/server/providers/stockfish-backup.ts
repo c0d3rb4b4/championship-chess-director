@@ -84,7 +84,7 @@ export function localStockfish(game: Game, signal: AbortSignal, settings = defau
 
 // Each authority root owns one backup search. Sesse keeps polling and reclaims its slot as soon as it matches.
 export function stockfishFailover(game: Game, signal: AbortSignal, request: typeof fetch,
-    report: (value: LiveAnalysis | null, raw: unknown) => void, settings?: () => StockfishSettings) {
+    report: (value: LiveAnalysis | null, raw: unknown) => void, settings?: () => StockfishSettings, searchLocally = localStockfish) {
   let primary = false;
   let backup: LiveAnalysis | undefined;
   let working = false;
@@ -96,7 +96,7 @@ export function stockfishFailover(game: Game, signal: AbortSignal, request: type
       while (!primary && !signal.aborted) {
         const cloud = await cloudStockfish(game.fen, request, signal).catch(() => undefined);
         const value = cloud ?? (!backup && !primary && !signal.aborted
-          ? await localStockfish(game, signal, settings?.()).catch(() => undefined) : undefined);
+          ? await searchLocally(game, signal, settings?.()).catch(() => undefined) : undefined);
         if (value) {
           backup = value;
           if (!primary && !signal.aborted) report(value, value.stockfishSource);

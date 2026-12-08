@@ -9,7 +9,7 @@ import { LeelaReplay } from "./leela.js";
 import { fetchSesseHistory, SesseReplay, whiteScore } from "./sesse.js";
 import { leelaUrl, listenToLeela, sesseUrl, type CaptureSocket } from "./transport.js";
 
-import { stockfishFailover } from "./stockfish-backup.js";
+import { stockfishFailover, type localStockfish } from "./stockfish-backup.js";
 import type { StockfishSettings } from "../../shared/local-stockfish.js";
 
 export interface SesseSession {
@@ -22,6 +22,7 @@ export interface AnalysisTransport {
   /** A match-wide worker handles the Sesse position archives, independently of live feed availability. */
   externalSesseHistory?: boolean;
   stockfishSettings?: () => StockfishSettings;
+  searchLocally?: typeof localStockfish;
   request?: typeof fetch;
   waitForSessePoll?: (signal: AbortSignal) => Promise<void>;
   openSocket?: (url: string) => CaptureSocket;
@@ -34,7 +35,7 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
   const board = new Chess(game.fen);
   const legal = board.moves(), turn = board.turn();
   const request = transport.request ?? fetch;
-  const stockfish = game.result ? undefined : stockfishFailover(game, signal, request, (value, raw) => report("sesse", value, raw), transport.stockfishSettings);
+  const stockfish = game.result ? undefined : stockfishFailover(game, signal, request, (value, raw) => report("sesse", value, raw), transport.stockfishSettings, transport.searchLocally);
   async function run(source: EngineId, read: () => Promise<void | boolean>, retryMs: number) {
     while (!signal.aborted) {
       try { if (await read()) return; }

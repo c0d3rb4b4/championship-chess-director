@@ -3,7 +3,7 @@ import { escape as e } from "./board.js";
 import type { BoardProgramme } from "./live-view.js";
 import type { MaiaPrediction, MaiaRecap } from "../shared/maia.js";
 
-const colours = { Maia: "#ff7668", Stockfish: "#56bbff", Leela: "#ffcf46" };
+const colours = { Maia: "#f18c80", Stockfish: "#77b8eb", Leela: "#e4bb72" };
 type Source = keyof typeof colours;
 interface Arrow { source: Source; san: string; from: string; to: string }
 let previousFen = "";
@@ -24,7 +24,17 @@ export function boardPredictions(s: BoardProgramme): Arrow[] {
 }
 
 export function predictionLegend(arrows: Arrow[]) {
-  return arrows.map(a => `<span style="--ink:${colours[a.source]}"><i aria-hidden="true">➜</i>${a.source} <b>${e(a.san)}</b></span>`).join("");
+  return (Object.keys(colours) as Source[]).map(source => {
+    const move = arrows.find(a => a.source === source);
+    return `<span class="${move ? "has-pick" : "awaiting-pick"}" style="--ink:${colours[source]}" title="${source} · ${move ? e(move.san) : "awaiting prediction"}"><i aria-hidden="true">➜</i>${source}${move ? ` <b>${e(move.san)}</b>` : ""}</span>`;
+  }).join("");
+}
+
+function silhouette(length: number, layers: number, layer: number) {
+  const outer = layers - layer - 1;
+  const width = 14 + outer * 6, shaft = 4.5 + outer * 2.8;
+  const tip = length - 8 - layer * 8, neck = tip - width * 1.35;
+  return `M12 ${-shaft} H${neck} V${-width} L${tip} 0 L${neck} ${width} V${shaft} H12 Q${12-shaft} ${shaft} ${12-shaft} 0 Q${12-shaft} ${-shaft} 12 ${-shaft} Z`;
 }
 
 export function predictionArrows(arrows: Arrow[]) {
@@ -32,23 +42,44 @@ export function predictionArrows(arrows: Arrow[]) {
   return arrows.map(a => {
     const [x, y] = centre(a.from), [tx, ty] = centre(a.to);
     const peers = arrows.filter(other => other.from === a.from && other.to === a.to);
-    const layer = peers.indexOf(a);
-    // Broadest silhouette first. Shorter inner tips leave every head visible on the same square.
-    const width = 16 + (peers.length - layer - 1) * 8;
-    const shaft = 4 + (peers.length - layer - 1) * 3.5;
-    const end = Math.hypot(tx - x, ty - y) - 9 - layer * 12;
-    const neck = end - width * 1.35;
+    const layer = peers.indexOf(a), length = Math.hypot(tx - x, ty - y);
+    // Cut out the inner silhouette so agreement never adds opacity over the piece.
+    const outer = silhouette(length, peers.length, layer);
+    const inner = layer + 1 < peers.length ? silhouette(length, peers.length, layer + 1) : "";
     const degrees = Math.atan2(ty - y, tx - x) * 180 / Math.PI;
     return `<path data-source="${a.source}" data-layer="${layer}" transform="translate(${x} ${y}) rotate(${degrees})"
-      d="M16 ${-shaft} H${neck} V${-width} L${end} 0 L${neck} ${width} V${shaft} H16 Z"
-      fill="${colours[a.source]}" fill-opacity=".91" stroke="#17222b" stroke-width="1.5" stroke-linejoin="round"><title>${a.source} · ${e(a.san)}</title></path>`;
+      d="${outer} ${inner}" fill-rule="evenodd" fill="${colours[a.source]}" fill-opacity=".50"><title>${a.source} · ${e(a.san)}</title></path>`;
   }).join("");
+}
+
+export function syncBoardPredictions(app: HTMLElement, s: BoardProgramme) {
+  const layer = app.querySelector<SVGGElement>(".actual-board-wrap .prediction-arrows");
+  const legend = app.querySelector<HTMLElement>(".prediction-legend");
+  if (!layer || !legend || !s.real) return;
+  const arrows = boardPredictions(s);
+  const labels = predictionLegend(arrows);
+  if (layer.dataset.legend !== labels) {
+    layer.innerHTML = predictionArrows(arrows);
+    layer.dataset.legend = labels;
+    legend.innerHTML = labels;
+    legend.hidden = false;
+  }
 }
 
 function percent(p: number) {
   if (p > 0 && p < .01) return "&lt;1%";
   return Math.round(p * 100) + "%";
 }
+export function maiaComparison(prediction: MaiaPrediction) {
+  const move = prediction.moves[0];
+  if (!move) return "";
+  return `<section class="maia-comparison" aria-label="Maia human prediction">
+    <div class="maia-identity"><h2>Maia</h2><small>Human prediction</small></div>
+    <div class="maia-pick"><small>Top move</small><div><strong>${e(move.san)}</strong><b>${percent(move.probability)}</b></div></div>
+    ${prediction.chances ? `<dl>${["White win", "Draw", "Black win"].map((label,i) =>
+      `<div><dt>${label}</dt><dd>${(100 * prediction.chances![i]).toFixed(1)}%</dd></div>`).join("")}</dl>` : ""}</section>`;
+}
+
 export function maiaLive(prediction: MaiaPrediction, player: string) {
   const { moves, chances, blunderRisk } = prediction;
   return `<article class="stat-panel maia-card"><header><p>Maia · Human move prediction</p><h2>What will ${e(player)} play?</h2></header>

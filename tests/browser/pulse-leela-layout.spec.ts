@@ -84,3 +84,58 @@ for (const { id: palette } of pulsePalettes) {
     }
   });
 }
+
+test("live-board picks arrive independently and follow the actual board through a scene change", async ({ page }) => {
+  const s = gameTwelve();
+  const live = s.live!, leela = s.analysis!.leela!;
+  s.analysis = {};
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/api/programme", route => route.fulfill({ json: s }));
+  const send = await programmeStream(page, s);
+  const publish = () => { s.sequence++; return send(s); };
+  await page.goto("/programme");
+  const legend = page.locator(".prediction-legend");
+  const arrows = page.getByTestId("actual-board").locator(".prediction-arrows path");
+  await expect(legend).toBeVisible();
+  await expect(legend.locator(".awaiting-pick")).toHaveCount(3);
+  await expect(arrows).toHaveCount(0);
+
+  s.analysis.leela = leela;
+  await publish();
+  await expect(arrows).toHaveCount(1);
+  await expect(legend.locator(".has-pick")).toContainText("Leela O-O-O");
+  expect(await page.locator(".leela tbody tr").count()).toBe(2);
+
+  live.panel = "numbers";
+  live.maia = { moves: [{ san: "O-O-O", uci: "e8c8", probability: .53 }], chances: [.05, .88, .07] };
+  await publish();
+  await expect(arrows).toHaveCount(2);
+  await expect(page.locator("main")).toHaveAttribute("data-panel", "numbers");
+  s.analysis.sesse = { line: leela.line, candidates: leela.candidates, whiteScore: "+0.03", pawns: .03 };
+  await publish();
+  await expect(arrows).toHaveCount(3);
+  const silhouettes = await arrows.evaluateAll(paths => paths.map(path => path.getAttribute("d")));
+  expect(new Set(silhouettes).size).toBe(3);
+  expect(await arrows.first().evaluate(path => parseFloat(getComputedStyle(path).fillOpacity))).toBeLessThan(.65);
+
+  live.panel = "comparison";
+  await publish();
+  for (const [width, height] of [[1920, 1080], [360, 640]]) {
+    await page.setViewportSize({ width, height });
+    for (const engine of ["sesse", "leela"]) await expect(page.locator(`.engine-sheet.${engine} tbody tr`)).toHaveCount(2);
+    const maia = page.getByRole("region", { name: "Maia human prediction" });
+    await expect(maia).toBeInViewport({ ratio: .999 });
+    await expect(maia.locator(".maia-pick")).toContainText("O-O-O53%");
+    await expect(maia).toContainText("88.0%");
+  }
+  live.scene = { kind: "spotlight", instance: "line", source: "leela", title: "Leela line", frames: [s.position!.actual], frameIndex: 0 };
+  await publish();
+  await expect(page.locator(".mini-actual .prediction-legend")).toBeVisible();
+  await expect(arrows).toHaveCount(3);
+  await expect(page.getByTestId("analysis-board").locator(".prediction-arrows path")).toHaveCount(0);
+
+  s.interrupted = true;
+  await publish();
+  await expect(arrows).toHaveCount(0);
+  await expect(legend.locator(".awaiting-pick")).toHaveCount(3);
+});

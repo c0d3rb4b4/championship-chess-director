@@ -114,13 +114,13 @@ export class LiveDirector {
     const facts = feed.facts;
     const panels = new Set<LivePanel>(["numbers"]);
     if (maia && !interrupted) panels.add("maia");
-    if (Object.keys(analysis).length) panels.add("comparison");
+    if (Object.keys(analysis).length || (maia && !interrupted)) panels.add("comparison");
     if (facts.white.timedMoves || facts.black.timedMoves) panels.add("time");
     if (facts.samples.some(row => row.pawns !== undefined || row.mate !== undefined || row.tablebase || row.wdl) ||
         (!analysis.sesse?.stockfishSource && (analysis.sesse?.pawns !== undefined || analysis.sesse?.tablebase)) || analysis.leela?.wdl)
       panels.add("history");
     const emphasis = now < s.emphasizeUntil;
-    const settling = panels.has("comparison") && (now - s.rootAt < s.profile.settleMs || (now - s.rootAt < s.profile.provisionalMs && !Object.values(analysis).some(a => a?.progress?.ready || a?.stockfishSource)));
+    const settling = Object.keys(analysis).length > 0 && (now - s.rootAt < s.profile.settleMs || (now - s.rootAt < s.profile.provisionalMs && !Object.values(analysis).some(a => a?.progress?.ready || a?.stockfishSource)));
     const slots = s.profile.panels.filter(([panel]) => panels.has(panel));
     this.available = slots.map(([id]) => id);
     const sources = (["sesse", "leela"] as const).filter(id => {

@@ -80,7 +80,9 @@ export class GameFeed {
     let analysis = eligible ? this.store.analysisAt(eligible.id, now) : {};
     // Root changes, new sources and invalidations bypass value coalescing.
     const previous = this.released.analysis;
-    if (!changedRoot && previous && Object.keys(previous).join() === Object.keys(analysis).join() && now < this.analysisRefreshAt) {
+    const samePicks = previous && previous.sesse?.line[0] === analysis.sesse?.line[0] &&
+      previous.leela?.line[0] === analysis.leela?.line[0] && previous.sesse?.stockfishSource === analysis.sesse?.stockfishSource;
+    if (!changedRoot && samePicks && Object.keys(previous).join() === Object.keys(analysis).join() && now < this.analysisRefreshAt) {
       analysis = previous;
       this.releaseAt = Math.min(this.releaseAt, this.analysisRefreshAt);
     } else if (Object.keys(analysis).length) this.analysisRefreshAt = now + 500;
