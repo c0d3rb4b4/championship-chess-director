@@ -106,11 +106,11 @@ export class GameFeed {
 
   private engine(root: number, source: EngineId, value: LiveAnalysis | null, raw: unknown) {
     if (root !== this.raw?.id || this.lifetime.signal.aborted) return;
-    this.sources[source] = value ? "Matched position" : typeof raw === "string" ? raw : "Awaiting matching analysis";
+    this.sources[source] = value ? value.stockfishSource ?? "Matched position" : typeof raw === "string" ? raw : "Awaiting matching analysis";
     const now = this.clock();
     const prior = this.engineValues[source];
     if (value?.work !== undefined) {
-      const same = prior?.line[0] === value.line[0] && prior.progress && prior.work !== undefined && prior.work <= value.work;
+      const same = prior?.stockfishSource === value.stockfishSource && prior?.line[0] === value.line[0] && prior.progress && prior.work !== undefined && prior.work <= value.work;
       const advance = same && value.work > prior!.work!;
       const firstAt = same ? prior!.progress!.firstAt : now;
       const count = same ? prior!.progress!.count + Number(advance) : 1;

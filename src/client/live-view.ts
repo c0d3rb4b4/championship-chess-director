@@ -1,3 +1,4 @@
+import { maiaLive } from "./predictions.js";
 import { isPortrait } from "./orientation.js";
 import type { ClockReading, EngineView, LivePanel, ProgrammeSnapshot, RealProgramme } from "../shared/types.js";
 import { escape as e } from "./board.js";
@@ -14,8 +15,8 @@ export function liveView(s: RealProgramme): BoardProgramme {
   for (const id of ["sesse", "leela"] as const) {
     const a = s.analysis?.[id];
     if (!a) continue;
-    engines.push({ id, name: id === "sesse" ? "Stockfish" : "Leela", source: id === "sesse" ? "Sesse" : "LCZero",
-      score: a.whiteScore ?? "", scoreLabel: "White evaluation", status: a.progress?.ready ? "Ready" : "Provisional",
+    engines.push({ id, name: id === "sesse" ? "Stockfish" : "Leela", source: id === "sesse" ? a.stockfishSource ?? "Sesse" : "LCZero",
+      score: a.whiteScore ?? "", scoreLabel: "White evaluation", status: a.stockfishSource || a.progress?.ready ? "Ready" : "Provisional",
       depth: a.depth, pawns: a.pawns, wdl: a.wdl, leelaOneMillionWdl: a.leelaOneMillionWdl, candidates: a.candidates ?? (a.line.length ? [{ moves: a.line, depth: a.depth }] : []),
       work: a.work, workCandidate: id === "leela" ? a.line[0] : undefined, workUnit: id === "sesse" ? "nodes" : "visits", workDelta: a.progress?.delta, visitShares: a.visitShares });
   }
@@ -35,12 +36,13 @@ export function livePanel(s: BoardProgramme): string | undefined {
   const facts = live.facts;
   if (s.scene.kind === "actual-move") return `<article class="stat-panel live-score"><h2>Move played</h2>
     <strong>${e(s.actual.moveLabel)}</strong></article>`;
+  if (s.panel === "maia" && live.maia) return maiaLive(live.maia, s.game.turn === "w" ? s.game.white : s.game.black);
   if (s.panel === "time") return timePanel(s);
   if (s.panel === "history") {
     const samples = [...facts.samples];
     const i = samples.length - 1;
     const sesse = s.real?.analysis?.sesse;
-    if (sesse?.pawns !== undefined || sesse?.tablebase) {
+    if (!sesse?.stockfishSource && (sesse?.pawns !== undefined || sesse?.tablebase)) {
       samples[i] = { ...samples[i], pawns: sesse.pawns, tablebase: sesse.tablebase, mate: undefined };
     }
     samples[i] = { ...samples[i], wdl: s.real?.analysis?.leela?.wdl ?? samples[i].wdl };

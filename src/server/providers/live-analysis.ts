@@ -9,6 +9,9 @@ import { LeelaReplay } from "./leela.js";
 import { fetchSesseHistory, SesseReplay, whiteScore } from "./sesse.js";
 import { leelaUrl, listenToLeela, sesseUrl, type CaptureSocket } from "./transport.js";
 
+import { stockfishFailover } from "./stockfish-backup.js";
+import type { StockfishSettings } from "../../shared/local-stockfish.js";
+
 export interface SesseSession {
   decoder?: SesseReplay;
   base?: string;
@@ -18,6 +21,7 @@ export interface SesseSession {
 export interface AnalysisTransport {
   /** A match-wide worker handles the Sesse position archives, independently of live feed availability. */
   externalSesseHistory?: boolean;
+  stockfishSettings?: () => StockfishSettings;
   request?: typeof fetch;
   waitForSessePoll?: (signal: AbortSignal) => Promise<void>;
   openSocket?: (url: string) => CaptureSocket;
@@ -30,13 +34,15 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
   const board = new Chess(game.fen);
   const legal = board.moves(), turn = board.turn();
   const request = transport.request ?? fetch;
+  const stockfish = game.result ? undefined : stockfishFailover(game, signal, request, (value, raw) => report("sesse", value, raw), transport.stockfishSettings);
   async function run(source: EngineId, read: () => Promise<void | boolean>, retryMs: number) {
     while (!signal.aborted) {
       try { if (await read()) return; }
       catch (error) {
         if (!signal.aborted) {
           if (source === "sesse") { wire.base = undefined; wire.decoder = undefined; }
-          report(source, null, String(error));
+          if (source === "sesse" && stockfish) stockfish(null, String(error));
+          else report(source, null, String(error));
         }
       }
       if (!signal.aborted) await sleep(retryMs, undefined, { signal }).catch(() => {});
@@ -90,7 +96,7 @@ export function followAnalysis(selected: CatalogueGame, game: Game, signal: Abor
       const update = decoder.receive(version, wire.base, body, Date.now(), receiveHistory);
       wire.base = version;
       const p = update?.principal, score = p?.score;
-      report("sesse", p ? { line: p.pv, depth: p.depth, whiteScore: whiteScore(score), work: update.nodes, historyVerified: true,
+      stockfish!(p ? { line: p.pv, depth: p.depth, whiteScore: whiteScore(score), work: update.nodes, historyVerified: true,
         onlyMove: sesseOnlyMove(legal, turn, p, update.alternatives),
         tablebase: score?.unit === "tablebase" && !score.bound ? score.outcome : undefined,
         candidates: [p, ...update.alternatives].slice(0, 3).map(c => ({ depth: c.depth, moves: c.pv, score: whiteScore(c.score) })), pawns: score?.unit === "pawns" && !score.bound ? score.value : undefined } : null, { version, body });

@@ -1,3 +1,4 @@
+import { boardPredictions, predictionLegend, predictionArrows } from "./predictions.js";
 import { createClientId } from "./client-id.js";
 import { isPortrait } from "./orientation.js";
 import { leelaEvaluation, leelaWdlScore } from "./leela-evaluation.js";
@@ -100,7 +101,7 @@ function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, pair
       ? `<div class="pawn-score"><div><span>White eval</span><strong>${e(engine.score)}</strong></div></div>` : "";
   if (portrait) {
     const name = engine.id === "leela" ? "Leela" : "Stockfish";
-    const status = engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status;
+    const status = engine.id === "sesse" && engine.source !== "Sesse" && s.real ? engine.source : engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status;
     const rows = engine.candidates.slice(0, 3).map((line, i) => {
       const score = line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "Pending";
       const continuation = !paired && (detail || i === 0) ? line.moves.slice(1, detail ? 5 : 3).join(" ") : "";
@@ -210,7 +211,7 @@ function programme(s: BoardProgramme, support: string, stripContents: string): s
   const spotlight = s.scene.kind === "spotlight";
   return `<main class="programme" ${s.real ? `data-state="underway" data-game-id="${e(s.game.id)}" data-revision="${s.game.revision}" data-panel="${s.panel}"` : ""} data-scene="${s.scene.kind}" data-instance="${s.scene.instance}" data-testid="programme">
     ${programmeHeader(s)}
-    <section class="actual-game ${spotlight ? "mini-actual" : "large-actual"}"><h2 class="board-slug">Live board</h2>
+    <section class="actual-game ${spotlight ? "mini-actual" : "large-actual"}"><h2 class="board-slug">Live board</h2><div class="prediction-legend" aria-label="Predicted moves" hidden></div>
       <div class="players">
         <div class="board-frame"><div class="actual-board-wrap${spotlight ? " mini-board" : ""}">${board(s.actual, "actual")}</div>${boardEvaluation(s)}</div>
         ${isPortrait() ? "" : strip}
@@ -274,7 +275,7 @@ function renderProgramme(s: BoardProgramme): void {
   const strip = matchStripContents(s);
   const key = JSON.stringify([strip, game.rootKey, game.turn, game.white, game.black, game.whiteCountry, game.blackCountry,
     game.opening, game.round, game.event, isPortrait(), comparisonDetail(s)?.id, s.scene.instance, s.scene.frameIndex, s.scene.evaluation, s.panel === "comparison" && s.localAnalysis, s.scene.kind === "spotlight" && s.localAnalysis?.variation,
-    s.thinkMs !== undefined, s.panel === "time" && Math.floor((s.thinkMs ?? 0) / 300000), s.real?.interrupted, s.engines, s.panel,
+    s.thinkMs !== undefined, s.panel === "time" && Math.floor((s.thinkMs ?? 0) / 300000), s.real?.interrupted, s.real?.live?.maia, s.engines, s.panel,
     s.panel !== "comparison" && s.real?.live?.facts, s.panel === "numbers" && s.numbers, s.panel === "time" && s.moveTimes, s.panel === "history" && s.history.map(r => [r.sesse,r.leela,r.rootKey])]);
   if (key !== renderKey) {
     const transition = renderedInstance && renderedInstance !== s.scene.instance;
@@ -323,6 +324,16 @@ function renderProgramme(s: BoardProgramme): void {
       resizeProgramme();
       const panel = app.querySelector<HTMLElement>(".comparison-panel");
       if (motion && panel && renderedGame?.revision === s.game.revision) revealPanel(panel);
+    }
+    const legend = app.querySelector<HTMLElement>(".prediction-legend")!;
+    const arrows = boardPredictions(s);
+    const legendHtml = predictionLegend(arrows);
+    const layer = app.querySelector<SVGGElement>(".actual-board-wrap .prediction-arrows")!;
+    if (layer.dataset.legend !== legendHtml) {
+      layer.innerHTML = predictionArrows(arrows);
+      layer.dataset.legend = legendHtml;
+      legend.innerHTML = legendHtml;
+      legend.hidden = !arrows.length;
     }
     renderedStrip = strip;
     renderedEvaluation = boardEvaluation(s);
@@ -397,7 +408,7 @@ function operatorShell(): void {
             <dt data-real hidden>Scheduled start</dt><dd data-real id="selected-start" hidden>—</dd>
             <dt data-real hidden>Programme delay</dt><dd data-real id="programme-delay" hidden>—</dd>
             <dt data-real hidden>Latest authority read</dt><dd data-real id="latest-read" hidden>—</dd>
-            <dt data-real hidden>Sesse upstream</dt><dd data-real id="sesse-health" hidden>—</dd>
+            <dt data-real hidden>Stockfish source</dt><dd data-real id="sesse-health" hidden>—</dd>
             <dt data-real hidden>Leela upstream</dt><dd data-real id="leela-health" hidden>—</dd>
             <dt data-real hidden>Authority</dt><dd data-real id="authority-status" hidden>—</dd>
           </dl>

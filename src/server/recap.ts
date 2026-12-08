@@ -12,6 +12,7 @@ const finalFrameMs = 4_000;
 export class GameReplay {
   readonly frames: BoardFrame[] = [];
   readonly moves;
+  readonly fens: string[];
 
   constructor(private readonly gameId: string, position: ReleasedPosition) {
     const game = replay([], position.startFen);
@@ -21,6 +22,7 @@ export class GameReplay {
       this.frames.push(boardFrame(game, move));
       return move;
     });
+    this.fens = this.frames.map(frame => frame.fen);
   }
 
   get durationMs() { return this.moves.length * plyMs + finalFrameMs; }
@@ -88,7 +90,7 @@ export class Recap {
     }
     for (const { root, source, analysis } of observations) {
       const ply = verifiedRoots.get(root);
-      if (ply === undefined || !analysis.historyVerified) continue;
+      if (ply === undefined || analysis.stockfishSource || !analysis.historyVerified) continue;
       const sample = samples[ply];
       if (source === "sesse" && sample.pawns === undefined && sample.tablebase === undefined) {
         if (analysis.tablebase) sample.tablebase = analysis.tablebase;
