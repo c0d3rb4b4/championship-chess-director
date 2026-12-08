@@ -1,3 +1,4 @@
+import { MaiaFeed } from "./providers/maia.js";
 import { isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
 import { VariationScores } from "./variation-scores.js";
 import { readFileSync } from "node:fs";
@@ -53,6 +54,7 @@ export class Broadcast {
   private stockfish: StockfishSettings;
   private appearance: ProgrammeAppearance;
   private feed?: GameFeed;
+  private maia?: MaiaFeed;
   private previousGame?: PreviousGame;
   private readonly archiveChecks: ArchiveChecks = new Map();
   private readonly authorityLimits = { retryAt: 0 };
@@ -180,6 +182,8 @@ export class Broadcast {
 
   private activate() {
     this.variationScores.stop();
+    this.maia?.stop();
+    this.maia = undefined;
     this.feed?.stop();
     this.feed = undefined;
     this.previousGame?.stop();
@@ -218,7 +222,8 @@ export class Broadcast {
       const key = identity(this.catalogue, game);
       const prior = this.store.latestIdentity(this.selection.epoch);
       if (prior && prior !== key && compatibleIdentity(prior, key)) this.store.adoptIdentity(this.selection.epoch, prior, key);
-      this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority, externalSesseHistory: true });
+      this.maia = new MaiaFeed(game.binding.chapterId, this.options.request ?? fetch, () => this.wallNow());
+      this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority, externalSesseHistory: true, stockfishSettings: () => this.stockfish });
       // G1 saved a verified summary without a move journal. Preserve its timestamped slate
       // at zero delay until the first full authority read can supply the actual board.
       if (!this.feed.delay) {
@@ -279,7 +284,10 @@ export class Broadcast {
     const summary = this.feed?.released.position?.summary ?? this.legacySummary;
     this.previousGame?.tick(now, !this.feed || !this.feed.reading);
     const director = this.live;
-    let live = this.feed && director?.at(this.feed, now);
+    const fens = this.feed?.releasedRecap?.playback.fens;
+    const maia = state === "underway" && fens && !this.feed?.released.interrupted
+      ? this.maia?.at(fens, false, now, this.delay).prediction : undefined;
+    let live = this.feed && director?.at(this.feed, now, maia);
     if (director) {
       for (const row of this.store.dueControls(this.selection.epoch, now)) {
         const { command, value } = JSON.parse(String(row.request));
@@ -287,7 +295,7 @@ export class Broadcast {
           try {
             if ((row.root && row.root !== live?.rootKey) || director.state.held) throw Error("Superseded before release");
             director.control(command, now, value);
-            live = this.feed && director.at(this.feed, now);
+            live = this.feed && director.at(this.feed, now, maia);
             if (command === "profile") this.store.saveProfile(director.state.profile);
             this.store.finishControl(String(row.id), "applied");
           } catch (error) {
@@ -355,7 +363,7 @@ export class Broadcast {
         previous.cues?.panel?.endMs === panel?.endMs && previous.cues?.moveAtMs === moveAtMs &&
         (!cues || Math.floor((previous.cues?.nowMs ?? -1000)/1000) === Math.floor(now/1000)) &&
         Math.floor((previous.live?.thinkMs ?? -1000)/1000) === Math.floor((live?.thinkMs ?? -1000)/1000) &&
-        previous.live?.facts === live?.facts && previous.recap?.white === recap?.white &&
+        previous.live?.maia === live?.maia && previous.live?.facts === live?.facts && previous.recap?.white === recap?.white &&
         previous.live?.scene.instance === live?.scene.instance &&
         previous.live?.scene.frameIndex === live?.scene.frameIndex &&
         Math.ceil((previous.live?.clocks?.whiteMs ?? 0)/1000) === Math.ceil((live?.clocks?.whiteMs ?? 0)/1000) &&
@@ -577,6 +585,8 @@ export class Broadcast {
     this.matchHistory?.stop();
     this.variationScores.stop();
     if (this.live) this.store.saveDirection(this.selection.epoch, this.live.state, this.wallNow());
+    this.maia?.stop();
+    this.maia = undefined;
     this.feed?.stop();
     this.previousGame?.stop();
     if (this.director) this.store.save(this.director.checkpoint());

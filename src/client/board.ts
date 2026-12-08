@@ -76,5 +76,5 @@ export function board(frame: BoardFrame, id: "actual" | "analysis" | "replay"): 
     return `<use href="#${id}-${piece.color}${escape(piece.type)}" transform="translate(${x + 4} ${y + 4}) scale(.92)"/>`;
   }).join("");
   const role = { actual: "Live", analysis: "Hypothetical analysis", replay: "Replay" }[id];
-  return `<svg class="chessboard" data-testid="${id}-board" data-fen="${escape(frame.fen)}" viewBox="0 0 800 800" role="img" aria-label="${role} board after ${escape(frame.moveLabel)}"><defs>${materials(id)}${pieceDefinitions(id)}</defs>${cells}${highlights}${pieces}${coordinates}</svg>`;
+  return `<svg class="chessboard" data-testid="${id}-board" data-fen="${escape(frame.fen)}" viewBox="0 0 800 800" role="img" aria-label="${role} board after ${escape(frame.moveLabel)}"><defs>${materials(id)}${pieceDefinitions(id)}</defs>${cells}${highlights}${pieces}${id === "actual" ? '<g class="prediction-arrows" pointer-events="none"></g>' : ""}${coordinates}</svg>`;
 }

@@ -1,3 +1,4 @@
+import type { MaiaPrediction, MaiaRecap } from "./maia.js";
 import type { LocalAnalysis, StockfishSettings } from "./local-stockfish.js";
 import type { MusicTuning, MusicVisualization, ProgrammeTheme, PulsePalette, PulsePhaseAnchor } from "./themes.js";
 
@@ -156,6 +157,7 @@ export interface OnlyMove {
 export type TablebaseOutcome = "white" | "draw" | "black";
 
 export interface LiveAnalysis {
+  stockfishSource?: "Lichess cloud" | "Local Stockfish";
   tablebase?: TablebaseOutcome;
   onlyMove?: OnlyMove;
   leelaOneMillionWdl?: [number, number, number];
@@ -171,7 +173,7 @@ export interface LiveAnalysis {
   wdl?: [number, number, number];
 }
 
-export type LivePanel = Panel;
+export type LivePanel = Panel | "maia";
 export interface LiveProfile {
   version: 2;
   panels: [LivePanel, number][];
@@ -184,6 +186,7 @@ export interface LiveProfile {
   pressureMs: number;
 }
 export interface LiveDirection {
+  maia?: MaiaPrediction;
   localAnalysis?: LocalAnalysis;
   thinkMs?: number;
   panelWindow?: PanelWindow;
@@ -290,6 +293,7 @@ export interface MatchRecap {
   longestThinks: { gameOrder: number; playerId: string; label: string; elapsedMs: number }[];
   latest?: Pick<FinishedRecap, "white" | "black" | "samples" | "opening"> & {
     game: ProgrammeGame;
+    maia?: MaiaRecap;
     analysis?: PublishedAnalysis;
     result: NonNullable<GameSummary["result"]>;
   };

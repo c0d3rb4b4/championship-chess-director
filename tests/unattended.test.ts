@@ -141,7 +141,7 @@ test("version-one cadence imports and saved director pins migrate to the current
   const { version, ...settings } = defaultProfile;
   const old = { ...settings, version:1, panels:[["search",16000],["numbers",22000],["outcomes",18000],
     ["time",21000],["history",20000],["notation",16000],["comparison",20000]] };
-  const expected = [["numbers",22000],["time",21000],["history",20000],["comparison",20000]];
+  const expected = [["numbers",22000],["time",21000],["history",20000],["comparison",20000],["maia",16000]];
   assert.deepEqual(validateProfile(old).panels,expected);
   const checkpoint = JSON.parse(JSON.stringify({profile:old,panel:"outcomes",pinned:"search"}));
   const resumed = new LiveDirector(1,"game-4",checkpoint);

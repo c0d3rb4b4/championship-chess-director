@@ -851,3 +851,93 @@ p {
   .critical-scroll { display: none; }
   .critical-static { display: block; }
 }
+
+.prediction-legend {
+  position: absolute; inset: 0 0 auto auto; display: flex; align-items: center; justify-content: flex-end;
+  gap: 12px; height: 25px; color: var(--paper, #fff); font: 600 17px/1 var(--display, sans-serif);
+}
+.prediction-legend[hidden] { display: none; }
+.prediction-legend span { display: inline-flex; align-items: baseline; gap: 3px; white-space: nowrap; }
+.prediction-legend i { color: var(--ink); font-style: normal; }
+.prediction-legend b { color: var(--ink); }
+.maia-card, .maia-summary { color: var(--paper, #eff1eb); font-variant-numeric: tabular-nums; }
+.maia-card header p { margin: 0 0 8px; color: #ff998a; font-size: 24px; font-weight: 650; }
+.maia-card header h2 { margin: 0; }
+.maia-choices { padding: 0; margin: 24px 0; list-style: none; }
+.maia-choices li { display: grid; grid-template-columns: 2.8em 1fr 2.8em; align-items: center; gap: 18px; padding: 10px 0; font-size: 38px; }
+.maia-choices strong { text-align: right; }
+.maia-choices li > i { height: 8px; background: #525763; border-radius: 4px; overflow: hidden; }
+.maia-choices li > i > i { display: block; height: 100%; background: #ff998a; }
+.maia-odds { border-top: 1px solid var(--rule, #52606b); padding-top: 18px; }
+.maia-odds h3 { font-size: 24px; margin: 0 0 10px; }
+.maia-outcome-values { display: flex; justify-content: space-between; font-size: 28px; }
+.maia-risk, .maia-summary p { color: var(--quiet, #c5cdd4); font-size: 24px; margin: 14px 0; }
+.maia-summary table { width: 100%; border-collapse: collapse; text-align: right; font-size: 36px; }
+.maia-summary table :is(td,th) { padding: 12px 0; }
+.maia-summary tbody tr { border-top: 1px solid var(--rule, #52606b); }
+.maia-summary th:first-child { text-align: left; }
+.maia-summary td small { font-size: .72em; color: var(--quiet, #c5cdd4); }
+.maia-surprise { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 20px; margin-top: 20px; font-size: 28px; }
+.maia-surprise strong { color: #ff998a; }
+
+#app[data-orientation="portrait"] {
+  .prediction-legend { inset: auto 0 100%; height: 32px; justify-content: center; gap: 14px; padding-bottom: 3px; font-size: 30px; }
+  .mini-actual .prediction-legend { font-size: 25px; gap: 8px; }
+  .mini-actual .prediction-legend b { display: none; }
+  .maia-card header p, .maia-summary p, .maia-odds h3, .maia-risk { font-size: 36px; }
+  .maia-choices li, .maia-summary table { font-size: 48px; }
+  .maia-outcome-values, .maia-surprise { font-size: 40px; }
+}
+
+.maia-outcome-bar { display: flex; height: 12px; margin: 15px 0; overflow: hidden; border-radius: 4px; }
+.maia-outcome-bar i { background: #eff2f5; }
+.maia-outcome-bar i:nth-child(2) { background: #8993a1; }
+.maia-outcome-bar i:nth-child(3) { background: #253447; border: 1px solid #8291a2; }
+.maia-summary .maia-surprise { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 6px 22px; }
+.maia-surprise span { grid-column: 1 / -1; color: var(--quiet, #c5cdd4); }
+.maia-summary .maia-surprise strong { font-size: 1.55em; }
+#app[data-orientation="landscape"] .maia-card {
+  .maia-choices { margin-block: 24px 34px; }
+  .maia-choices li { padding-block: 18px; font-size: 49px; }
+  .maia-odds h3, .maia-risk { font-size: 30px; }
+  .maia-outcome-values { font-size: 35px; }
+}
+#app .match-card[data-card="maia"] {
+  .maia-summary table { margin-block: 20px 28px; }
+  .maia-summary table :is(th,td) { padding-block: 14px; }
+  .maia-summary tbody td b { font-size: 1.28em; }
+}
+
+.prediction-legend .awaiting-pick { opacity: .54; }
+.prediction-legend .awaiting-pick i { color: var(--quiet, #a1a5aa); }
+.maia-comparison {
+  grid-column: 1 / -1; display: grid; grid-template-columns: 1.05fr .95fr 1.4fr;
+  gap: 12px; align-items: center; padding: 14px 28px; border-top: 3px solid #dc9185;
+  background: var(--surface, #202126); color: var(--paper, #eff1eb); font-variant-numeric: tabular-nums;
+}
+.maia-comparison h2 { margin: 0; font: 700 37px/1.1 var(--display, sans-serif); color: #f3ab9d; }
+.maia-comparison small, .maia-comparison dt { font: 500 21px/1.2 var(--display, sans-serif); color: var(--quiet, #c5cdd4); }
+.maia-comparison dl { margin: 0; display: flex; justify-content: space-between; gap: 8px; text-align: center; }
+.maia-comparison dd { margin: 4px 0 0; font: 650 30px/1 var(--display, sans-serif); }
+.maia-pick > div { display: flex; align-items: baseline; gap: 12px; white-space: nowrap; }
+.maia-pick strong { font-size: 39px; line-height: 1.05; }
+.maia-pick b { color: #f3ab9d; font-size: 26px; }
+#app[data-orientation="landscape"] .comparison-panel:has(> .maia-comparison) { grid-auto-rows: max-content; align-content: start; gap: 18px; }
+#app[data-orientation="portrait"] {
+  .maia-comparison { grid-template-columns: 1fr 1fr; gap: 12px 20px; padding: 10px 15px; }
+  .maia-comparison dl { grid-column: 1 / -1; justify-content: space-between; }
+  .maia-comparison dl > div { display: flex; gap: 6px; align-items: baseline; }
+  .maia-comparison :is(small,dt) { font-size: 32px; }
+  .maia-comparison :is(dd,.maia-pick b) { font-size: 36px; }
+  .maia-comparison :is(h2,.maia-pick strong) { font-size: 46px; }
+  .maia-pick { justify-self: end; text-align: right; }
+  .comparison-panel:has(.maia-comparison) { row-gap: 12px; }
+  .comparison-panel:has(.maia-comparison) .paired-engine .wdl {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 18px; padding: 7px 12px;
+  }
+  .comparison-panel:has(.maia-comparison) .paired-engine .wdl-values { flex: 1; display: flex; justify-content: space-between; }
+  .comparison-panel:has(.maia-comparison) .paired-engine .wdl-values > div { display: flex; gap: 5px; align-items: baseline; }
+  .comparison-panel:has(.maia-comparison) .paired-engine .wdl-values :is(span,strong) { font-size: 34px; }
+  .comparison-panel:has(.maia-comparison) .paired-engine .wdl-bar { flex-basis: 100%; height: 6px; }
+  .programme:has(.maia-comparison):has(.local-score, .critical-ticker:not([hidden])) .lead-continuation { display: none; }
+}

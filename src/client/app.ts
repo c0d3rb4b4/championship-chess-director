@@ -1,3 +1,4 @@
+import { maiaComparison, syncBoardPredictions } from "./predictions.js";
 import { createClientId } from "./client-id.js";
 import { isPortrait } from "./orientation.js";
 import { leelaEvaluation, leelaWdlScore } from "./leela-evaluation.js";
@@ -100,8 +101,8 @@ function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, pair
       ? `<div class="pawn-score"><div><span>White eval</span><strong>${e(engine.score)}</strong></div></div>` : "";
   if (portrait) {
     const name = engine.id === "leela" ? "Leela" : "Stockfish";
-    const status = engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status;
-    const rows = engine.candidates.slice(0, 3).map((line, i) => {
+    const status = engine.id === "sesse" && engine.source !== "Sesse" && s.real ? engine.source : engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status;
+    const rows = engine.candidates.slice(0, 2).map((line, i) => {
       const score = line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "Pending";
       const continuation = !paired && (detail || i === 0) ? line.moves.slice(1, detail ? 5 : 3).join(" ") : "";
       return `<tr><th scope="row">${e(line.moves[0])}</th>${paired ? "" : `<td>${e(continuation)}</td>`}<td class="provider-score">${e(score)}</td>${localCell(line.moves[0])}</tr>`;
@@ -114,7 +115,7 @@ function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, pair
       ${rows ? `<table aria-label="${name} candidates">${caption ? `<caption>${caption}</caption>` : ""}${local ? `<thead><tr><th>Move</th>${paired ? "" : "<th>Line</th>"}<th>Eval</th><th>Local SF</th></tr></thead>` : ""}<tbody>${rows}</tbody></table>` : ""}
       ${leadLine && leadLine.length > 1 ? `<p class="lead-continuation">${e(leadLine.join(" "))}</p>` : ""}</section>`;
   }
-  const rows = engine.candidates.slice(0, 3).map((line, i) =>
+  const rows = engine.candidates.slice(0, 2).map((line, i) =>
     `<tr><td>${i + 1}</td><th scope="row">${e(line.moves[0])}</th><td>${e(line.moves.slice(1, 5).join("  "))}</td><td class="provider-score">${e(line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "—")}</td>${localCell(line.moves[0])}</tr>`
   ).join("");
   return `<section class="engine-sheet ${engine.id}">
@@ -158,17 +159,20 @@ function comparisonDetail(s: BoardProgramme) {
 function supportingPanel(s: BoardProgramme): string {
   const real = livePanel(s);
   if (real) return real;
+  if (s.panel !== "comparison") return statisticsPanel(s);
+  const maia = s.real?.live?.maia;
+  const prediction = maia ? maiaComparison(maia) : "";
   const detail = comparisonDetail(s);
-  if (detail) return engineSheet(s, detail, true);
-  if (isPortrait() && s.real && s.panel === "comparison" && s.engines.length === 1) {
+  if (detail) return engineSheet(s, detail, true) + prediction;
+  if (isPortrait() && s.real && s.engines.length === 1) {
     const only = s.engines[0];
-    return engineSheet(s, only) + `<p class="engine-absence">${only.id === "sesse" ? "Leela" : "Stockfish"} · no current line</p>`;
+    return engineSheet(s, only) + prediction + `<p class="engine-absence">${only.id === "sesse" ? "Leela" : "Stockfish"} · no current line</p>`;
   }
   const waiting = s.engines.every(engine => engine.status === "Updating for this position");
-  return s.panel !== "comparison" ? statisticsPanel(s) : waiting
-      ? `<div class="pending-panel"><div class="last-move"><span>Last move</span><strong>${e(s.actual.moveLabel)}</strong></div>
+  return waiting
+      ? prediction || `<div class="pending-panel"><div class="last-move"><span>Last move</span><strong>${e(s.actual.moveLabel)}</strong></div>
            <div class="analysis-status"><span>${s.engines.map(engine => e(engine.name)).join(" / ")}</span><h2>Updating for this position</h2></div></div>`
-      : s.engines.map(engine => engineSheet(s, engine, false, s.engines.length === 2)).join("");
+      : s.engines.map(engine => engineSheet(s, engine, false, s.engines.length === 2)).join("") + prediction;
 }
 function spotlightContents(s: BoardProgramme): string {
   const index = s.scene.frameIndex ?? 0;
@@ -210,7 +214,7 @@ function programme(s: BoardProgramme, support: string, stripContents: string): s
   const spotlight = s.scene.kind === "spotlight";
   return `<main class="programme" ${s.real ? `data-state="underway" data-game-id="${e(s.game.id)}" data-revision="${s.game.revision}" data-panel="${s.panel}"` : ""} data-scene="${s.scene.kind}" data-instance="${s.scene.instance}" data-testid="programme">
     ${programmeHeader(s)}
-    <section class="actual-game ${spotlight ? "mini-actual" : "large-actual"}"><h2 class="board-slug">Live board</h2>
+    <section class="actual-game ${spotlight ? "mini-actual" : "large-actual"}"><h2 class="board-slug">Live board</h2><div class="prediction-legend" aria-label="Predicted moves" hidden></div>
       <div class="players">
         <div class="board-frame"><div class="actual-board-wrap${spotlight ? " mini-board" : ""}">${board(s.actual, "actual")}</div>${boardEvaluation(s)}</div>
         ${isPortrait() ? "" : strip}
@@ -274,7 +278,7 @@ function renderProgramme(s: BoardProgramme): void {
   const strip = matchStripContents(s);
   const key = JSON.stringify([strip, game.rootKey, game.turn, game.white, game.black, game.whiteCountry, game.blackCountry,
     game.opening, game.round, game.event, isPortrait(), comparisonDetail(s)?.id, s.scene.instance, s.scene.frameIndex, s.scene.evaluation, s.panel === "comparison" && s.localAnalysis, s.scene.kind === "spotlight" && s.localAnalysis?.variation,
-    s.thinkMs !== undefined, s.panel === "time" && Math.floor((s.thinkMs ?? 0) / 300000), s.real?.interrupted, s.engines, s.panel,
+    s.thinkMs !== undefined, s.panel === "time" && Math.floor((s.thinkMs ?? 0) / 300000), s.real?.interrupted, s.real?.live?.maia, s.engines, s.panel,
     s.panel !== "comparison" && s.real?.live?.facts, s.panel === "numbers" && s.numbers, s.panel === "time" && s.moveTimes, s.panel === "history" && s.history.map(r => [r.sesse,r.leela,r.rootKey])]);
   if (key !== renderKey) {
     const transition = renderedInstance && renderedInstance !== s.scene.instance;
@@ -331,6 +335,7 @@ function renderProgramme(s: BoardProgramme): void {
     renderedInstance = s.scene.instance;
     renderedSupport = support;
   }
+  syncBoardPredictions(app, s);
   if (s.real) syncCriticalTicker(app, s.real);
   const think = app.querySelector("[data-think-time]");
   if (think) think.textContent = clock(s.thinkMs === undefined ? undefined : Math.floor(s.thinkMs / 1000) * 1000);
@@ -397,7 +402,7 @@ function operatorShell(): void {
             <dt data-real hidden>Scheduled start</dt><dd data-real id="selected-start" hidden>—</dd>
             <dt data-real hidden>Programme delay</dt><dd data-real id="programme-delay" hidden>—</dd>
             <dt data-real hidden>Latest authority read</dt><dd data-real id="latest-read" hidden>—</dd>
-            <dt data-real hidden>Sesse upstream</dt><dd data-real id="sesse-health" hidden>—</dd>
+            <dt data-real hidden>Stockfish source</dt><dd data-real id="sesse-health" hidden>—</dd>
             <dt data-real hidden>Leela upstream</dt><dd data-real id="leela-health" hidden>—</dd>
             <dt data-real hidden>Authority</dt><dd data-real id="authority-status" hidden>—</dd>
           </dl>

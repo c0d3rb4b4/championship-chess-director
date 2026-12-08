@@ -1,3 +1,4 @@
+import { MaiaFeed } from "./providers/maia.js";
 import type { CatalogueGame, GameSummary } from "../shared/catalogue.js";
 import { createHash } from "node:crypto";
 import type { MatchRecap, PublishedAnalysis, PublishedPlayerAnalysis } from "../shared/types.js";
@@ -105,12 +106,13 @@ export class MatchHistory {
   private readonly scope: string;
   private readonly inPriorityOrder: BoundRound[];
   private current?: Recap;
+  private maia?: MaiaFeed;
   private aggregate?: { version: string; snapshot: MatchRecap };
   private display?: { aggregate: MatchRecap; focus?: string; snapshot: MatchRecap };
   private refreshAt = -Infinity;
 
   constructor(private store: Store, private delay: number, private rounds: BoundRound[], private selected?: CatalogueGame,
-      clock: () => number = Date.now, transport: AnalysisTransport = {}, onHistory: (root: number, due: number) => void = () => {}) {
+      private clock: () => number = Date.now, private transport: AnalysisTransport = {}, onHistory: (root: number, due: number) => void = () => {}) {
     this.archives = new ArchiveAnalysis(store, delay, clock, transport.request ?? fetch, onHistory);
     this.players = [rounds[0].game.white, rounds[0].game.black];
     const newestFirst = [...rounds].reverse();
@@ -210,8 +212,13 @@ export class MatchHistory {
     const anchor = current?.recap.finishedAt ?? focus?.finishedAt ?? lastFinished?.finishedAt ??
       this.indexed.values().next().value?.finishedAt;
     const slot = anchor === undefined ? 0 : Math.max(0, Math.floor((now - anchor) / cardMs));
-    if (this.display?.aggregate !== aggregate || this.display.focus !== game?.id || this.display.snapshot.slot !== slot) {
-      const latest = game && focus?.result ? { game: programmeGame(game, null), result: focus.result, ...focus.data.facts, analysis: this.records.get(game.id)?.analysis } : undefined;
+    if (this.maia?.chapter !== game?.binding?.chapterId) {
+      this.maia?.stop();
+      this.maia = game?.binding ? new MaiaFeed(game.binding.chapterId, this.transport.request ?? fetch, this.clock) : undefined;
+    }
+    const maia = focus?.result ? this.maia?.at(focus.data.fens, true, now, this.delay).recap : undefined;
+    if (this.display?.snapshot.latest?.maia !== maia || this.display?.aggregate !== aggregate || this.display.focus !== game?.id || this.display.snapshot.slot !== slot) {
+      const latest = game && focus?.result ? { game: programmeGame(game, null), result: focus.result, ...focus.data.facts, ...(maia && { maia }), analysis: this.records.get(game.id)?.analysis } : undefined;
       this.display = { aggregate, focus: game?.id, snapshot: { ...aggregate, latest, slot,
         scheduledOrders: this.rounds.map(({ game }) => game.order) } };
     }
@@ -227,5 +234,5 @@ export class MatchHistory {
     if (sample?.pawns !== undefined) return whiteScore({ unit: "pawns", value: sample.pawns, bound: undefined });
   }
 
-  stop() { this.archives.stop(); }
+  stop() { this.maia?.stop(); this.archives.stop(); }
 }

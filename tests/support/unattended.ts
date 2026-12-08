@@ -63,8 +63,12 @@ export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThi
   const launch = () => createBroadcastServer({ dbPath, musicDir: join(directory, "music"), cataloguePath, delayMs: delay, pollMs, publicDir: resolve("dist/public"),
     autoSelectGame: false,
     wallNow: () => now,
+    // Replay exactly the named sources on the simulated clock. Real local searches have their own test.
+    searchLocally: async () => undefined,
     request: async input => {
       const url = new URL(String(input));
+      if (url.pathname === "/api/cloud-eval" || url.pathname.startsWith("/api/v1/wch/"))
+        return new Response(null, { status: 404 });
       if (url.pathname === "/api/broadcast/-/-/" + binding.roundId) {
         return Response.json({round:{id:binding.roundId,ongoing:true}, games:[{id:binding.chapterId,status:"*",
           lastMove:board.history({verbose:true}).at(-1)?.lan, fen:board.fen(), thinkTime:coldThinkSeconds,

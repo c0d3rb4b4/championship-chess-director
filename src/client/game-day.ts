@@ -104,7 +104,7 @@ function liveGame(s: RealProgramme, connected: boolean) {
   const playback = recap?.replay;
   const analysis = (["sesse", "leela"] as const).map(id => {
     const a = s.analysis?.[id];
-    return a ? `<section class="live-engine"><h3>${id === "sesse" ? "Stockfish · Sesse" : "Leela · LCZero"}</h3>
+    return a ? `<section class="live-engine"><h3>${id === "sesse" ? "Stockfish · " + e(a.stockfishSource ?? "Sesse") : "Leela · LCZero"}</h3>
       <p>Analysis line <b>${e(a.line.slice(0, 5).join(" "))}</b></p>
       ${a.whiteScore && a.pawns !== undefined ? pawnEstimate(a.pawns, a.whiteScore) : a.whiteScore ? `<p>White evaluation <b>${e(a.whiteScore)}</b></p>` : ""}
       ${a.depth !== undefined ? `<p>Depth <b>${a.depth}</b></p>` : ""}</section>` : "";

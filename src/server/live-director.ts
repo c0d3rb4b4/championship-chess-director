@@ -1,10 +1,11 @@
+import type { MaiaPrediction } from "../shared/maia.js";
 import type { EngineId, LiveDirection, LivePanel, LiveProfile, Scene } from "../shared/types.js";
 import type { GameFeed } from "./game-feed.js";
 import { rootKey, variationFrames } from "./fixtures.js";
 import { ordinaryProfile } from "./statistics.js";
 
 export const defaultProfile: LiveProfile = {
-  version: 2, panels: ordinaryProfile.map(([id, ms]) => [id, ms]),
+  version: 2, panels: [...ordinaryProfile.map(([id, ms]): [LivePanel, number] => [id, ms]), ["maia", 16000]],
   settleMs: 12000, provisionalMs: 30000, longThinkMs: 75_000, cooldownMs: 90_000, maxPlies: 8, plyMs: 2000, pressureMs: 300_000,
 };
 
@@ -14,7 +15,10 @@ export function validateProfile(input: unknown): LiveProfile {
   const legacyIds = ["notation", "outcomes", "search"];
   const migrate = old?.version === 1 && Array.isArray(old.panels) && old.panels.length === 7 &&
     legacyIds.every(id => old.panels!.some(row => Array.isArray(row) && row[0] === id));
-  const p = (migrate ? { ...old, version: 2, panels: old.panels!.filter(row => Array.isArray(row) && !legacyIds.includes(row[0])) } : input) as LiveProfile;
+  let p = (migrate ? { ...old, version: 2, panels: old.panels!.filter(row => Array.isArray(row) && !legacyIds.includes(row[0])) } : input) as LiveProfile;
+  if (p?.version === 2 && Array.isArray(p.panels) && p.panels.length === ordinaryProfile.length &&
+      ordinaryProfile.every(([id]) => p.panels.some(row => Array.isArray(row) && row[0] === id)))
+    p = { ...p, panels: [...p.panels, ["maia", 16000]] };
   const range = (n: unknown, min: number, max: number) => typeof n === "number" && Number.isSafeInteger(n) && n >= min && n <= max;
   if (!p || p.version !== 2 || !Array.isArray(p.panels) || p.panels.length !== defaultProfile.panels.length ||
       !defaultProfile.panels.every(([id]) => p.panels.some(row => Array.isArray(row) && row.length === 2 && row[0] === id && range(row[1], 6000, 120000))) ||
@@ -77,7 +81,7 @@ export class LiveDirector {
     }
   }
 
-  at(feed: GameFeed, now: number): LiveDirection | undefined {
+  at(feed: GameFeed, now: number, maia?: MaiaPrediction): LiveDirection | undefined {
     const { position, analysis = {}, interrupted } = feed.released;
     const s = this.state;
     if (!position?.moves.length || position.summary.result || !feed.facts) {
@@ -109,18 +113,19 @@ export class LiveDirector {
     const minimum = !!clocks && low <= 60000;
     const facts = feed.facts;
     const panels = new Set<LivePanel>(["numbers"]);
-    if (Object.keys(analysis).length) panels.add("comparison");
+    if (maia && !interrupted) panels.add("maia");
+    if (Object.keys(analysis).length || (maia && !interrupted)) panels.add("comparison");
     if (facts.white.timedMoves || facts.black.timedMoves) panels.add("time");
     if (facts.samples.some(row => row.pawns !== undefined || row.mate !== undefined || row.tablebase || row.wdl) ||
-        analysis.sesse?.pawns !== undefined || analysis.sesse?.tablebase || analysis.leela?.wdl)
+        (!analysis.sesse?.stockfishSource && (analysis.sesse?.pawns !== undefined || analysis.sesse?.tablebase)) || analysis.leela?.wdl)
       panels.add("history");
     const emphasis = now < s.emphasizeUntil;
-    const settling = panels.has("comparison") && (now - s.rootAt < s.profile.settleMs || (now - s.rootAt < s.profile.provisionalMs && !Object.values(analysis).some(a => a?.progress?.ready)));
+    const settling = Object.keys(analysis).length > 0 && (now - s.rootAt < s.profile.settleMs || (now - s.rootAt < s.profile.provisionalMs && !Object.values(analysis).some(a => a?.progress?.ready || a?.stockfishSource)));
     const slots = s.profile.panels.filter(([panel]) => panels.has(panel));
     this.available = slots.map(([id]) => id);
     const sources = (["sesse", "leela"] as const).filter(id => {
       const a = analysis[id];
-      return a?.historyVerified && a.progress?.ready && a.line.length >= 2;
+      return a && (a.stockfishSource || (a.historyVerified && a.progress?.ready)) && a.line.length >= 2;
     });
     const safe = clocks?.whiteMs !== undefined && clocks.blackMs !== undefined && position.clockRunning === true && !s.held && !interrupted && low > s.profile.pressureMs && now >= s.quietUntil;
     if (s.spotlight && (!safe || !analysis[s.spotlight.scene.source!] || now >= s.spotlight.until)) this.endSpot(now);
@@ -140,7 +145,7 @@ export class LiveDirector {
       ? Math.max(0, now - position.clockStartedAt) : undefined;
     if (s.spotlight) {
       const spot = s.spotlight;
-      return { rootKey: s.key, panel: s.panel, panelWindow: { startMs: spot.at, endMs: spot.until }, scene: { ...spot.scene, frameIndex: Math.min(spot.scene.frames!.length - 1,
+      return { maia, rootKey: s.key, panel: s.panel, panelWindow: { startMs: spot.at, endMs: spot.until }, scene: { ...spot.scene, frameIndex: Math.min(spot.scene.frames!.length - 1,
         now < spot.at + 2000 ? 0 : 1 + Math.floor((now - spot.at - 2000) / s.profile.plyMs)) }, clocks, thinkMs, facts };
     }
     const basic = panels.has("comparison") ? "comparison" : "numbers";
@@ -163,7 +168,7 @@ export class LiveDirector {
       const endMs = safe && sources.length && featureAt > now ? Math.min(s.panelUntil, featureAt) : s.panelUntil;
       panelWindow = { startMs: s.panelSince || endMs - slots.find(([id]) => id === panel)![1], endMs };
     }
-    return { rootKey: s.key, panel, clocks, thinkMs, facts, panelWindow, scene: { kind, title: panel,
+    return { maia, rootKey: s.key, panel, clocks, thinkMs, facts, panelWindow, scene: { kind, title: panel,
       instance: `${s.key}-${kind}-${panel}` } };
   }
 }

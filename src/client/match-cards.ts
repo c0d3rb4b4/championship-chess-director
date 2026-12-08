@@ -1,3 +1,4 @@
+import { maiaSummary } from "./predictions.js";
 import type { CataloguePlayer } from "../shared/catalogue.js";
 import type { MatchRecap } from "../shared/types.js";
 import { escape as e } from "./board.js";
@@ -5,9 +6,9 @@ import { resultLabel } from "./game-day.js";
 import { numbersPanel, recapEvaluation, recapTime, timeUsed } from "./statistics.js";
 
 type MatchGame = MatchRecap["games"][number];
-type Card = "results" | "accuracy" | "thinks" | "focus" | "numbers" | "time" | "evaluation" | "match-analysis";
+type Card = "results" | "accuracy" | "thinks" | "focus" | "numbers" | "time" | "evaluation" | "match-analysis" | "maia";
 const titles: Record<Card, string> = {
-  results: "Match scorecard", accuracy: "Lichess accuracy", thinks: "Longest thinks",
+  maia: "Maia move calls", results: "Match scorecard", accuracy: "Lichess accuracy", thinks: "Longest thinks",
   "match-analysis": "Match analysis", focus: "Game in focus", numbers: "Game in numbers", time: "Time used", evaluation: "Evaluation history",
 };
 
@@ -18,6 +19,7 @@ export function currentCard(match: MatchRecap): Card {
   const latest = match.latest;
   if (latest) {
     cards.push("focus");
+    if (latest.maia) cards.push("maia");
     if (latest.white.moves + latest.black.moves) cards.push("numbers");
     if (latest.white.timedMoves + latest.black.timedMoves) cards.push("time");
     if (latest.samples.some(s => s.pawns !== undefined || s.mate !== undefined || s.tablebase || s.wdl || s.pgnEvaluation)) cards.push("evaluation");
@@ -129,6 +131,7 @@ export function cardHtml(match: MatchRecap, card: Card) {
   if (card === "results" || card === "accuracy") return header + ledger(match, card === "accuracy");
   if (card === "thinks") return header + longest(match);
   if (card === "match-analysis") return header + matchAnalysis(match);
+  if (card === "maia") return header + maiaSummary(latest!.maia!, shortName(latest!.game.white), shortName(latest!.game.black));
   if (card === "focus") return header + focus(latest!);
 
   const graphic = card === "numbers" ? numbersPanel(latest!.white, latest!.black, latest!.opening, latest!.analysis ?? null) :

@@ -188,11 +188,11 @@ test("portrait detail follows released scene time across reload and yields to a 
   await expect(page.locator(".sesse tbody tr").last().locator("td").first()).not.toBeEmpty();
   await page.reload();
   await send(snapshot);
-  await expect(page.locator(".sesse tbody tr")).toHaveCount(3);
+  await expect(page.locator(".sesse tbody tr")).toHaveCount(2);
   await expect(page.locator(".leela")).toHaveCount(0);
   snapshot = director.advanceTo(17000);
   await send(snapshot);
-  await expect(page.locator(".leela tbody tr")).toHaveCount(3);
+  await expect(page.locator(".leela tbody tr")).toHaveCount(2);
   snapshot = director.command("release-move");
   await send(snapshot);
   await expect(page.getByTestId("actual-board")).toHaveAttribute("data-fen",snapshot.actual.fen);

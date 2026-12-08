@@ -80,7 +80,9 @@ export class GameFeed {
     let analysis = eligible ? this.store.analysisAt(eligible.id, now) : {};
     // Root changes, new sources and invalidations bypass value coalescing.
     const previous = this.released.analysis;
-    if (!changedRoot && previous && Object.keys(previous).join() === Object.keys(analysis).join() && now < this.analysisRefreshAt) {
+    const samePicks = previous && previous.sesse?.line[0] === analysis.sesse?.line[0] &&
+      previous.leela?.line[0] === analysis.leela?.line[0] && previous.sesse?.stockfishSource === analysis.sesse?.stockfishSource;
+    if (!changedRoot && samePicks && Object.keys(previous).join() === Object.keys(analysis).join() && now < this.analysisRefreshAt) {
       analysis = previous;
       this.releaseAt = Math.min(this.releaseAt, this.analysisRefreshAt);
     } else if (Object.keys(analysis).length) this.analysisRefreshAt = now + 500;
@@ -106,11 +108,11 @@ export class GameFeed {
 
   private engine(root: number, source: EngineId, value: LiveAnalysis | null, raw: unknown) {
     if (root !== this.raw?.id || this.lifetime.signal.aborted) return;
-    this.sources[source] = value ? "Matched position" : typeof raw === "string" ? raw : "Awaiting matching analysis";
+    this.sources[source] = value ? value.stockfishSource ?? "Matched position" : typeof raw === "string" ? raw : "Awaiting matching analysis";
     const now = this.clock();
     const prior = this.engineValues[source];
     if (value?.work !== undefined) {
-      const same = prior?.line[0] === value.line[0] && prior.progress && prior.work !== undefined && prior.work <= value.work;
+      const same = prior?.stockfishSource === value.stockfishSource && prior?.line[0] === value.line[0] && prior.progress && prior.work !== undefined && prior.work <= value.work;
       const advance = same && value.work > prior!.work!;
       const firstAt = same ? prior!.progress!.firstAt : now;
       const count = same ? prior!.progress!.count + Number(advance) : 1;

@@ -105,6 +105,7 @@ test("the persisted round and overall recap can be served read-only with the ori
   const open = () => new MatchHistory(store, 2000, rounds, second, () => clock, { request: async input => {
     if (new URL(String(input)).pathname.startsWith("/api/study/"))
       return lichessSummary(score(first, 2, "1-0"), first.binding!.chapterId);
+    if (new URL(String(input)).hostname !== "analysis.sesse.net") return new Response(null, { status: 404 });
     calls++;
     return Response.json({ position: { player_w: names.white, player_b: names.black, fen: position.actual.fen, history: position.moves },
       score_history: { 0: ["cp", 0], 1: ["cp", -200] }, score: ["T", 0] });
