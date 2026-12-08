@@ -1,0 +1,210 @@
+/* The programme renders on fixed HD canvases. These measures scale with the entire feed. */
+#app .programme[data-theme="pulse"] {
+  --display: "Inter", "Segoe UI", Arial, sans-serif;
+  --surface: color-mix(in srgb, var(--theme-dark-card) 72%, var(--ink));
+  --inset: color-mix(in srgb, var(--theme-dark-card) 50%, #07090f);
+  --wash: color-mix(in srgb, var(--theme-secondary) 8%, transparent);
+  --keyline: color-mix(in srgb, var(--theme-secondary) 25%, var(--theme-dark-card));
+  --chart-rule: var(--keyline);
+  font-family: var(--display);
+
+  /* A heavier inset on the destination keeps both squares distinguishable even in Graphite. */
+  [data-move-end="from"] rect:first-child { opacity: .34; }
+  [data-move-end="to"] rect:first-child { opacity: .72; }
+  [data-move-end="to"] rect + rect { stroke-width: 4px; }
+  &[data-pulse-palette="graphite"] {
+    --board-move-fill: #c2d5df;
+    --board-move-stroke: #4b6573;
+  }
+  .programme-header, .recap-mast { border-color: var(--keyline); }
+  .board-slug, .analysis-region h2, .replay-caption .replay-tag {
+    background: var(--inset); color: var(--theme-secondary); box-shadow: inset 5px 0 var(--theme-secondary);
+  }
+  .analysis-region h2 { color: var(--theme-accent); box-shadow: inset 5px 0 var(--theme-accent); }
+  .board-slug, .replay-caption .replay-tag { letter-spacing: .055em; }
+  .recap-game-result, .replay-caption .replay-move { color: var(--paper); }
+  .match-strip { background: var(--inset); border-color: var(--keyline); }
+  .match-points {
+    background: var(--theme-light-card); color: var(--ink); min-width: 1.35em;
+    border-inline-end: 2px solid color-mix(in srgb, var(--ink) 22%, transparent);
+  }
+  .player-card { color: var(--ink); background: var(--theme-light-card); }
+  .score-player[data-side="b"] :is(.match-points, .player-card) { background: var(--theme-dark-card); color: var(--paper); }
+  .score-player[data-side="b"] .match-points { border: 0; border-inline-start: 2px solid var(--keyline); }
+  .match-meta :is(span,b) { color: var(--quiet); }
+  .match-meta strong { color: var(--theme-accent); }
+
+  .engine-sheet { --engine: var(--theme-secondary); }
+  .engine-sheet.leela { --engine: var(--theme-accent); }
+  .engine-sheet header {
+    background: var(--inset); color: var(--paper); box-shadow: none;
+    border-top: 4px solid var(--engine);
+  }
+  .engine-sheet header h2 { color: var(--engine); letter-spacing: -.025em; }
+  .engine-sheet header :is(p, .wdl-values span, .pawn-score span, .leela-eval span) { color: var(--quiet); }
+  .engine-sheet table { font-variant-numeric: tabular-nums; }
+  .engine-sheet tbody tr:first-child { background: var(--wash); }
+  .engine-sheet tbody th, .provider-score { font-weight: 680; }
+  .engine-sheet tbody tr:first-child :is(th,.provider-score) { color: var(--engine); }
+  .engine-sheet .local-score { color: var(--quiet); }
+  .variation-rail header { background: var(--inset); color: var(--paper); }
+  .variation-head h2 { color: var(--theme-accent); }
+  .variation-rail header span { color: var(--quiet); }
+  .variation-rail li.current { background: var(--theme-accent); color: var(--ink); box-shadow: none; }
+  .pending-panel, .last-move { background: var(--surface); color: var(--paper); }
+  .last-move strong, .live-score > strong { color: var(--theme-secondary); }
+  .stat-chart svg { font-family: var(--display); fill: var(--quiet); }
+  .interior-sample { display: none; }
+  .stat-chart svg path[stroke] { stroke-linejoin: round; }
+  .stat-chart[data-scale] [data-time-tip][data-side="1"] line,
+  .stat-chart[data-scale] g[data-last-index]:nth-of-type(2) > path[stroke] { stroke-dasharray: 13 7; }
+  .stat-chart[data-scale] g[data-last-index]:nth-of-type(3) > path[stroke] { stroke-dasharray: 3 7; stroke-linecap: round; }
+  .legend span::before, .time-graphic .recap-time-totals span::before {
+    width: .9em; height: 0; border-top: .16em solid var(--line); background: none;
+  }
+  .legend span:nth-child(2)::before, .time-graphic .recap-time-totals > div + div span::before { border-top-style: dashed; }
+  .legend span:nth-child(3)::before { border-top-style: dotted; }
+  .time-graphic .recap-time-totals > div { --line: var(--chart-first); }
+  .time-graphic .recap-time-totals > div + div { --line: var(--chart-second); }
+  .time-graphic .recap-time-totals { gap: 16px; }
+  .time-graphic .recap-time-totals > div {
+    padding: 8px 14px; border-inline-start: 4px solid var(--line); background: var(--wash);
+  }
+  .think-table :is(td,th) { border-color: var(--keyline); }
+  .think-table td:nth-child(2) { font-weight: 700; }
+  .think-table tbody th { color: var(--quiet); font-weight: 520; }
+  .game-numbers thead th::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .35em; background: var(--paper); }
+  .game-numbers thead th:last-child::before { background: var(--inset); outline: 2px solid var(--quiet); }
+  .game-numbers tbody tr:first-child, .match-analysis-table tbody tr:last-child { background: var(--wash); }
+  .game-numbers tbody :is(td,th), .match-analysis-table :is(th,td) { border-color: var(--keyline); }
+  .game-numbers tbody th, .match-analysis-table tbody th { font-weight: 540; }
+  .game-numbers tbody td, .match-analysis-table tbody td { font-weight: 650; }
+  .match-card { background: var(--surface); border-top-color: var(--theme-accent); }
+  .match-card:has(> :is(.recap-stats,.time-graphic)) { position: relative; }
+  .match-card .card-heading:has(+ :is(.recap-stats,.time-graphic)) {
+    position: absolute; inset: 22px 28px auto auto; margin: 0;
+  }
+  .match-card > :is(.recap-stats,.time-graphic) h2 { margin-top: 0; padding-inline-end: 132px; }
+  .card-heading p { color: var(--theme-secondary); letter-spacing: .065em; }
+  .card-heading h2, .match-card > :is(.recap-stats,.time-graphic) h2 { color: var(--paper); }
+  .game-ledger thead, .match-thinks thead, .match-analysis-table thead { background: var(--inset); color: var(--quiet); }
+  .game-ledger tbody tr:nth-child(odd), .match-thinks tbody tr:nth-child(odd), .think-table tr:nth-child(odd):not(.active-think) { background: var(--wash); }
+  .game-ledger thead th:not(:first-child) { font-weight: 600; }
+  .game-ledger .point[data-result="Win"] { border-radius: .14em; }
+  .game-ledger .missing { color: color-mix(in srgb, var(--quiet) 73%, var(--surface)); }
+  .match-card[data-card="accuracy"] { display: flex; flex-direction: column; }
+  .match-card[data-card="accuracy"] .card-heading { order: -2; }
+  .match-card[data-card="accuracy"] .match-average {
+    order: -1; margin: 0 0 14px; padding: 8px 12px; border: 0; background: var(--inset);
+  }
+  .match-average { border-top: 2px solid var(--keyline); padding-top: 10px; justify-content: space-between; }
+  .focus-result { background: var(--inset); border-inline-start: 5px solid var(--theme-accent); padding: 12px 20px; }
+  .focus-facts div { border-color: var(--keyline); }
+  .next-head p { color: var(--theme-secondary); }
+}
+
+#app[data-orientation="landscape"] .programme[data-theme="pulse"] {
+  .programme-header { align-items: baseline; padding: 0 0 10px; height: 70px; }
+  .event { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 24px; }
+  .event h1 { letter-spacing: -.025em; }
+  .event p { color: var(--quiet); font-size: 26px; }
+  .broadcast-label > strong { color: var(--theme-accent); align-self: center; font-size: 44px; }
+  .board-slug { display: inline-flex; align-items: center; }
+  .match-strip { min-height: 96px; }
+  .player-card { display: grid; align-content: center; justify-items: start; justify-content: stretch; gap: 5px; padding: 7px 14px; }
+  .score-player[data-side="b"] .player-card { justify-items: end; }
+  .match-meta { padding-inline: 16px; }
+  .match-meta :is(b,span) { font-size: .75em; }
+  .match-strip [data-clock] { font-size: 1.36em; }
+  .engine-sheet, .comparison-panel > :is(.stat-panel,.recap-stats,.time-graphic), .variation-rail { background: var(--surface); }
+  .engine-sheet header { min-height: 112px; grid-template-columns: minmax(0, 1fr) 310px 290px; gap: 12px; }
+  .engine-sheet header h2 { font-size: 40px; }
+  .engine-sheet header .wdl-values span { white-space: nowrap; }
+  .engine-sheet.sesse header { grid-template-columns: 1fr minmax(0, 38%); }
+  .engine-sheet.sesse header .pawn-score { grid-column: 2; }
+  .engine-sheet :is(.pawn-score,.leela-eval) > div:first-child { align-items: center; }
+  .engine-sheet header :is(.pawn-score,.leela-eval) strong { font-size: 44px; }
+  .engine-sheet :is(.pawn-bar,.eval-track,.wdl-bar) { height: 11px; border-color: var(--keyline); }
+  .engine-sheet table tbody :is(th,td) { height: 64px; }
+  .engine-sheet tbody tr:first-child td:first-child { box-shadow: inset 4px 0 var(--engine); }
+  .engine-sheet table tr > :first-child { padding-left: 12px; }
+  .engine-sheet table tr > :last-child { padding-right: 8px; }
+  .engine-sheet table tr > :nth-child(3) { color: var(--quiet); white-space: normal; }
+  .engine-sheet table tr > .provider-score { color: var(--paper); }
+  .comparison-panel > :is(.stat-panel,.recap-stats,.time-graphic) { padding: 26px 32px; border-top: 4px solid var(--theme-secondary); }
+  .comparison-panel > :is(.stat-panel,.recap-stats,.time-graphic) h2 {
+    font: 650 54px/1.08 var(--display); letter-spacing: -.035em; padding-bottom: 10px; border: 0;
+  }
+  .live-score, .pending-panel { align-self: center; }
+  .live-score > strong, .last-move strong { margin: 10px 0; font-size: 116px; letter-spacing: -.04em; }
+  .variation-rail ol { grid-template-columns: 1fr; }
+  .variation-rail li { padding-block: 9px; }
+  .recap-event { font-size: 36px; }
+  .replay-caption .replay-tag { border: 0; padding: 7px 14px; }
+  .game-ledger :is(th,td):first-child, .match-thinks :is(th,td):first-child, .match-analysis-table th:first-child { padding-inline-start: 10px; }
+  .game-ledger.accuracy-ledger { font-size: 30px; }
+  .game-ledger .player-col { width: 23%; }
+  .match-card .recap-sub { margin-block: 4px; }
+  .match-card[data-card="time"] .recap-time-totals > div { padding-block: 5px; }
+  .match-card[data-card="time"] .think-table :is(td,th) { padding-block: 3px; }
+  .match-card[data-card="time"] .think-table caption { padding-block: 2px 6px; }
+  .comparison-panel:has(> .engine-sheet:only-child) { align-content: center; grid-auto-rows: max-content; }
+  .comparison-panel > .engine-sheet:only-child { padding-bottom: 18px; }
+  .comparison-panel .game-numbers { align-self: center; padding-block: 28px; }
+  .comparison-panel .game-numbers tbody :is(th,td) { padding-block: 15px; }
+  .game-numbers table tbody th { font-size: 34px; }
+  .game-numbers table tbody td { font-size: 41px; }
+  .match-card .focus-facts div { padding-block: 20px; }
+  .match-card .ledger-note { font-size: 27px; }
+  .match-card .stat-chart svg { max-height: 190px; font-size: 24px; }
+  .match-card .time-graphic .stat-chart svg { max-height: 173px; }
+  .match-card .think-table { font-size: 29px; }
+  .match-card .match-thinks { font-size: 36px; }
+}
+
+#app[data-orientation="portrait"] .programme[data-theme="pulse"] {
+  .programme-header { top: 24px; }
+  .match-strip { inset-inline: 42px; }
+  .match-points { min-width: 1.05em; font-size: .82em; }
+  .player-card { padding-inline: 12px; }
+  .match-meta { padding-inline: .25em; }
+  .score-player .player-name { text-wrap: balance; }
+  .phone-engine { padding: 0; border: 0; }
+  .phone-engine header { padding: 10px 14px; }
+  .phone-engine table { margin-top: 5px; }
+  .phone-engine table :is(td,th) { padding-inline: 8px; }
+  .phone-engine table caption, .lead-continuation { padding-inline: 8px; }
+  .paired-engine { background: transparent; }
+  .paired-engine .wdl { padding: 10px 12px; background: var(--inset); }
+  .paired-engine .outcome-scope { color: var(--theme-accent); }
+  .paired-engine .wdl-values { gap: 8px; }
+  .phone-chart .phone-legend { flex-wrap: wrap; }
+  .phone-chart [data-time-tip][data-side="1"] line { stroke-dasharray: 21 13; }
+  .phone-chart > span { color: var(--quiet); }
+  .comparison-panel .game-numbers table { margin-top: 8px; }
+  .mini-actual .board-slug, .analysis-region h2 { padding: 5px 14px; }
+  .analysis-region h2::before { display: none; }
+  .variation-rail { top: 184px; }
+  .variation-rail header { padding: 10px 14px; }
+  .variation-head { flex-direction: row; flex-wrap: wrap; align-items: baseline; }
+  .variation-head strong { margin-inline-start: auto; }
+  .variation-rail li.current { font-size: var(--primary); }
+  .comparison-panel:has(.pending-panel,.live-score) { top: calc(anchor(--scoreboard bottom) + 26px); }
+  &:has(.pending-panel,.live-score) { --board-side: 860px; --board-left: 136px; }
+  .pending-panel, .comparison-panel > .live-score { padding: 16px 24px; background: var(--inset); }
+  .pending-panel .last-move { padding: 0; background: none; }
+  .live-score > strong { margin-block: 10px; }
+  .match-card .phone-chart svg { max-height: 205px; }
+  .match-card .time-graphic .phone-chart svg { max-height: 178px; }
+  .match-card .time-graphic .recap-time-totals > div { padding-block: 4px; }
+  .match-card .phone-chart .phone-legend { margin-block: 3px; }
+  .match-card .focus-facts div { padding-block: 20px; }
+  .match-card .card-heading h2 { margin-top: 9px; }
+  .match-card .game-ledger :is(th,td) { padding-block: 8px; }
+  .match-card .game-ledger:has(tfoot) :is(th,td) { padding-block: 4px; }
+  .match-card .game-numbers tbody :is(td,th) { padding-block: 8px; }
+  .game-ledger th:first-child, .match-analysis-table th:first-child { padding-left: 10px; }
+  .game-ledger .player-col { width: 22%; }
+  .match-average > div { gap: 10px; }
+  .match-countdown { padding-top: 12px; }
+}
