@@ -117,9 +117,16 @@
   .match-meta :is(b,span) { font-size: .75em; }
   .match-strip [data-clock] { font-size: 1.36em; }
   .engine-sheet, .comparison-panel > :is(.stat-panel,.recap-stats,.time-graphic), .variation-rail { background: var(--surface); }
-  .engine-sheet header { min-height: 112px; grid-template-columns: minmax(0, 1fr) 310px 290px; gap: 12px; }
+  .engine-sheet header { min-height: 112px; gap: 12px; }
   .engine-sheet header h2 { font-size: 40px; }
-  .engine-sheet header .wdl-values span { white-space: nowrap; }
+  .engine-sheet.leela header {
+    grid-template-columns: minmax(0, 1fr) minmax(max-content, 2fr) minmax(max-content, 1.1fr);
+    column-gap: 26px;
+  }
+  .engine-sheet.leela .wdl-values { gap: 14px; }
+  .engine-sheet.leela :is(.wdl-values, .leela-eval) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .engine-sheet.leela :is(.wdl,.leela-eval) { align-self: end; }
+  .engine-sheet.leela .leela-eval > div:first-child { display: grid; justify-content: end; justify-items: end; gap: 4px; }
   .engine-sheet.sesse header { grid-template-columns: 1fr minmax(0, 38%); }
   .engine-sheet.sesse header .pawn-score { grid-column: 2; }
   .engine-sheet :is(.pawn-score,.leela-eval) > div:first-child { align-items: center; }
@@ -177,7 +184,11 @@
   .paired-engine { background: transparent; }
   .paired-engine .wdl { padding: 10px 12px; background: var(--inset); }
   .paired-engine .outcome-scope { color: var(--theme-accent); }
-  .paired-engine .wdl-values { gap: 8px; }
+  .phone-engine .wdl-values { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .phone-engine .wdl-values > div { display: grid; justify-content: center; justify-items: center; gap: 2px; }
+  .phone-engine .wdl-values :is(strong,span) { white-space: nowrap; }
+  .phone-engine .wdl-values strong { font-variant-numeric: tabular-nums; }
+  .paired-engine.leela .leela-eval > div:first-child { gap: 8px; }
   .phone-chart .phone-legend { flex-wrap: wrap; }
   .phone-chart [data-time-tip][data-side="1"] line { stroke-dasharray: 21 13; }
   .phone-chart > span { color: var(--quiet); }
