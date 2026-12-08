@@ -59,7 +59,7 @@ export function board(frame: BoardFrame, id: "actual" | "analysis" | "replay"): 
       const coordinateInk = dark ? "var(--board-on-dark, #f2f5f7)" : "var(--board-on-light, #29363f)";
       cells += `<rect x="${x}" y="${y}" width="100" height="100" fill="url(#${id}-${material})"/>`;
       if (square === frame.from || square === frame.to) {
-        highlights += `<g data-last-move-square="${square}" data-material="${material}">
+        highlights += `<g data-last-move-square="${square}" data-move-end="${square === frame.to ? "to" : "from"}" data-material="${material}">
           <rect x="${x}" y="${y}" width="100" height="100" fill="var(--board-move-fill, ${dark ? "#6f93ae" : "#7194af"})" opacity=".54"/>
           <rect x="${x + 1.5}" y="${y + 1.5}" width="97" height="97" fill="none" stroke="var(--board-move-stroke, ${dark ? "#a5bdd0" : "#526f84"})" stroke-width="2"/>
         </g>`;

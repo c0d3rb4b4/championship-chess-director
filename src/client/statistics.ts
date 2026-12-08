@@ -100,13 +100,14 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
       }
       if ((portrait || scale === "time") && !isolated &&
           i !== endpoint) return "";
-      return `<circle cx="${x(i)}" cy="${y(value)}" r="${portrait ? 8 : Math.max(2, Math.min(6, 220 / labels.length))}"/>`;
+      const interior = previous != null && line.values[i + 1] != null && !line.mates?.[i-1] && !line.mates?.[i+1] && i !== endpoint;
+      return `<circle${interior ? ' class="interior-sample"' : ""} cx="${x(i)}" cy="${y(value)}" r="${portrait ? 8 : Math.max(2, Math.min(6, 220 / labels.length))}"/>`;
     }).join("");
     return `<g data-last-index="${last}" fill="${colours[j]}"><path d="${path}" fill="none" stroke="${colours[j]}" stroke-width="${portrait ? 6 : 4}" ${portrait ? `stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="${["none","21 13","6 13"][j]}"` : ""}/>${pgnPath ? `<path data-pgn-fallback d="${pgnPath}" fill="none" stroke="${colours[j]}" stroke-width="${portrait ? 6 : 4}" stroke-dasharray="9 7"/>` : ""}${dots}</g>`;
   }).join("");
   const axisText = (i: number) => scale === "time" && i > 0 && i + 1 < labels.length ? labels[i].split(/[.…]/)[0] : labels[i];
   const tipX = x(labels.length - 1);
-  const tipMarkup = tip ? `<g data-time-tip data-x="${tipX}" data-base="${tip.base}" data-high="${high}" data-top="${top}" data-bottom="${bottom}">
+  const tipMarkup = tip ? `<g data-time-tip data-side="${tip.side}" data-x="${tipX}" data-base="${tip.base}" data-high="${high}" data-top="${top}" data-bottom="${bottom}">
     ${series[tip.side].values.at(-2) != null ? `<line x1="${x(labels.length - 2)}" y1="${y(tip.base)}" x2="${tipX}" stroke="${colours[tip.side]}" stroke-width="${portrait ? 6 : 4}"/>` : ""}
     <g fill="${colours[tip.side]}"><circle class="think-halo" r="${portrait ? 19 : 13}"/><circle r="${portrait ? 8 : 5}"/></g></g>` : "";
   const outside = values.filter(n => n < low || n > high);
@@ -138,7 +139,7 @@ function chart(labels: string[], series: Series[], unit: string, scale: "pawns" 
       <svg viewBox="0 0 980 ${bottom+(showAxis ? 76 : 20)}" role="img" aria-label="${e(unit)}">${ticks}${lines}${tipMarkup}${axis}</svg>
       ${alerts.length ? `<div>${e(alerts.join(" · "))}</div>` : ""}</div>`;
   }
-  return `<div class="stat-chart"><div class="legend">${series.map((s,i) => `<span style="--line:${colours[i]}">${e(s.name)}</span>`).join("")}</div>
+  return `<div class="stat-chart" data-scale="${scale}"><div class="legend">${series.map((s,i) => `<span style="--line:${colours[i]}">${e(s.name)}</span>`).join("")}</div>
     <svg viewBox="0 0 860 235" role="img" aria-label="${e(unit)}"><text x="20" y="22">${e(unit)}</text>${note}${ticks}${lines}${tipMarkup}
     ${labelIndices.map(i => `<text x="${x(i)}" y="216" text-anchor="middle">${e(axisText(i))}</text>`).join("")}</svg></div>`;
 }

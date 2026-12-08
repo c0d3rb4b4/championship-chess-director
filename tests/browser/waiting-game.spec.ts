@@ -50,10 +50,11 @@ for (const delay of [0, 60_000]) test(`waiting, archived replay and single openi
   const pending: ServerResponse[] = [];
   let archiveReads = 0;
   const upstream = createServer((req, res) => {
-    if (req.url!.includes(live.binding!.roundId)) {
+    const { pathname } = new URL(req.url!, "http://localhost");
+    if (pathname === `/api/broadcast/round/${live.binding!.roundId}.pgn`) {
       pending.push(res);
       res.on("close", () => { const i = pending.indexOf(res); if (i >= 0) pending.splice(i, 1); });
-    } else if (req.url!.includes(archive.binding!.roundId)) {
+    } else if (pathname === `/api/broadcast/round/${archive.binding!.roundId}.pgn`) {
       archiveReads++;
       // Original composed mainline with the Game 3 binding and colours.
       res.end(pgn(archive, "1. Nf3 Nf6 2. Ng1 Ng8", "1/2-1/2"));
