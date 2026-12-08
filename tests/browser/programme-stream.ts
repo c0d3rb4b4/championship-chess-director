@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
-import type { ProgrammeSnapshot } from "../../src/shared/types.js";
+import type { ProgrammeSnapshot, RealProgramme } from "../../src/shared/types.js";
 
-export async function programmeStream(page: Page, initial?: ProgrammeSnapshot) {
+export async function programmeStream(page: Page, initial?: ProgrammeSnapshot | RealProgramme) {
   await page.addInitScript(initialJson => {
     class RehearsalStream extends EventTarget {
       constructor() {
@@ -16,6 +16,6 @@ export async function programmeStream(page: Page, initial?: ProgrammeSnapshot) {
     }
     Object.defineProperty(window, "EventSource", { value: RehearsalStream });
   }, initial && JSON.stringify(initial));
-  return (snapshot: ProgrammeSnapshot) => page.evaluate(detail =>
+  return (snapshot: ProgrammeSnapshot | RealProgramme) => page.evaluate(detail =>
     window.dispatchEvent(new CustomEvent("rehearsal", { detail })), JSON.stringify(snapshot));
 }
