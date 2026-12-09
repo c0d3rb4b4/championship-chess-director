@@ -32,10 +32,12 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   const row={rank:1,depth:16,whiteScore:{unit:"cp",value:15,bound:"exact"},pv:["e2e4"]};
   const line={kind:"line",fence:"1",dispatchId:"dispatch",demandSetRevision:"1",segment,info:row};
   write(line);
-  const q={node,worker:"w",journal:"j",boot:"boot",fence:"1",revision:"1",workerNow:499,receivedThrough:100,
+  const authority={gameIdentity:d.gameIdentity,selectionEpoch:d.selectionEpoch,mainlineRevision:d.mainlineRevision,authorityRootId:d.authorityRootId};
+  const q={authority,purpose:alt.purpose,node,worker:"w",journal:"j",boot:"boot",fence:"1",revision:"1",workerNow:499,receivedThrough:100,
     demandId:alt.id,positionKey:d.position.positionKey};
   assert.equal(db.localResult(q),undefined);
-  assert.equal(db.localResult({...q,demandId:scalar.id})?.seq,"3");
+  const scalarQ={...q,demandId:scalar.id,purpose:scalar.purpose,sceneId:scalar.sceneId};
+  assert.equal(db.localResult(scalarQ)?.seq,"3");
   const second={...row,rank:2,pv:["d2d4"]};
   write({...line,info:second,coherentObservedSet:{iterationCompletion:"unknown",rows:[row,second]}},101);
   assert.equal(db.localResult(q),undefined);
@@ -44,15 +46,17 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   write({...line,fence:"stale",info:{...row,depth:100}});
   write({...line,segment:{...segment,searchId:"next"},info:{...row,depth:4}});
   db.close();db=new ShadowArchive(path,"deployment");
-  const scalarQ={...q,demandId:scalar.id};
+
   assert.equal(db.localResult(scalarQ)?.sample.segment.searchId,"s");
-  for(const patch of [{node:{...node,threads:3}},{positionKey:"other-history"},{workerNow:500},{fence:"old"},{boot:"old"},{receivedThrough:99}])
+  for(const patch of [{sceneId:"wrong"},{authority:{...authority,authorityRootId:3}},{node:{...node,threads:3}},{positionKey:"other-history"},{workerNow:500},{fence:"old"},{boot:"old"},{receivedThrough:99}])
     assert.equal(db.localResult({...scalarQ,...patch}),undefined);
   write({kind:"demands",revision:"2",fence:"1",desired:desired("2",[alt])});
   assert.equal(db.localResult(scalarQ),undefined);
   assert.equal(db.localResult({...scalarQ,revision:"2"}),undefined);
   write({kind:"demands",revision:"3",fence:"1",desired:desired("3",rows.map(r=>({...r,authorityRootId:3})))});
-  const retained=db.localResult({...scalarQ,revision:"3"});
+  assert.equal(db.localResult({...scalarQ,revision:"3"}),undefined);
+  const rebound={...scalarQ,revision:"3",authority:{...authority,authorityRootId:3}};
+  const retained=db.localResult(rebound);
   assert.equal(retained?.lineage.originRevision,"1");
   assert.equal(retained?.lineage.members[0].authorityRootId,3);
   assert.equal(retained?.lineage.firstReceipt,100);
@@ -61,13 +65,13 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   const old=new DatabaseSync(path);
   old.exec("DROP TABLE local_sample_refs; DROP TABLE local_index_checkpoint");old.close();
   db=new ShadowArchive(path,"deployment");
-  assert.equal(db.localResult({...scalarQ,revision:"3"}),undefined);
+  assert.equal(db.localResult(rebound),undefined);
   assert.equal(db.backfillLocalPage(2),2);
   db.close();db=new ShadowArchive(path,"deployment");
   let remaining=0,n;
   do {n=db.backfillLocalPage(2);remaining+=n;} while(n);
   assert.equal(remaining,Number(cursor)-2);
-  assert.deepEqual(db.localResult({...scalarQ,revision:"3"}),retained);
+  assert.deepEqual(db.localResult(rebound),retained);
   assert.equal(db.cursor("w","j"),cursor);
   assert.equal(db.backfillLocalPage(),0);
 });

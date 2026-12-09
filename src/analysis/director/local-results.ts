@@ -8,7 +8,8 @@ import type { Incoming } from "./archive.js";
 
 export type LocalRead = {
   worker: string; journal: string; node: Installation; boot: string; fence: string; revision: string;
-  demandId: string; positionKey: string; workerNow: number; receivedThrough: number;
+  authority: {gameIdentity:string; selectionEpoch:number; mainlineRevision:number; authorityRootId:number};
+  demandId: string; sceneId?:string; purpose:Demand["purpose"]; positionKey: string; workerNow: number; receivedThrough: number;
 };
 export function createLocalIndex(db: DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS local_index_checkpoint(singleton INTEGER PRIMARY KEY CHECK(singleton=1),worker TEXT NOT NULL,journal TEXT NOT NULL,seq TEXT NOT NULL);
@@ -45,8 +46,10 @@ export function localReference(db: DatabaseSync, q: LocalRead) {
   const {desired,revision,fence} = JSON.parse(String(latest.payload));
   if (revision!==q.revision || fence!==q.fence || desired.workerBootId!==q.boot || desired.state!=="running" ||
       desired.resourceProfileId!==profileId(q.node,1,{kind:"infinite"})) return;
-  const d = (desired.demands as (Demand & {jobId:string})[]).find(d=>d.id===q.demandId && d.position.positionKey===q.positionKey);
-  if (!d || (d.expiresAt!==undefined && d.expiresAt<=q.workerNow)) return;
+  const d = (desired.demands as (Demand & LocalRead["authority"] & {jobId:string;sceneId?:string})[]).find(d=>d.id===q.demandId && d.position.positionKey===q.positionKey);
+  if (!d || d.authorityRootId!==q.authority.authorityRootId || d.selectionEpoch!==q.authority.selectionEpoch ||
+      d.gameIdentity!==q.authority.gameIdentity || d.mainlineRevision!==q.authority.mainlineRevision ||
+      d.sceneId!==q.sceneId || d.purpose!==q.purpose || (d.expiresAt!==undefined && d.expiresAt<=q.workerNow)) return;
   const kind = d.multiPv===1?"scalar":"set";
   // Prefer a dedicated scalar. A coalesced automatic scalar can also use the actual
   // two-line search's rank one. Finite comparisons require their exact budget profile.

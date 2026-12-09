@@ -498,6 +498,29 @@ test("director demand thread sends one live job, coalesced children and independ
     runner.set({live:"idle",replay:{root:{...live,moves:["e4","e5"],fen:child.after},scene:"recap",ply:0,fen:DEFAULT_POSITION}});
     await until(s=>s.queue.demands.length===1 && s.queue.demands[0].view?.sample?.segment.positionKey===position({
       variant:"standard",history:"full",startFen:DEFAULT_POSITION,movesUci:[]}).positionKey);
+    // Read a consistent snapshot while the real recorder owns the source archive.
+    // Derive the replay key from the director input independently of the worker PV.
+    const replayRows=(await import("../src/analysis/director/local-needs.js")).demandRows({live:"idle",
+      replay:{root:{...live,moves:["e4","e5"],fen:child.after},scene:"recap",ply:0,fen:DEFAULT_POSITION}});
+    const replay=replayRows[0];
+    const source=new DatabaseSync(archive,{readOnly:true});
+    try {
+      const state=await until(s=>s.queue.demands[0]?.view?.sample &&
+        !!source.prepare("SELECT 1 FROM local_sample_refs WHERE worker=? AND position_key=? AND kind='scalar' LIMIT 1").get(c.workerId,replay.position.positionKey));
+      const copy=join(dir,"archive-snapshot");
+      source.prepare("VACUUM INTO ?").run(copy);
+      const {ShadowArchive}=await import("../src/analysis/director/archive.js");
+      const history=new ShadowArchive(copy,c.coordinatorId);
+      try {
+        const sample=history.localResult({node:cap.profile,worker:c.workerId,journal:c.journalId,
+          boot:cap.workerBootId,fence:state.fence,revision:state.revision,workerNow:state.workerMonotonicMs,
+          receivedThrough:Date.now(),authority:replay,purpose:replay.purpose,sceneId:replay.sceneId,
+          demandId:replay.id,positionKey:replay.position.positionKey});
+        assert.ok(sample?.sample.row.pv.length);
+        assert.equal(sample.sample.segment.positionKey,replay.position.positionKey);
+        assert.notEqual(sample.sample.segment.positionKey,rows.find((d:any)=>d.purpose==="candidate").position.positionKey);
+      } finally {history.close();}
+    } finally {source.close();}
     runner.set({live:"paused"});
     await until(s=>s.queue.demands.length===0 && s.actual.phase==="off" && !s.owner);
     assert.equal(pool.launch(),undefined);
