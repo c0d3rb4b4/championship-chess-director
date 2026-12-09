@@ -10,6 +10,7 @@ export interface ShadowReport {
   configured: boolean;
   enabled: boolean;
   revision: number;
+  releasedSample?: { depth:number; score:import("../analysis/observations.js").Score; firstReceipt:number; eligibleAt:number; search:string; positionKey:string };
   publication: "shadow";
   localExecutionOwner: "legacy" | "native" | "none";
   localRecording?: import("../analysis/director/local-recorder.js").LocalRecording;

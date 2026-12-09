@@ -1,3 +1,4 @@
+import type {DeepProjection,DeepSource,Disposition} from "../analysis/director/projection.js";
 import type {LocalRecording} from "../analysis/director/local-recorder.js";
 import type {LocalConnection} from "../analysis/director/worker-client.js";
 import { Worker } from "node:worker_threads";
@@ -6,6 +7,8 @@ import type { RawTarget } from "../analysis/director/shadow.js";
 
 // One coordinator per director, independent of HTTP subscribers. Neither TLS nor analysis SQLite runs on the programme tick.
 export class ShadowAnalysis {
+  source?: DeepSource;
+  receiveProjection?: (item:DeepProjection)=>Disposition | undefined;
   private worker?: Worker;
   private target?: RawTarget;
   private stopping?: Promise<void>;
@@ -45,7 +48,19 @@ export class ShadowAnalysis {
       this.worker = w;
       w.on("message", (state) => {
         if (this.worker !== w) return;
-        if (state.local) this.localState(state.local);
+        if (state.source) this.source=state.source;
+        else if (state.projections) {
+          const results=[];
+          try {
+            for (const item of state.projections as DeepProjection[]) {
+              const disposition=this.receiveProjection?.(item);
+              if (disposition) results.push({id:item.id,disposition});
+            }
+          } catch {
+            this.status={state:"blocked",reason:"PROJECTION_WRITE_FAILED"};
+          }
+          w.postMessage({op:"settle",results});
+        } else if (state.local) this.localState(state.local);
         else this.status = state;
       });
       w.on("error", () => {
@@ -54,6 +69,7 @@ export class ShadowAnalysis {
       w.on("exit", () => {
         if (this.worker === w) {
           this.localState();
+          this.source=undefined;
           this.worker = undefined;
           this.status = { state: "blocked", reason: "COORDINATOR_EXITED" };
         }
@@ -65,6 +81,7 @@ export class ShadowAnalysis {
   }
   private drain() {
     if (this.stopping) return this.stopping;
+    this.source=undefined;
     const w = this.worker;
     if (!w) {
       this.status = { state: "disabled" };

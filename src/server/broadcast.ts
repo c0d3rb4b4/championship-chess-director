@@ -123,6 +123,9 @@ export class Broadcast {
       store.selectGame(randomUUID(), this.selection.epoch, "real", null);
       this.selection = store.loadSelection();
     }
+    if (options.shadow) options.shadow.receiveProjection = item => store.receiveDeepProjection(item,this.wallNow(),
+      this.current?.mode === "REAL" && this.current.state === "underway" && !this.live?.state.held &&
+      this.feed?.releasedRootId === item.binding.authorityRootId && this.feed.status === "verified");
     this.options.shadow?.enable(store.shadowEnabled());
     this.activate();
     if (!options.startInDemo && options.autoSelectGame !== false) void this.selectOnStartup().catch(error => {
@@ -514,7 +517,13 @@ export class Broadcast {
   }
 
   shadowReport(): ShadowReport {
-    return {version:1,configured:!!this.options.shadow,enabled:this.store.shadowEnabled(),revision:this.store.shadowRevision(),
+    const source=this.options.shadow?.source, root=this.feed?.releasedRootId;
+    const saved=source && root && this.current?.mode==="REAL" && this.current.state==="underway" &&
+      !this.live?.state.held && this.feed?.status==="verified" && !this.feed.released.interrupted
+      ? this.store.retainedDeep(this.selection.epoch,root,this.wallNow(),source) : undefined;
+    return {...(saved && {releasedSample:{depth:saved.row.depth,score:saved.row.whiteScore,
+      firstReceipt:saved.firstReceipt,eligibleAt:saved.eligibleAt,search:saved.search,positionKey:saved.binding.positionKey}}),
+      version:1,configured:!!this.options.shadow,enabled:this.store.shadowEnabled(),revision:this.store.shadowRevision(),
       publication:"shadow",localRecording:this.options.shadow?.localStatus,localExecutionOwner:this.store.localExecution().owner,deep:this.options.shadow?.status ?? {state:"disabled"}};
   }
   setShadow(id: string, epoch: number, enabled: unknown, revision?: number) {

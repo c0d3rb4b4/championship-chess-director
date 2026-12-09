@@ -92,7 +92,7 @@ export class ShadowCoordinator {
   set(raw: RawTarget) {
     try {
       const next = validatedTarget(raw);
-      if (typeof next !== "string") this.archive.bind(next.binding);
+      if (typeof next !== "string" && typeof raw !== "string") this.archive.bind(next.binding,digest([raw.startFen,raw.moves,raw.fen]));
       this.target = next;
     } catch {
       this.target = "paused";

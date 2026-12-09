@@ -20,6 +20,7 @@ for (const width of [360, 1440])
             revision,
             publication: "shadow",
             localExecutionOwner: "legacy",
+            releasedSample: enabled ? {depth:31,score:{unit:"cp",value:42,bound:"exact"}} : undefined,
             deep: enabled
               ? {
                   state: "recording",
@@ -53,6 +54,7 @@ for (const width of [360, 1440])
     await expect(panel).toContainText("Connected · alternate route");
     await expect(panel).toContainText("Searching · depth 23");
     await expect(panel).toContainText("1874");
+    await expect(panel).toContainText("Cached · White +0.42 · depth 31");
     const box = await panel.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);

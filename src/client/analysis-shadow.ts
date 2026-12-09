@@ -5,7 +5,8 @@ export const shadowPanel = `<section class="shadow-panel" id="shadow-panel" hidd
   <header><span class="shadow-eyebrow">OFF AIR</span><h2 id="shadow-title">Compute Mac analysis</h2></header>
   <p>Record a deep Stockfish search in the background. Programme evaluations and local scoring stay unchanged.</p>
   <dl><dt>Connection</dt><dd data-shadow="connection"></dd><dt>Engine</dt><dd data-shadow="engine"></dd>
-  <dt>Allocation</dt><dd data-shadow="allocation"></dd><dt>Last stored event</dt><dd data-shadow="cursor"></dd></dl>
+  <dt>Allocation</dt><dd data-shadow="allocation"></dd><dt>Last stored event</dt><dd data-shadow="cursor"></dd>
+  <dt>Released board</dt><dd data-shadow="released"></dd></dl>
   <button type="button" data-shadow-action>Enable shadow analysis</button></section>`;
 
 const labels = {
@@ -44,6 +45,10 @@ export function showShadow(app: HTMLElement, report: ShadowReport | undefined, r
       : "No current reading",
   );
   set("allocation", e ? e.threads + " thread" + (e.threads === 1 ? "" : "s") + " · " + e.hashMiB + " MiB" : "—");
+  const saved=report.releasedSample;
+  const score=saved && (saved.score.unit==="mate" ? "Mate "+saved.score.value :
+    (saved.score.value>0 ? "+" : "")+(saved.score.value/100).toFixed(2));
+  set("released",saved ? `Cached · White ${score} · depth ${saved.depth}` : "No eligible sample");
   set("cursor", d.cursor ?? "—");
   button.textContent = report.enabled ? "Disable shadow analysis" : "Enable shadow analysis";
 }

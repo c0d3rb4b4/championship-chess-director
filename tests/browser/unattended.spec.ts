@@ -136,9 +136,24 @@ for (const delay of [0,60000]) test(`all released in-play graphics yield on both
   const expected = new Chess(); ["e4","e5","Nf3"].forEach(m => expected.move(m));
   const records = [];
   try {
+    await pages[0].addInitScript(() => {
+      const animate=Element.prototype.animate;
+      Element.prototype.animate=function(...args) {
+        const animation=animate.apply(this,args);
+        if (this.matches(".actual-game") && document.documentElement.hasAttribute("data-probe-transition")) {
+          animation.playbackRate=0.01;
+        }
+        return animation;
+      };
+    });
     await Promise.all(pages.map((p,i)=>p.goto(app.base+(i === 2 ? "/programmevertical" : "/programme"))));
     let start = 0;
     for (const [label, moveAt] of interruptions) {
+      // Keep the transition in flight on the landscape probe until the move arrives.
+      // Other outputs (including the recorded page) run at their normal playback rate.
+      await pages[0].evaluate(probe => {
+        document.documentElement.toggleAttribute("data-probe-transition",probe);
+      },label==="entrance" || label==="exit");
       const reduced = !!delay && label === "PV step";
       await pages[1].emulateMedia({reducedMotion: reduced ? "reduce" : "no-preference"});
       app.score(["e4"]); await app.tick(start);
@@ -182,6 +197,7 @@ for (const delay of [0,60000]) test(`all released in-play graphics yield on both
         });
         observer.observe(main.parentElement!,{attributes:true,subtree:true,childList:true});
       },expected.fen())));
+      await pages[0].evaluate(()=>document.documentElement.removeAttribute("data-probe-transition"));
       if (!delay) app.score(["e4","e5","Nf3"]);
       const release = Date.now(); await app.tick(root+eligible);
       const paints = await Promise.all(views.map(async v => {

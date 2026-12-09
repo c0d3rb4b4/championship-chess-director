@@ -17,7 +17,8 @@ class Socket extends EventTarget {
 
 // Only the upstream transports and wall clock are replaced. Every output passes through the
 // normal decoder, journal, selector, director, HTTP server and SSE fanout.
-export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThinkSeconds?: number, catalogue = loadCatalogue()) {
+export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThinkSeconds?: number, catalogue = loadCatalogue(),
+  shadow?: import("../../src/server/shadow-analysis.js").ShadowAnalysis) {
   const directory = await mkdtemp(join(tmpdir(), "unattended-"));
   const game = catalogue.games[0], binding = game.binding!;
   catalogue.games = [game, { ...catalogue.games[1], binding: null }];
@@ -60,7 +61,7 @@ export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThi
     status = 200;
   }
   score(["e4"]);
-  const launch = () => createBroadcastServer({ dbPath, musicDir: join(directory, "music"), cataloguePath, delayMs: delay, pollMs, publicDir: resolve("dist/public"),
+  const launch = () => createBroadcastServer({ dbPath, shadow, musicDir: join(directory, "music"), cataloguePath, delayMs: delay, pollMs, publicDir: resolve("dist/public"),
     autoSelectGame: false,
     wallNow: () => now,
     // Replay exactly the named sources on the simulated clock. Real local searches have their own test.

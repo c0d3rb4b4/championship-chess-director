@@ -36,3 +36,27 @@ For a native director, set `ANALYSIS_SHADOW_CONFIG` to the installed JSON path a
 - `GET /api/operator/analysis` returns a sanitized version-one status with desired state, current route, recorded-through cursor and sampled engine telemetry. `POST /api/operator/analysis/doctor` accepts only `{}` under the existing operator-origin rules. It probes the installed routes concurrently from the director runtime without opening the archive, acquiring a lease, starting a search, or changing services. Ordinary status reads never initiate probes.
 
 The [progress record](ANALYSIS_CLUSTER_PROGRESS.md) identifies the remaining ownership and publication work. The local worker on the broadcast Mac has a [separate demand-set contract](ANALYSIS_LOCAL_QUEUE.md).
+
+## Released-board diagnostic
+
+The operator panel and status API can show one cached deep score for the released board.
+Current engine depth describes the active search segment. Cached depth describes the
+strongest eligible exact observation retained for that authority anchor. Their depths
+can differ. The optional `releasedSample` uses a White-relative centipawn or mate
+score and carries the original receipt, eligibility time, search ID and position key.
+HOLD, refill, unverified authority and a released correction suppress the read.
+Neither programme orientation consumes these shadow records.
+
+The archive commits exact rank-one observations, their outbox requests and replay cursor
+together. It matches the configured deep worker, journal, profile, assignment revision,
+fence, history and authority binding. Before dispatch, the deepest observation in each
+500 ms receipt bucket wins. A dispatched item is immutable. Clock-only anchors can
+rebind retained evidence without changing its original receipt or search ID. At most
+eight eligible requests cross to the broadcaster per half second. It rechecks the
+released history and commits the feed event and its deduplication receipt together.
+Retries recover the prior decision. Superseded items have no feed event. Existing
+archive observations from before the upgrade remain history without automatic backfill.
+
+Broadcast DB schema 5 is a one-way migration. Stage it off air with a consistent
+backup of both databases before upgrading. A previous binary needs its matching
+backup to roll back. No native source is enabled for viewers by this migration.

@@ -2,6 +2,10 @@ import { statSync, statfsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { counter, digest, integer } from "../contracts.js";
 
+import {exactSample} from "../local-queue.js";
+import type {EngineEvent} from "../engine.js";
+import {projectionId, type DeepProjection, type Disposition} from "./projection.js";
+
 export interface Incoming {
   workerId: string;
   journalId: string;
@@ -26,6 +30,7 @@ export class ShadowArchive {
     private readonly path: string,
     coordinatorId: string,
     private readonly quotaMiB = 20480,
+    private readonly deep?: {workerId:string; journalId:string; analysisProfileId:string},
   ) {
     integer(quotaMiB, 1, 1024 * 1024, "archive quota MiB");
     this.lock = new DatabaseSync(path + ".lock");
@@ -54,6 +59,17 @@ export class ShadowArchive {
         CREATE INDEX IF NOT EXISTS observations_demand_revision ON observations(worker,journal,json_extract(payload,'$.revision'))
           WHERE json_extract(payload,'$.kind')='demands';
         CREATE TABLE IF NOT EXISTS bindings(epoch INTEGER, root INTEGER, payload TEXT NOT NULL, PRIMARY KEY(epoch,root));
+        CREATE INDEX IF NOT EXISTS observations_assignment ON observations(worker,journal,json_extract(payload,'$.revision'))
+          WHERE json_extract(payload,'$.kind')='assign';
+        CREATE TABLE IF NOT EXISTS binding_history(epoch INTEGER,root INTEGER,witness TEXT NOT NULL,PRIMARY KEY(epoch,root));
+        CREATE INDEX IF NOT EXISTS bindings_position ON bindings(epoch,json_extract(payload,'$.positionKey'),root);
+        CREATE TABLE IF NOT EXISTS deep_retained(worker TEXT,journal TEXT,profile TEXT,scope TEXT,position_key TEXT,
+          depth INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(worker,journal,profile,scope,position_key));
+        CREATE TABLE IF NOT EXISTS analysis_projection_outbox(id TEXT PRIMARY KEY, worker TEXT NOT NULL, journal TEXT NOT NULL,
+          profile TEXT NOT NULL, epoch INTEGER NOT NULL, root INTEGER NOT NULL, bucket INTEGER NOT NULL, eligible INTEGER NOT NULL,
+          payload TEXT NOT NULL, dispatched INTEGER NOT NULL DEFAULT 0, disposition TEXT CHECK(disposition IN ('accepted','superseded')),
+          UNIQUE(worker,journal,profile,epoch,root,bucket));
+        CREATE INDEX IF NOT EXISTS projection_due ON analysis_projection_outbox(eligible) WHERE disposition IS NULL;
         CREATE TABLE IF NOT EXISTS gaps(worker TEXT, journal TEXT, cursor TEXT, reason TEXT, observed INTEGER,
           details TEXT NOT NULL, PRIMARY KEY(worker,journal,cursor,reason));
         PRAGMA user_version=1;`);
@@ -88,17 +104,40 @@ export class ShadowArchive {
       throw Error("HISTORY_GAP");
     }
   }
-  bind(binding: Binding) {
-    const encoded = JSON.stringify(binding);
-    this.db
-      .prepare("INSERT OR IGNORE INTO bindings VALUES(?,?,?)")
-      .run(binding.selectionEpoch, binding.authorityRootId, encoded);
-    if (
+  bind(binding: Binding, witness?:string) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const encoded = JSON.stringify(binding);
       this.db
-        .prepare("SELECT payload FROM bindings WHERE epoch=? AND root=?")
-        .get(binding.selectionEpoch, binding.authorityRootId)?.payload !== encoded
-    )
-      throw Error("AUTHORITY_BINDING_CONFLICT");
+        .prepare("INSERT OR IGNORE INTO bindings VALUES(?,?,?)")
+        .run(binding.selectionEpoch, binding.authorityRootId, encoded);
+      if (
+        this.db
+          .prepare("SELECT payload FROM bindings WHERE epoch=? AND root=?")
+          .get(binding.selectionEpoch, binding.authorityRootId)?.payload !== encoded
+      )
+        throw Error("AUTHORITY_BINDING_CONFLICT");
+      if (witness) {
+        this.db.prepare("INSERT OR IGNORE INTO binding_history VALUES(?,?,?)").run(binding.selectionEpoch,binding.authorityRootId,witness);
+        if (this.db.prepare("SELECT witness FROM binding_history WHERE epoch=? AND root=?").get(binding.selectionEpoch,binding.authorityRootId)?.witness !== witness)
+          throw Error("AUTHORITY_BINDING_CONFLICT");
+      }
+      if (this.deep && witness) {
+        const {workerId,journalId,analysisProfileId}=this.deep;
+        const saved=this.db.prepare(`SELECT payload FROM deep_retained WHERE worker=? AND journal=? AND profile=? AND scope=? AND position_key=?`)
+          .get(workerId,journalId,analysisProfileId,digest([binding.gameIdentity,binding.selectionEpoch,binding.mainlineRevision]),binding.positionKey);
+        if (saved) {
+          const prior:DeepProjection=JSON.parse(String(saved.payload));
+          if (prior.witness===witness && binding.authorityRootId>prior.binding.authorityRootId)
+            this.queueProjection({...prior,binding,id:projectionId(workerId,journalId,prior.seq,binding,analysisProfileId),
+              eligibleAt:Math.max(binding.authorityEligibleAt,prior.firstReceipt+binding.delayMs)});
+        }
+      }
+      this.db.exec("COMMIT");
+    } catch(e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
   }
   ingest(worker: string, journal: string, rows: { entry: Incoming; receipt: number }[]) {
     if (this.pressured()) throw Error("ARCHIVE_PRESSURE");
@@ -140,6 +179,8 @@ export class ShadowArchive {
             field("positionKey"),
             field("analysisProfileId"),
           );
+        if (worker === this.deep?.workerId && journal === this.deep.journalId)
+          this.enqueueDeep(entry, receipt, this.deep.analysisProfileId);
         cursor = seq;
       }
       this.db.prepare("INSERT OR REPLACE INTO streams VALUES(?,?,?)").run(worker, journal, cursor.toString());
@@ -157,6 +198,65 @@ export class ShadowArchive {
       throw e;
     }
     return cursor.toString();
+  }
+  private enqueueDeep(entry: Incoming, firstReceipt:number, profile:string) {
+    const e = entry.event;
+    if (e.kind !== "line" || e.diagnostic || typeof e.assignmentRevision !== "string" || typeof e.fence !== "string") return;
+    const line = e as unknown as Extract<EngineEvent,{kind:"line"}>, seg = line.segment;
+    if (!seg || seg.jobId !== "deep" || seg.multiPv !== 1 || seg.analysisProfileId !== profile ||
+        !seg.engineGeneration || !seg.searchId) return;
+    const sample = exactSample(line);
+    if (!sample) return;
+    const assignment = this.db.prepare(`SELECT payload FROM observations WHERE worker=? AND journal=?
+      AND json_extract(payload,'$.kind')='assign' AND json_extract(payload,'$.revision')=?`)
+      .get(entry.workerId,entry.journalId,e.assignmentRevision);
+    if (!assignment) return;
+    const {desired:d,fence} = JSON.parse(String(assignment.payload));
+    if (fence !== e.fence || d?.role !== "deep" || d.state !== "running" || d.analysisProfileId !== profile ||
+        d.position?.positionKey !== seg.positionKey || digest([d.gameIdentity,d.selectionEpoch,d.mainlineRevision]) !== seg.binding) return;
+    const origin = this.db.prepare("SELECT payload FROM bindings WHERE epoch=? AND root=?").get(d.selectionEpoch,d.authorityRootId);
+    if (!origin) return;
+    const original:Binding = JSON.parse(String(origin.payload));
+    if (original.gameIdentity !== d.gameIdentity || original.mainlineRevision !== d.mainlineRevision ||
+        original.positionKey !== seg.positionKey) return;
+    const latest = this.db.prepare(`SELECT payload FROM bindings WHERE epoch=? AND json_extract(payload,'$.positionKey')=?
+      AND root>=? AND json_extract(payload,'$.mainlineRevision')=? AND json_extract(payload,'$.gameIdentity')=?
+      ORDER BY root DESC LIMIT 1`).get(d.selectionEpoch,seg.positionKey,d.authorityRootId,d.mainlineRevision,d.gameIdentity)!;
+    const binding:Binding = JSON.parse(String(latest.payload));
+    const witness=this.db.prepare("SELECT witness FROM binding_history WHERE epoch=? AND root=?").get(binding.selectionEpoch,binding.authorityRootId)?.witness;
+    if (typeof witness !== "string") return;
+    const {workerId:worker,journalId:journal,eventSeq:seq} = entry;
+    const eligibleAt = Math.max(binding.authorityEligibleAt,firstReceipt + binding.delayMs);
+    const item:DeepProjection = {id:projectionId(worker,journal,seq,binding,profile),worker,journal,seq,binding,profile,witness,
+      generation:seg.engineGeneration,search:seg.searchId,firstReceipt,eligibleAt,row:sample.row};
+    this.db.prepare(`INSERT INTO deep_retained VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(worker,journal,profile,scope,position_key) DO UPDATE SET depth=excluded.depth,payload=excluded.payload
+      WHERE excluded.depth>=deep_retained.depth`).run(worker,journal,profile,seg.binding,seg.positionKey,item.row.depth,JSON.stringify(item));
+    this.queueProjection(item);
+  }
+  private queueProjection(item:DeepProjection) {
+    const {worker,journal,profile,binding,eligibleAt,firstReceipt}=item;
+    // Preserve every observation above. Only the feed copy is rate-limited per binding.
+    this.db.prepare(`INSERT INTO analysis_projection_outbox VALUES(?,?,?,?,?,?,?,?,?,0,NULL)
+      ON CONFLICT(worker,journal,profile,epoch,root,bucket) DO UPDATE SET
+        id=excluded.id,eligible=excluded.eligible,payload=excluded.payload
+      WHERE dispatched=0 AND json_extract(excluded.payload,'$.row.depth')>=json_extract(payload,'$.row.depth')`)
+      .run(item.id,worker,journal,profile,binding.selectionEpoch,binding.authorityRootId,Math.floor(firstReceipt/500),
+        eligibleAt,JSON.stringify(item));
+  }
+  dueProjections(now:number): DeepProjection[] {
+    if (!this.deep) return [];
+    // Freeze these exact IDs before posting them across threads. Later observations may
+    // improve an unsent bucket, but cannot replace a message awaiting its commit receipt.
+    const items:DeepProjection[]=this.db.prepare(`SELECT payload FROM analysis_projection_outbox WHERE disposition IS NULL AND eligible<=?
+      AND worker=? AND journal=? AND profile=? ORDER BY eligible,rowid LIMIT 8`)
+      .all(now,this.deep.workerId,this.deep.journalId,this.deep.analysisProfileId).map(r=>JSON.parse(String(r.payload)));
+    if (items.length) this.db.prepare(`UPDATE analysis_projection_outbox SET dispatched=1
+      WHERE dispatched=0 AND id IN (SELECT value FROM json_each(?))`).run(JSON.stringify(items.map(item=>item.id)));
+    return items;
+  }
+  settleProjection(id:string, disposition:Disposition) {
+    this.db.prepare("UPDATE analysis_projection_outbox SET disposition=? WHERE id=? AND disposition IS NULL").run(disposition,id);
   }
   // Historical membership only. Release eligibility, expiry, delay and HOLD are separate publication checks.
   localLineage(worker: string, journal: string, seq: string, membershipRevision: string) {

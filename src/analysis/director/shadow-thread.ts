@@ -12,7 +12,8 @@ if (workerData.op === "doctor") {
   port.postMessage({ version: 1, runtime: "director", routes: await probeRoutes(config) });
   port.close();
 } else {
-  const archive = new ShadowArchive(config.archive, config.coordinatorId, config.quotaMiB);
+  const archive = new ShadowArchive(config.archive, config.coordinatorId, config.quotaMiB, config);
+  port.postMessage({source:{worker:config.workerId,journal:config.journalId,profile:config.analysisProfileId}});
   const coordinator = new ShadowCoordinator(config, archive, (state) => port.postMessage(state));
   const stop = new AbortController();
   const local = workerData.local && localConnection(workerData.local);
@@ -21,9 +22,21 @@ if (workerData.op === "doctor") {
         port.postMessage({local:{state:"blocked",worker:local.workerId,journal:local.journalId,path:0,reason:"RECORDING_FAILED"}}))
     : undefined;
   if (local && !recording) port.postMessage({local:{state:"blocked",worker:local.workerId,journal:local.journalId,path:0,reason:"WORKER_IDENTITY"}});
+  // Only one bounded batch crosses the thread boundary at a time. An unacknowledged
+  // batch stays in SQLite if either side dies, including after a broadcaster commit.
+  let inflight = false;
+  const delivery = setInterval(() => {
+    if (inflight) return;
+    const items = archive.dueProjections(Date.now());
+    if (items.length) { inflight=true; port.postMessage({projections:items}); }
+  },500);
   port.on("message", async (msg) => {
     if (msg.op === "set") coordinator.set(msg.target);
-    else if (msg.op === "close") {
+    else if (msg.op === "settle") {
+      for (const {id,disposition} of msg.results) archive.settleProjection(id,disposition);
+      inflight=false;
+    } else if (msg.op === "close") {
+      clearInterval(delivery);
       try {
         stop.abort();
         await Promise.all([coordinator.close(), recording]);

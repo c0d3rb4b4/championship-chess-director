@@ -1,3 +1,5 @@
+import {digest} from "../analysis/contracts.js";
+import {projectionId,type DeepProjection,type DeepSource,type Disposition} from "../analysis/director/projection.js";
 import { defaultStockfish, isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { HistoryPoint } from "./providers/score-history.js";
@@ -68,7 +70,11 @@ export class Store {
       this.db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL");
       this.transaction(() => {
         const version = this.statement("PRAGMA user_version").get()!.user_version;
-        if (version === 4) return;
+        if (version === 5) return;
+        const migrateProjections = () => this.db.exec(`
+          CREATE TABLE deep_projection_receipts(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, event_id INTEGER UNIQUE);
+          PRAGMA user_version=5;`);
+        if (version === 4) { migrateProjections(); return; }
         const migrateOwner = () => this.db.exec(`
           CREATE TABLE local_execution (
             singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL,
@@ -80,7 +86,7 @@ export class Store {
           INSERT INTO local_execution VALUES (1,0,'legacy',NULL,NULL,NULL,NULL);
           PRAGMA user_version=4;
         `);
-        if (version === 3) { migrateOwner(); return; }
+        if (version === 3) { migrateOwner(); migrateProjections(); return; }
         if (version === 0) {
           // Version zero is either a fresh install or the original rehearsal-only database.
           this.db.exec(`
@@ -121,9 +127,12 @@ export class Store {
           CREATE INDEX schedule_game ON schedule_updates(game, id);
           PRAGMA user_version = 3;
         `);
-        migrateOwner();
+        migrateOwner(); migrateProjections();
       });
       this.db.exec(`
+        CREATE INDEX IF NOT EXISTS shadow_deep_reads ON feed_events(epoch,root,json_extract(payload,'$.worker'),
+          json_extract(payload,'$.journal'),json_extract(payload,'$.profile'),json_extract(payload,'$.row.depth') DESC,id DESC)
+          WHERE source='native-deep-shadow';
         CREATE TABLE IF NOT EXISTS recap_rounds (
           root INTEGER NOT NULL, delay_ms INTEGER NOT NULL, cursor INTEGER NOT NULL, as_of INTEGER NOT NULL,
           payload TEXT NOT NULL, PRIMARY KEY(root, delay_ms)
@@ -250,6 +259,51 @@ export class Store {
     return Number(this.statement(`INSERT INTO feed_events
       (epoch, identity, source, root, received_ms, eligible_ms, raw, payload)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(epoch, identity, source, root, received, eligible, raw, JSON.stringify(source === "history" ? { version: 2, points: payload } : payload)).lastInsertRowid);
+  }
+
+  /** Stage a deep observation in its own feed namespace. Audience selectors exclude it. */
+  receiveDeepProjection(item:DeepProjection, now:number, released:boolean): Disposition | undefined {
+    const b=item.binding;
+    if (projectionId(item.worker,item.journal,item.seq,b,item.profile)!==item.id) throw Error("INVALID_PROJECTION");
+    return this.transaction(() => {
+      const fingerprint=digest([item]);
+      const old=this.statement("SELECT fingerprint,event_id FROM deep_projection_receipts WHERE id=?").get(item.id);
+      if (old) {
+        if (old.fingerprint!==fingerprint) throw Error("PROJECTION_CONFLICT");
+        return old.event_id===null ? "superseded" : "accepted";
+      }
+      const root=this.statement(`SELECT identity,eligible_ms FROM feed_events WHERE id=? AND epoch=? AND source='authority'`)
+        .get(b.authorityRootId,b.selectionEpoch);
+      const delay=this.statement("SELECT delay_ms FROM feed_sessions WHERE epoch=?").get(b.selectionEpoch)?.delay_ms;
+      const selection=this.loadSelection();
+      let eventId:number|null=null;
+      if (selection.mode==="real" && selection.epoch===b.selectionEpoch && root && delay===b.delayMs &&
+          root.eligible_ms===b.authorityEligibleAt && digest([root.identity])===b.gameIdentity &&
+          item.eligibleAt===Math.max(b.authorityEligibleAt,item.firstReceipt+b.delayMs)) {
+        if (now<item.eligibleAt) return;
+        const authority=this.authorityAt(b.selectionEpoch,String(root.identity),now), p=authority?.state.position;
+        if (authority?.id===b.authorityRootId && !authority.state.interrupted && p && !p.summary.result &&
+            p.revision===b.mainlineRevision && digest([p.startFen,p.moves,p.actual.fen])===item.witness) {
+          if (!released) return;
+          eventId=Number(this.statement(`INSERT INTO feed_events(epoch,identity,source,root,received_ms,eligible_ms,payload)
+            VALUES(?,?,'native-deep-shadow',?,?,?,?)`).run(b.selectionEpoch,root.identity,b.authorityRootId,
+              item.firstReceipt,item.eligibleAt,JSON.stringify(item)).lastInsertRowid);
+        }
+      }
+      this.statement("INSERT INTO deep_projection_receipts VALUES(?,?,?)").run(item.id,fingerprint,eventId);
+      return eventId===null ? "superseded" : "accepted";
+    });
+  }
+
+  retainedDeep(epoch:number,root:number,now:number,source:DeepSource): DeepProjection | undefined {
+    const row=this.statement(`SELECT e.payload FROM feed_events e WHERE e.source='native-deep-shadow'
+      AND e.epoch=? AND e.root=? AND json_extract(e.payload,'$.worker')=? AND json_extract(e.payload,'$.journal')=?
+      AND json_extract(e.payload,'$.profile')=? AND e.eligible_ms<=?
+      AND e.root=(SELECT a.id FROM feed_events a WHERE a.epoch=e.epoch AND a.identity=e.identity AND a.source='authority'
+        AND a.eligible_ms<=? ORDER BY a.id DESC LIMIT 1)
+      ORDER BY json_extract(e.payload,'$.row.depth') DESC,e.id DESC LIMIT 1`)
+      .get(epoch,root,source.worker,source.journal,source.profile,now,now);
+    return row && JSON.parse(String(row.payload));
   }
 
   authorityAt(epoch: number, identity: string, cutoff: number) {

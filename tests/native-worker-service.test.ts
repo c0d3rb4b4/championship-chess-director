@@ -258,6 +258,8 @@ test("director shadow receives and ACKs durable events, adopts the same search o
     assert.deepEqual(diagnostics.routes.map(r=>r.state),["verified","verified"]);
     assert.equal(diagnostics.routes[0].workerBootId,diagnostics.routes[1].workerBootId);
     assert.equal((await call("/v1/status")).data.fence,"1");
+    const projected:import("../src/analysis/director/projection.js").DeepProjection[]=[];
+    shadow.receiveProjection = item=>{projected.push(item);return "accepted";};
     shadow.enable(true);
     await until(s=>s.owner==="prod" && shadow.status.state==="awaiting-authority");
     assert.equal((await call("/v1/status")).data.actual.phase,"off");
@@ -271,6 +273,7 @@ test("director shadow receives and ACKs durable events, adopts the same search o
     assert.equal(b.actual.segment.searchId,search);
     assert.equal(b.workerBootId,a.workerBootId);
     assert.equal(b.actual.segment.engineGeneration,a.actual.segment.engineGeneration);
+    await until(()=>projected.some(p=>p.binding.authorityRootId===11 && p.search===search && p.row.whiteScore.bound==="exact"));
     const corrected=position({...afterE4,movesUci:["d2d4"]});
     shadow.set({...raw,root:12,revision:2,fen:corrected.fen,moves:["d4"]});
     const c=await until(s=>s.actual.segment?.positionKey===corrected.positionKey);
