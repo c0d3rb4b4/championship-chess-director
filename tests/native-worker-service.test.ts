@@ -412,3 +412,34 @@ test("chessctl rehearses and reverses a local owner transfer through the live di
   const after=(await call("/v1/status")).data;
   assert.equal(after.localParked,true); assert.equal(after.actual.phase,"off"); assert.equal(after.owner,undefined);
 });
+
+test("director death after the fenced park receipt leaves no owner until a new transfer commits", async t=>{
+  const {spawn}=await import("node:child_process");
+  const {Store}=await import("../src/server/store.js");
+  const {LegacyStockfish}=await import("../src/server/legacy-stockfish.js");
+  const {transferLocal}=await import("../src/server/local-transfer.js");
+  const {dir,port,config,call}=await worker(t,"local"), path=join(dir,"director.db");
+  const cap=(await call("/v1/capabilities")).data;
+  const c={version:1 as const,coordinatorId:"prod",workerId:cap.workerId,journalId:cap.journalId,
+    analysisProfileId:cap.analysisProfileId,endpoints:["https://127.0.0.1:"+await port()],
+    ca:config.ca,key:join(dir,"director.key"),cert:join(dir,"director.crt")};
+  const script=`
+    import {Store} from "./src/server/store.ts";
+    import {LegacyStockfish} from "./src/server/legacy-stockfish.ts";
+    import {transferLocal} from "./src/server/local-transfer.ts";
+    const store=new Store(process.argv[1]);
+    store.finishLocalTransfer=()=>process.kill(process.pid,"SIGKILL");
+    await transferLocal(store,new LegacyStockfish(true,store),JSON.parse(process.argv[2]),0,"native",AbortSignal.timeout(5000));`;
+  const processUnderTest=spawn(process.execPath,["--import","tsx","--input-type=module","-e",script,path,JSON.stringify(c)],{stdio:"ignore"});
+  const [code,signal]=await once(processUnderTest,"exit");
+  assert.equal(code,null); assert.equal(signal,"SIGKILL");
+  const store=new Store(path),pool=new LegacyStockfish(true,store);
+  try {
+    assert.equal(pool.launch(),undefined);
+    assert.equal(store.localExecution().target,"native");
+    const parked=(await call("/v1/status")).data;
+    assert.equal(parked.localParked,true); assert.equal(parked.owner,undefined);
+    const result=await transferLocal(store,pool,c,store.localExecution().revision,"legacy",AbortSignal.timeout(5000));
+    assert.equal(result.owner,"legacy"); assert.equal(result.target,null);
+  } finally {store.close();}
+});

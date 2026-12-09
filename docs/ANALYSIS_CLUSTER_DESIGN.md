@@ -336,9 +336,13 @@ All routes below are **proposed version-one APIs**, require mTLS and return stru
 | `DELETE /v1/leases/{leaseId}` | Release that ownership under a conditional fence. |
 | `PUT /v1/slots/{slotId}/assignment` | Atomically set desired run/paused/idle state, position, options and limit. |
 | `PUT /v1/slots/local/demands` | Atomically replace the versioned `.78` demand set and scheduling policy; the worker selects its active job. |
+| `POST /v1/slots/local/park` | Fenced allocation release after an empty idle demand set and observed child closure. Durably inhibit new demands and release the lease together. |
+| `POST /v1/slots/local/arm` | Explicitly reopen local admission under a current boot and fence after the director has secured native ownership. |
 | `GET /v1/events?journalId=...&after=...` | Ordered SSE from a durable cursor, then live tail. |
 | `GET /v1/history?journalId=...&after=...&limit=...` | Bounded replay pages and available sequence bounds. |
 | `POST /v1/acks` | Acknowledge the highest contiguous durably ingested sequence. |
+
+The local worker advertises `allocationBarrier: 1` for park/arm. Both require the current worker boot, lease guard and expected demand-set revision. A lease DELETE alone can retain a paused process and its hash. It is insufficient evidence to transfer the local resource budget back to legacy. An unclean armed worker boot requires orphan reconciliation before it can certify release.
 
 Do not expose separate unversioned set-position/start operations, shell commands, arbitrary engine paths or network destinations. `capabilities` reports discovered UCI options; reject unsupported settings instead of ignoring them. Major protocol mismatch disables the node with an actionable status. Minor additive fields require explicit compatibility rules; unknown mutation fields are rejected.
 

@@ -423,7 +423,9 @@ export class Broadcast {
   private applyLocalScores(previous?: BroadcastSnapshot) {
     const snapshot = this.current;
     const scene = snapshot.mode === "REAL" ? snapshot.live?.scene : snapshot.scene;
-    const localAnalysis = this.variationScores.live(snapshot, this.stockfish, this.live?.state.profile.maxPlies ?? 8);
+    const legacyOwner = this.store.localExecution().owner === "legacy";
+    if (!legacyOwner) this.variationScores.stop();
+    const localAnalysis = legacyOwner ? this.variationScores.live(snapshot, this.stockfish, this.live?.state.profile.maxPlies ?? 8) : undefined;
     const existing = snapshot.mode === "DEMO" ? snapshot.localAnalysis : snapshot.live?.localAnalysis;
     const evaluation = localAnalysis?.variation?.[scene?.frameIndex ?? 0]?.score;
     if (scene && (scene.evaluation !== evaluation || JSON.stringify(existing) !== JSON.stringify(localAnalysis))) {

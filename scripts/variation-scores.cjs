@@ -7,6 +7,7 @@ if (process.argv[2]) {
   const path = process.argv[2];
   barrier = new DatabaseSync(path + ".legacy-lock");
   barrier.exec("BEGIN; SELECT count(*) FROM sqlite_schema");
+  process.once("exit", () => barrier.close()); // Retain the read lock for the complete WASM lifetime.
   const state = new DatabaseSync(path, { readOnly: true });
   const owner = state.prepare("SELECT owner FROM local_execution WHERE singleton=1").get()?.owner;
   state.close();
