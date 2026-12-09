@@ -79,6 +79,7 @@ export class ShadowCoordinator {
     fence: string;
   };
   private connection?: WorkerClient;
+  private leasedBoot?: string;
   constructor(
     private readonly config: ShadowConfig,
     private readonly archive: ShadowArchive,
@@ -152,6 +153,7 @@ export class ShadowCoordinator {
     )
       throw Error("WORKER_IDENTITY");
     this.guard = guard;
+    this.leasedBoot = cap.workerBootId;
     this.connection = client;
     let revision = counter(lease.revision),
       applied = -1,
@@ -252,6 +254,15 @@ export class ShadowCoordinator {
           this.report({ state: "blocked", reason: message, path: index });
           try {
             this.archive.gap(this.config.workerId, this.config.journalId, message, { path: index });
+            if (message === "HISTORY_GAP" || message === "EVENT_CONFLICT") {
+              // Snapshot actual state for diagnosis. This never advances the cursor across the hole.
+              const snap = await this.clients[index].json("/v1/status", "GET", undefined, AbortSignal.timeout(1200));
+              if (snap.workerId === this.config.workerId && snap.journalId === this.config.journalId)
+                this.archive.gap(snap.workerId, snap.journalId, "worker-resnapshot", {
+                  boot: snap.workerBootId, fence: snap.fence, revision: snap.revision, actual: snap.actual,
+                  first: snap.recording?.first, last: snap.recording?.last, acknowledged: snap.acknowledged,
+                });
+            }
           } catch {
             /* disk failure already visible */
           }
@@ -269,10 +280,16 @@ export class ShadowCoordinator {
     }
   }
   private async release() {
-    if (this.guard && this.connection)
-      await this.connection
-        .json("/v1/leases/" + this.guard.leaseId, "DELETE", this.guard, AbortSignal.timeout(1200))
-        .catch(() => {});
+    const guard = this.guard, client = this.connection;
+    if (guard && client) {
+      const signal = AbortSignal.timeout(1200);
+      try {
+        const health = await client.json("/v1/health", "GET", undefined, signal);
+        if (health.workerId === this.config.workerId && health.journalId === guard.journalId &&
+            health.workerBootId === this.leasedBoot && health.protocolVersion === 1)
+          await client.json("/v1/leases/" + guard.leaseId, "DELETE", guard, signal);
+      } catch { /* A disappeared path falls back to lease expiry and bounded grace. */ }
+    }
     this.guard = undefined;
   }
   close() {

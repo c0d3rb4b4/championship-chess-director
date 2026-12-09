@@ -262,6 +262,17 @@ test("director shadow receives and ACKs durable events, adopts the same search o
       assert.equal(db.prepare("SELECT count(*) n FROM bindings").get()!.n,3);
       assert.equal(db.prepare("SELECT count(*) n FROM gaps").get()!.n,0);
     } finally {db.close();}
+    const staleArchive=join(dir,"older-receiver.sqlite");
+    writeFileSync(file,JSON.stringify({...install,archive:staleArchive,endpoints:[endpoint]}));
+    shadow.enable(true);
+    await until(()=>shadow.status.reason==="HISTORY_GAP");
+    await shadow.close();
+    const stale=new DatabaseSync(staleArchive,{readOnly:true});
+    try {
+      const detail=stale.prepare("SELECT details FROM gaps WHERE reason='worker-resnapshot'").get();
+      assert.equal(JSON.parse(String(detail?.details)).actual.phase,"off");
+      assert.equal(stale.prepare("SELECT count(*) n FROM streams").get()!.n,0);
+    } finally {stale.close();}
     writeFileSync(file,JSON.stringify({...install,workerId:"different",endpoints:[endpoint]}));
     shadow.enable(true);
     await until(()=>shadow.status.reason==="WORKER_IDENTITY");
