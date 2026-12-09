@@ -90,11 +90,10 @@ than attaching a restored acknowledged generation. HTTP protocol version remains
 The director's immutable projection delivery ledger and both director databases are
 untouched by worker retirement.
 
-The central CLI below implements explicit offline raw windowing. Meaningful-history
-export, automatic online retention, projection-evidence import, archive inventory
-alarms and real disk/power-loss measurements remain pending. Keep archive
-files and their backups: acknowledged worker deletion is not permission to delete the
-requested meaningful history from the director or its archives.
+The central CLI below implements explicit offline raw windowing, normalized history
+export and paired-backup projection-evidence import. Automatic retention, archive
+inventory alarms and real disk/power-loss measurements remain pending. Keep raw archive
+files, normalized exports and their backups with the meaningful history they preserve.
 
 ## Central director archive
 

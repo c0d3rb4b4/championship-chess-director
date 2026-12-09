@@ -1,6 +1,78 @@
 # Native Stockfish implementation progress
 
-## Current continuation — paired projection evidence repair, 9 December 2026
+## Current continuation — normalized central history export, 9 December 2026
+
+Continued [draft director #49](https://github.com/c0d3rb4b4/championship-chess-director/pull/49)
+on `feat/native-analysis-worker` from `4fc533ae598879748a72e6f18b9987361cd971b5`.
+Director main is `0b8cfc03`. No review submissions or unresolved threads on either
+draft. Both hosted workflows at each starting head passed. Streamer
+[draft #11](https://github.com/c0d3rb4b4/chess-stream/pull/11) remains at
+`48bc14a80bf8510232b9e633c3516539c7f4aa89` on `feat/analysis-shadow-diagnostics`.
+Its runtime and [canonical progress](https://github.com/c0d3rb4b4/chess-stream/blob/feat/analysis-shadow-diagnostics/docs/ANALYSIS_CLUSTER_PROGRESS.md)
+are unchanged. Merge director first. Neither draft has merged or been deployed.
+
+| ID | Implementation | Verification |
+| --- | --- | --- |
+| C3.1b.2 — meaningful-history export | Implemented bounded read-only export of observations, recorded gaps and ingest cursors. Atomic SHA-256 pages resume independently by section. | Linux SQLite and bundled CLI verified byte-identical exports across raw retirement, row and byte pagination, output conflict handling, deployment and lock checks. |
+| C3.1c — scheduled retention | Planned. Offline raw retirement and compaction still require explicit action. | Pending crash/retry, disk-pressure and latency verification. |
+| D1 / E1 / F1 | Native live provider policy, approved release installation and service maintenance, and streaming telemetry remain open. | Auxiliary wide, portrait and operator preview regression passed locally. |
+| G1 | Physical commissioning requires separate authorization. | Both Macs, ARM64 binaries, production mTLS/container reachability, launchd recovery and off-air dual-output load are pending. |
+
+`src/analysis/director/history-export.ts` exports original event IDs and fingerprints,
+first receipt, normalized scores/PVs/depths and search/profile provenance. It keeps
+terminal output and lifecycle evidence. Retired raw text is unnecessary for the export.
+Cursors carry the deployment and section. The sweep requires one unchanged stopped
+database or consistent backup. Releases are unchanged. No schema, wire protocol or
+design change. See [commands and file format](ANALYSIS_JOURNAL_MAINTENANCE.md#export-normalized-central-history).
+
+### Verification
+
+Linux x64 / Node 24.22.3 tested local implementation
+`73021db50eeccd433d48d453fedc7c157d37b405`. Published implementation
+`05ab13644095073377005fd2d566c46a4a2dd284` has identical tree
+`b88c690a04be6995b78a87fe5358bf5f8f2c495f`. Native Git HTTPS push lacked credentials.
+Published via the connected GitHub API with an expected-head fast-forward.
+
+```sh
+npm ci --offline
+npm run check
+npm run build
+npm run build:analysis-worker
+node --import tsx --test tests/native-history-export.test.ts tests/native-central-raw.test.ts
+analysis_probe_engine=/workspace/scratch/e11566ce96ef/engine/root/usr/games/stockfish
+NODE_OPTIONS=--require=./tests/support/offline-fetch.cjs ANALYSIS_TEST_STOCKFISH="$analysis_probe_engine" ANALYSIS_TEST_ENGINE_NAME='Stockfish 15.1' ANALYSIS_TEST_CHESSCTL="$PWD/../chess-stream/chessctl" ANALYSIS_TEST_ARCHIVE_CLI="$PWD/dist/analysis-archive.mjs" ANALYSIS_TEST_WORKER_CLI="$PWD/dist/analysis-worker.mjs" npm test
+NODE_OPTIONS=--require=./tests/support/offline-fetch.cjs PLAYWRIGHT_BROWSERS_PATH=/workspace/scratch/e11566ce96ef/test-browsers npm run test:e2e -- tests/browser/native-auxiliary.spec.ts
+node dist/analysis-worker.mjs probe "$analysis_probe_engine" "$(sha256sum "$analysis_probe_engine" | cut -d' ' -f1)" 'Stockfish 15.1'
+npm run test:endurance
+git diff HEAD^ HEAD --check
+```
+
+Typecheck and both builds passed. All seven focused archive tests and all 194 Node
+tests passed with zero skips, including real Stockfish over loopback mTLS and the
+actual companion CLI. All three focused auxiliary programme browser cases passed.
+The Stockfish probe returned 20 legal PV lines, nine coherent sets and 20,021 nodes.
+Two accelerated eight-hour simulations matched with one restart and zero measured
+scheduling drift. External providers were stubbed. The full browser suite, streamer-specific suites
+and real-host rehearsals were outside this CLI-only change. Hosted verification is
+tracked on [director #49 checks](https://github.com/c0d3rb4b4/championship-chess-director/pull/49/checks).
+
+### Next actions
+
+1. Start C3.1c with one bounded, explicitly configured raw retention cycle in the
+   worker/recorder ownership path, outside programme ticks. Reuse the existing verified
+   file-before-receipt rules, honor worker ACKs, preserve projection and repair evidence,
+   and test interrupted writes, duplicate execution and reclaimed-space accounting.
+2. Continue D1 live provider selection only with provenance and exact-root release
+   gates intact. Continue E1 with an approved release manifest and node-local
+   inhibit/orphan reconciliation. F1 telemetry and physical G1 remain open.
+3. Recheck branch CI and review feedback. Commissioning needs separately authorized
+   host access, production credentials and an off-air window on both Macs.
+
+| Date | Revisions | Outcome |
+| --- | --- | --- |
+| 9 Dec 2026 | `4fc533a` → `05ab136` | Added normalized central history export and regression coverage to #49. Streamer #11 unchanged. |
+
+## Previous continuation — paired projection evidence repair, 9 December 2026
 
 Continued [draft director #49](https://github.com/c0d3rb4b4/championship-chess-director/pull/49)
 on `feat/native-analysis-worker` from `c96e988e08e2fbd33d7f1f18a4bc8df4f4028465`.
