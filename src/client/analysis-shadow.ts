@@ -7,7 +7,7 @@ export const shadowPanel = `<section class="shadow-panel" id="shadow-panel" hidd
   <dl><dt>Compute connection</dt><dd data-shadow="connection"></dd><dt>Engine</dt><dd data-shadow="engine"></dd>
   <dt>Allocation</dt><dd data-shadow="allocation"></dd><dt>Last stored event</dt><dd data-shadow="cursor"></dd>
   <dt>Released board</dt><dd data-shadow="released"></dd>
-  <dt>Live alternatives</dt><dd data-shadow="alternatives"></dd>
+  <dt class="shadow-alternatives-title">Live alternatives</dt><dd data-shadow="alternatives"></dd>
   <dt>Broadcast Mac</dt><dd data-shadow="local"></dd></dl>
   <button type="button" data-shadow-action>Enable shadow analysis</button></section>`;
 

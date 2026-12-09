@@ -954,3 +954,5 @@ p {
 .shadow-panel dl { grid-template-columns: auto minmax(0,1fr); font-size: .85rem; line-height: 1.45; }
 .shadow-panel dd { text-align: right; }
 .shadow-panel dt, .shadow-panel dd { border-bottom: 1px solid #343b40; padding-bottom: .42rem; }
+.shadow-panel .shadow-alternatives-title { grid-column: 1 / -1; border-bottom: 0; padding-bottom: 0; }
+.shadow-panel [data-shadow="alternatives"] { grid-column: 1 / -1; text-align: left; }
