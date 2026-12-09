@@ -1,12 +1,13 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { exportProjectionEvidence, importProjectionEvidence } from "./evidence-repair.js";
+import { exportCentralHistory } from "./history-export.js";
 import { ShadowArchive } from "./archive.js";
 import { centralRawInventory, compactCentralArchive, exportCentralRaw, retireCentralRaw, verifyCentralRaw } from "./raw-archive.js";
 
 const [command, path, deployment, ...args] = process.argv.slice(2);
 const missing = () => {
-  throw Error("Expected export|retire|inventory|verify|compact|authorize-generation|export-evidence|import-evidence, archive path and deployment; see ANALYSIS_JOURNAL_MAINTENANCE.md");
+  throw Error("Expected export|export-history|retire|inventory|verify|compact|authorize-generation|export-evidence|import-evidence, archive path and deployment; see ANALYSIS_JOURNAL_MAINTENANCE.md");
 };
 try {
   if (!path || !deployment) missing();
@@ -16,6 +17,10 @@ try {
     case "export":
       if (!target || args.length > 3) missing();
       result = exportCentralRaw(path, deployment, target, option === undefined ? undefined : Number(option), after);
+      break;
+    case "export-history":
+      if (!target || !option || args.length > 3) missing();
+      result = exportCentralHistory(path, deployment, target, option, after);
       break;
     case "retire":
       if (!target || args.length > 2) missing();

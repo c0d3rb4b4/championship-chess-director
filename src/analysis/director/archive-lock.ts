@@ -13,12 +13,14 @@ export function lockShadowArchive(path: string) {
   }
 }
 
-export function withStoppedArchive<T>(path: string, deployment: string, action: (db: DatabaseSync) => T): T {
+export function withStoppedArchive<T>(
+  path: string, deployment: string, action: (db: DatabaseSync) => T, options: { readOnly?: boolean } = {},
+): T {
   if (!isAbsolute(path) || !lstatSync(path).isFile()) throw Error("Use an existing absolute director archive file");
   const lock = lockShadowArchive(path);
   let db: DatabaseSync | undefined;
   try {
-    db = new DatabaseSync(path);
+    db = new DatabaseSync(path, options);
     if (db.prepare("PRAGMA user_version").get()?.user_version !== 1 ||
         !db.prepare("SELECT 1 FROM sqlite_schema WHERE name='shadow_owner' AND type='table'").get())
       throw Error("Unsupported director archive");

@@ -157,6 +157,52 @@ Earlier readers may encounter observations with archived raw text. Existing raw
 exports cannot repair a restored worker generation or missing projection evidence.
 Host power-loss testing and automated online retention are still pending.
 
+## Export normalized central history
+
+Use an unchanged, stopped archive or a consistent standalone SQLite backup for
+the **entire** sweep. A live archive, replacement snapshot or database restored
+between calls can insert keys behind an already exported cursor. Use a private
+archive directory on a filesystem that supports hard links. Set the archive and
+deployment variables to the snapshot and its configured director deployment.
+
+```sh
+node dist/analysis-archive.mjs export-history "$analysis_db" "$deployment" "$out" observations
+node dist/analysis-archive.mjs export-history "$analysis_db" "$deployment" "$out" gaps
+node dist/analysis-archive.mjs export-history "$analysis_db" "$deployment" "$out" cursors
+```
+
+Run each section independently. Save the JSON response. If it contains
+`continuation`, pass that string unchanged as the final argument to the next
+call for the same section. Stop when the response has no continuation.
+`exported: false` indicates an empty range. Each file holds at most 128 rows
+and 2 MiB. A row that cannot fit an empty page fails the call without advancing
+the cursor. The recorded `after` key links each page to its predecessor.
+Keys use SQLite text order, so sort decimal sequences numerically when
+reconstructing a worker's timeline.
+
+The versioned `*.central-history.json` files are written atomically with
+private permissions and named for their SHA-256. Verify the file hash before
+archiving it off-host. Repeating a page on the same snapshot returns the same
+digest and checks the existing file. The original observation fingerprint is
+for the stored event before normalization. The page SHA-256 covers the export.
+
+- `observations` preserves worker, journal and sequence in the key, original
+  receipt and fingerprint, search, position and profile provenance, and event
+  data. It keeps normalized score bounds, ranks, PVs, depths, lifecycle and
+  worker gap events. Raw `info` text and central raw retirement markers are
+  omitted whether retirement has already run. Terminal lines stay intact.
+- `gaps` preserves the worker, journal, cursor and reason along with the original
+  detection time and details, including generation-repair discontinuities.
+- `cursors` records the director's committed sequence for each worker journal.
+  A cursor describes ingest progress. Check both gap records and worker gap
+  events before treating the history as complete.
+
+The export takes the existing maintenance lock and opens the archive read-only.
+It has no importer or retirement action. Continue backing up both original
+director databases and retaining raw export files and receipts for restore
+and paired projection repair. Exported history can include exact game positions
+and internal identifiers. Keep it with the private analysis data.
+
 ## Repair a worker restored behind its acknowledged cursor
 
 Use this offline sequence when the director retains a committed worker cursor

@@ -1,16 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
-import { createHash, randomUUID } from "node:crypto";
-import {
-  closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readSync, statSync,
-  unlinkSync, writeFileSync,
-} from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { createHash } from "node:crypto";
+import { lstatSync, statSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
 import { counter, digest, integer } from "../contracts.js";
+import { archivePageMaxBytes, readArchive, syncDirectory, writeArchive } from "./archive-page-file.js";
 import { withStoppedArchive } from "./archive-lock.js";
 
 const format = "stockfish-central-raw-v1";
 const day = 86_400_000;
-const maxBytes = 2 * 1024 * 1024;
 const pageSize = 128;
 const suffix = ".central-raw.json";
 type Key = [worker: string, journal: string, sequence: string];
@@ -26,44 +23,6 @@ function parseKey(value: unknown): Key {
     throw Error("Invalid observation cursor");
   counter(value[2]);
   return value as Key;
-}
-
-function syncDirectory(path: string) {
-  if (process.platform === "win32") return;
-  const dir = openSync(dirname(path), "r");
-  try { fsyncSync(dir); } finally { closeSync(dir); }
-}
-
-function readArchive(path: string, durable = false) {
-  if (!isAbsolute(path) || !lstatSync(path).isFile()) throw Error("Use an existing absolute central raw archive file");
-  const fd = openSync(path, (durable ? constants.O_RDWR : constants.O_RDONLY) | (constants.O_NOFOLLOW ?? 0));
-  try {
-    if (!fstatSync(fd).isFile()) throw Error("Archive must be a regular file");
-    const bytes = Buffer.allocUnsafe(maxBytes + 1);
-    let length = 0;
-    while (length < bytes.length) {
-      const count = readSync(fd, bytes, length, bytes.length - length, null);
-      if (!count) break;
-      length += count;
-    }
-    if (!length || length > maxBytes) throw Error("Invalid archive size");
-    if (durable) fsyncSync(fd);
-    return bytes.subarray(0, length);
-  } finally { closeSync(fd); }
-}
-
-function writeArchive(path: string, bytes: Buffer) {
-  const temporary = join(dirname(path), "." + randomUUID() + ".central-raw.tmp");
-  const fd = openSync(temporary, "wx", 0o600);
-  try {
-    try { writeFileSync(fd, bytes); fsyncSync(fd); } finally { closeSync(fd); }
-    // Publish without replacing an existing archive. An interrupted write cannot leave
-    // a partial file under the digest filename.
-    try { linkSync(temporary, path); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
-    if (!readArchive(path, true).equals(bytes)) throw Error("Archive verification failed");
-  } finally { unlinkSync(temporary); }
-  syncDirectory(path);
 }
 
 function cutoff(days: number, now: number) {
@@ -100,7 +59,7 @@ export function exportCentralRaw(path: string, deployment: string, directory: st
       if (firstReceipt <= cutoffUtcMs && rawInfoEvent(payload)) {
         const entry = { key, firstReceipt, fingerprint: String(row.fingerprint), payload };
         const entrySize = Buffer.byteLength(JSON.stringify(entry)) + (page.entries.length ? 1 : 0);
-        if (size + entrySize > maxBytes) {
+        if (size + entrySize > archivePageMaxBytes) {
           if (!page.entries.length) throw Error("Raw observation exceeds archive page size");
           truncated = true;
           break;
