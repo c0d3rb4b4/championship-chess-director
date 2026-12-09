@@ -7,6 +7,7 @@ export const shadowPanel = `<section class="shadow-panel" id="shadow-panel" hidd
   <dl><dt>Compute connection</dt><dd data-shadow="connection"></dd><dt>Engine</dt><dd data-shadow="engine"></dd>
   <dt>Allocation</dt><dd data-shadow="allocation"></dd><dt>Last stored event</dt><dd data-shadow="cursor"></dd>
   <dt>Released board</dt><dd data-shadow="released"></dd>
+  <dt>Live alternatives</dt><dd data-shadow="alternatives"></dd>
   <dt>Broadcast Mac</dt><dd data-shadow="local"></dd></dl>
   <button type="button" data-shadow-action>Enable shadow analysis</button></section>`;
 
@@ -50,6 +51,17 @@ export function showShadow(app: HTMLElement, report: ShadowReport | undefined, r
   const score=saved && (saved.score.unit==="mate" ? "Mate "+saved.score.value :
     (saved.score.value>0 ? "+" : "")+(saved.score.value/100).toFixed(2));
   set("released",saved ? `Cached · White ${score} · depth ${saved.depth}` : "No eligible sample");
+  const alternatives=panel.querySelector<HTMLElement>('[data-shadow="alternatives"]')!;
+  const setRows=report.releasedAlternatives?.rows??[];
+  alternatives.replaceChildren(...setRows.map(row=>{
+    const line=document.createElement("div");
+    const value=row.whiteScore.unit==="mate" ? "mate "+row.whiteScore.value :
+      (row.whiteScore.value>0?"+":"")+(row.whiteScore.value/100).toFixed(2);
+    line.textContent=row.rank+". "+row.pv[0]+" · White "+value+" · cached depth "+row.depth;
+    return line;
+  }));
+  if(!setRows.length)alternatives.textContent="No eligible alternatives";
+  else alternatives.prepend(document.createTextNode("Observed set · completion unknown"));
   const local=panel.querySelector<HTMLElement>('[data-shadow="local"]')!;
   const rows=report.releasedLocalScores??[];
   local.replaceChildren(...rows.map(row=>{

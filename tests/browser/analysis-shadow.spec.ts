@@ -20,6 +20,9 @@ for (const width of [360, 1440])
             revision,
             publication: "shadow",
             localExecutionOwner: "native",
+            releasedAlternatives: enabled ? {iterationCompletion:"unknown",profile:"two-line",search:"cached-search",rows:[
+              {rank:1,depth:24,pv:["e7e5"],whiteScore:{unit:"cp",bound:"exact",value:12}},
+              {rank:2,depth:24,pv:["c7c5"],whiteScore:{unit:"cp",bound:"exact",value:20}}]} : undefined,
             releasedLocalScores: enabled ? [{purpose:"variation",frame:1,depth:22,score:{unit:"cp",value:-17}}] : [],
             releasedSample: enabled ? {depth:31,score:{unit:"cp",value:42,bound:"exact"}} : undefined,
             deep: enabled
@@ -55,6 +58,9 @@ for (const width of [360, 1440])
     await expect(panel).toContainText("Connected · alternate route");
     await expect(panel).toContainText("Searching · depth 23");
     await expect(panel).toContainText("1874");
+    await expect(panel).toContainText("Observed set · completion unknown");
+    await expect(panel).toContainText("1. e7e5 · White +0.12 · cached depth 24");
+    await expect(panel).toContainText("2. c7c5 · White +0.20 · cached depth 24");
     await expect(panel).toContainText("Cached · White +0.42 · depth 31");
     await expect(panel).toContainText("Variation ply 1 · White -0.17 · cached depth 22");
     const box = await panel.boundingBox();
@@ -69,5 +75,6 @@ for (const width of [360, 1440])
     });
     await panel.getByRole("button", { name: "Disable shadow analysis" }).click();
     await expect(panel).toContainText("No eligible scene score");
+    await expect(panel).toContainText("No eligible alternatives");
     await expect(panel.getByRole("button", { name: "Enable shadow analysis" })).toBeEnabled();
   });
