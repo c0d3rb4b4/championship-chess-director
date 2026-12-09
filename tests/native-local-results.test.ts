@@ -10,6 +10,7 @@ import {validatedTarget} from "../src/analysis/director/shadow.js";
 import {digest,installation,profileId} from "../src/analysis/contracts.js";
 import {ShadowArchive} from "../src/analysis/director/archive.js";
 import {localDemandSet} from "../src/analysis/wire.js";
+import {scalarTargets} from "../src/analysis/director/scene-projection.js";
 import {demandRows} from "../src/analysis/director/local-needs.js";
 
 test("archived scalar and alternatives use their own profile, dispatch, history and current membership",t=>{
@@ -29,7 +30,8 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   const target=validatedTarget(live);assert.ok(typeof target!=="string");
   const witness=digest([live.startFen,live.moves,live.fen]);
   db.bind(target.binding,witness);
-  const rows=demandRows({live,replay:{root:live,scene:"recap",ply:0,fen:DEFAULT_POSITION}});
+  const needs={live,replay:{root:live,scene:"recap",ply:0,fen:DEFAULT_POSITION}};
+  const rows=demandRows(needs), [sceneTarget]=scalarTargets(needs);
   const [alt,scalar]=rows;
   const desired=(revision:string, demands=rows)=>localDemandSet({demandSetRevision:revision,workerBootId:"boot",resourceProfileId:base,
     state:"running",schedulingPolicy:"v1",demands:demands.map(d=>({...d,expiresAt:500}))},node,"boot").desired;
@@ -84,12 +86,26 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   assert.equal(db.localResult(scalarQ)?.sample.segment.searchId,"s");
   for(const patch of [{sceneId:"wrong"},{authority:{...authority,authorityRootId:3}},{node:{...node,threads:3}},{positionKey:"other-history"},{workerNow:500},{fence:"old"},{boot:"old"},{receivedThrough:99}])
     assert.equal(db.localResult({...scalarQ,...patch}),undefined);
+  db.stageScene(scalarQ,sceneTarget);
+  const [firstScene]=db.dueScenes(300,src,base);assert.equal(firstScene.revision,"1");
   write({kind:"demands",revision:"2",fence:"1",desired:desired("2",[alt])});
   assert.equal(db.localResult(scalarQ),undefined);
   assert.equal(db.localResult({...scalarQ,revision:"2"}),undefined);
-  write({kind:"demands",revision:"3",fence:"1",desired:desired("3",rows.map(r=>({...r,authorityRootId:3})))});
-  assert.equal(db.localResult({...scalarQ,revision:"3"}),undefined);
-  const rebound={...scalarQ,revision:"3",authority:{...authority,authorityRootId:3}};
+  // A fresh admission can legitimately select the same observation. An exact
+  // in-flight receipt cannot be replaced until its consumer has acknowledged it.
+  write({kind:"demands",revision:"3",fence:"1",desired:desired("3")});
+  const readmitted={...scalarQ,revision:"3"};
+  db.stageScene(readmitted,sceneTarget);
+  assert.deepEqual(db.dueScenes(300,src,base),[firstScene]);
+  db.settleProjection(firstScene.id,"accepted");db.stageScene(readmitted,sceneTarget);
+  const [newScene]=db.dueScenes(300,src,base);
+  assert.notEqual(newScene.id,firstScene.id);assert.equal(newScene.seq,firstScene.seq);
+  assert.equal(newScene.firstReceipt,firstScene.firstReceipt);assert.equal(newScene.revision,"3");
+  db.settleProjection(newScene.id,"accepted");db.stageScene(readmitted,sceneTarget);
+  assert.deepEqual(db.dueScenes(300,src,base),[]);
+  write({kind:"demands",revision:"4",fence:"1",desired:desired("4",rows.map(r=>({...r,authorityRootId:3})))});
+  assert.equal(db.localResult({...scalarQ,revision:"4"}),undefined);
+  const rebound={...scalarQ,revision:"4",authority:{...authority,authorityRootId:3}};
   const retained=db.localResult(rebound);
   assert.equal(retained?.lineage.originRevision,"1");
   assert.equal(retained?.lineage.members[0].authorityRootId,3);
@@ -97,7 +113,7 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   const reboundRoot=anchor(202);assert.equal(reboundRoot,3); // ID 2 is the lone shadow event
   const reboundBinding={...target.binding,authorityRootId:reboundRoot,authorityEligibleAt:302};
   db.bind(reboundBinding,witness);
-  db.stageAlternatives({...query,revision:"3",authority:reboundBinding},reboundBinding);
+  db.stageAlternatives({...query,revision:"4",authority:reboundBinding},reboundBinding);
   const [clock]=db.dueAlternatives(302,src);
   assert.notEqual(clock.id,item.id);assert.equal(clock.search,item.search);
   assert.equal(clock.firstReceipt,item.firstReceipt);
