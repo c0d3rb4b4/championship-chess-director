@@ -76,3 +76,20 @@ test("journal replay uses durable identities, continuation lock and explicit int
     assert.throws(() => next.page(generation, "1", 100), /HISTORY_GAP/);
   } finally { next.close(); }
 });
+
+test("a bounded journal reports pressure and a failed batch leaves its previous durable cursor intact", t => {
+  const db = new JournalDb(scratch(t), "tiny", "boot1", 1);
+  try {
+    const raw = "x".repeat(60 * 1024);
+    let pressure = false, committed = "0";
+    assert.throws(() => {
+      for (let i = 0; i < 40; i++) {
+        committed = db.write([{ kind: "line", utcMs: i, raw }]).last;
+        pressure ||= db.storage().highWater;
+      }
+    }, /full/i);
+    assert.ok(pressure);
+    assert.equal(db.bounds().last, committed);
+    assert.equal(db.page(db.journalId, "0", 100).entries.length, Number(committed));
+  } finally { db.close(); }
+});

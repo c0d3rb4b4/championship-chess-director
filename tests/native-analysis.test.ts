@@ -35,6 +35,10 @@ test("canonical root replays strict UCI, counters, promotions, en passant and ca
   assert.ok(root("e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "e1g1").fen.includes(" b kq "));
   assert.ok(position({ ...white, startFen: "8/1P5k/8/8/8/8/8/K7 w - - 0 1", movesUci: ["b7b8n"] }).terminal);
   assert.throws(() => position({ ...white, movesUci: Array(4097).fill("e2e4") }));
+  const cycle = ["g1f3", "g8f6", "f3g1", "f6g8"];
+  assert.equal(root(...cycle, ...cycle).terminal, false); // Claimable threefold, still playable.
+  assert.equal(root(...cycle, ...cycle, ...cycle, ...cycle).terminal, true);
+  assert.throws(() => root(...cycle, ...cycle, ...cycle, ...cycle, "e2e4"));
 });
 
 test("immutable profile separates budgets, MultiPV, native builds and installation ceilings", async () => {
@@ -253,4 +257,19 @@ test("LocalSlot drives one process; two subscriptions, priority edits and immedi
   } finally {
     const closing = slot.close(); child.output("bestmove e7e5"); await ready(child); await closing;
   }
+});
+
+test("legacy cutover barrier closes admission synchronously and waits for every owned WASM child", async () => {
+  const { LegacyStockfish } = await import("../src/server/legacy-stockfish.js");
+  const pool = new LegacyStockfish();
+  const first = pool.launch()!, second = pool.launch()!;
+  first.kill();
+  assert.equal(pool.count, 2);
+  const draining = pool.drain();
+  assert.equal(pool.launch(), undefined);
+  await draining;
+  assert.equal(pool.count, 0);
+  assert.ok(second.exitCode !== null || second.signalCode !== null);
+  assert.equal(pool.launch(), undefined);
+  await pool.drain();
 });

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import type { ControlReply, ControlStatus, Mutation } from "./control.js";
-import type { Bounds, Page, Recorded } from "./journal-db.js";
+import type { Bounds, JournalDb, Page, Recorded } from "./journal-db.js";
 
+type Committed = Bounds & { storage: ReturnType<JournalDb["storage"]> };
 interface Reply { resolve: (value: unknown) => void; reject: (error: Error) => void }
 
 // Only committed rows have a sequence. Batch writes and paged reads never run SQLite on the engine thread.
@@ -18,13 +19,13 @@ export class WorkerJournal {
   private closing = false;
   private failed?: Error;
   private pressured = false;
-  private committed!: Bounds;
+  private committed!: Committed;
   private ready: Promise<void>;
 
-  private constructor(path: string, workerId: string, private readonly halt: (reason: string) => void, writer: URL) {
-    this.worker = new Worker(writer, { workerData: { path, workerId, bootId: this.bootId } });
-    this.ready = new Promise<Bounds>((resolve, reject) => this.replies.set(0, { resolve: v => resolve(v as Bounds), reject }))
-      .then(bounds => { this.committed = bounds; });
+  private constructor(path: string, workerId: string, private readonly halt: (reason: string) => void, writer: URL, quotaMiB: number) {
+    this.worker = new Worker(writer, { workerData: { path, workerId, bootId: this.bootId, quotaMiB } });
+    this.ready = new Promise<Committed>((resolve, reject) => this.replies.set(0, { resolve: v => resolve(v as Committed), reject }))
+      .then(bounds => this.commit(bounds));
     this.worker.on("message", ({ id, result, error }) => {
       const reply = this.replies.get(id);
       this.replies.delete(id);
@@ -35,8 +36,8 @@ export class WorkerJournal {
   }
 
   static async open(path: string, workerId: string, halt: (reason: string) => void,
-      writer = new URL("./journal-writer.mjs", import.meta.url)) {
-    const journal = new WorkerJournal(path, workerId, halt, writer);
+      quotaMiB = 8192, writer = new URL("./journal-writer.mjs", import.meta.url)) {
+    const journal = new WorkerJournal(path, workerId, halt, writer, quotaMiB);
     try { await journal.ready; return journal; }
     catch (error) { await journal.worker.terminate(); throw error; }
   }
@@ -44,6 +45,13 @@ export class WorkerJournal {
   get status() { return { ...this.committed, bootId: this.bootId, recording: this.failed ? "failed" :
     this.pressured ? "inhibited" : "ready", error: this.failed?.message }; }
 
+  private commit(bounds: Committed) {
+    this.committed = bounds;
+    if (bounds.storage.highWater && !this.pressured) {
+      this.pressured = true;
+      this.halt("Journal storage at high-water mark");
+    }
+  }
   private fail(error: Error) {
     if (this.failed) return;
     this.failed = error;
@@ -84,14 +92,14 @@ export class WorkerJournal {
         utcMs: Date.now(), bootId: this.bootId });
       this.drops = 0;
     }
-    this.writing = this.rpc<Bounds>({ op: "write", batch }).then(bounds => { this.committed = bounds; },
+    this.writing = this.rpc<Committed>({ op: "write", batch }).then(bounds => this.commit(bounds),
       error => this.fail(error)).finally(() => { this.writing = undefined; this.flush(); });
   }
   control() { return this.rpc<ControlStatus>({ op: "control" }); }
   async mutate(mutation: Mutation) {
     try {
-      const reply = await this.rpc<ControlReply & { bounds: Bounds }>({ op: "mutate", mutation });
-      this.committed = reply.bounds;
+      const reply = await this.rpc<ControlReply & { bounds: Committed }>({ op: "mutate", mutation });
+      this.commit(reply.bounds);
       return reply;
     }
     catch (error) {

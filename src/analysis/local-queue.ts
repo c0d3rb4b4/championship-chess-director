@@ -102,7 +102,9 @@ export class LocalQueue {
       const running = this.active?.job === job;
       const wait = running ? 0 : now - (job.lastEnd ?? job.admitted);
       const urgent = purpose <= 1 && !job.attempted && !this.quality(job);
-      const overdue = purpose < 4 && wait >= schedulingV1.maxMandatoryWaitMs;
+      // After mandatory work has had a head start, aged batch jobs join the oldest-first
+      // service band too. Otherwise a stable queue of overdue foreground jobs starves a batch forever.
+      const overdue = wait >= schedulingV1.maxMandatoryWaitMs * (purpose === 4 ? 2 : 1);
       const cost = job.spentMs + (running ? now - this.active!.start : 0);
       const rank = overdue ? -3 : urgent ? -2 + purpose :
         Math.max(0, Math.max(2, purpose) + Math.min(job.missedSlices, 2) - Math.floor(wait / schedulingV1.agingMs));

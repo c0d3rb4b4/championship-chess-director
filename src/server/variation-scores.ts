@@ -1,5 +1,5 @@
-import { fork, type ChildProcess } from "node:child_process";
-import { resolve } from "node:path";
+import type { ChildProcess } from "node:child_process";
+import { legacyStockfish } from "./legacy-stockfish.js";
 import { Chess } from "chess.js";
 import type { ProgrammeSnapshot, RealProgramme } from "../shared/types.js";
 import type { LocalAnalysis, LocalScore, StockfishSettings } from "../shared/local-stockfish.js";
@@ -72,7 +72,8 @@ export class VariationScores {
     }
     if (!fen) return;
     if (!this.worker) {
-      const worker = fork(resolve("scripts/variation-scores.cjs"), [], { execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"] });
+      const worker = legacyStockfish.launch();
+      if (!worker) return;
       this.worker = worker;
       const failed = () => {
         if (worker !== this.worker) return;

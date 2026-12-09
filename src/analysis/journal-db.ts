@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { statfsSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { LeaseControl, type Mutation } from "./control.js";
 import { counter, integer } from "./contracts.js";
@@ -9,12 +10,16 @@ export class JournalDb {
   private readonly db!: DatabaseSync;
   readonly journalId: string;
   readonly control: LeaseControl;
-  constructor(path: string, readonly workerId: string, readonly bootId: string) {
+  constructor(private readonly path: string, readonly workerId: string, readonly bootId: string,
+      private readonly quotaMiB = 8192) {
+    integer(quotaMiB, 1, 1024 * 1024, "journal quota MiB");
     this.lock = new DatabaseSync(path + ".lock");
     try {
       this.lock.exec("BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS owner (id INTEGER)");
       this.db = new DatabaseSync(path);
       this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+      const pageSize = Number(this.db.prepare("PRAGMA page_size").get()!.page_size);
+      this.db.exec("PRAGMA max_page_count=" + Math.floor(quotaMiB * 1024 * 1024 / pageSize));
       const version = this.db.prepare("PRAGMA user_version").get()!.user_version;
       if (version !== 0 && version !== 1) throw Error("Unsupported journal schema");
       this.db.exec(`
@@ -46,6 +51,10 @@ export class JournalDb {
     }
   }
 
+  private rollback() {
+    // SQLITE_FULL can already have rolled back. Preserve the original write error.
+    try { this.db.exec("ROLLBACK"); } catch { /* no active transaction */ }
+  }
   private append(payload: object) {
     this.db.prepare("INSERT INTO events(payload) VALUES (?)").run(JSON.stringify(payload));
   }
@@ -61,7 +70,7 @@ export class JournalDb {
         this.append(event);
       }
       this.db.exec("COMMIT");
-    } catch (e) { this.db.exec("ROLLBACK"); throw e; }
+    } catch (error) { this.rollback(); throw error; }
     return this.bounds();
   }
 
@@ -74,13 +83,23 @@ export class JournalDb {
           ...(request.op === "assign" && { revision: request.revision, desired: request.desired }) });
       this.db.exec("COMMIT");
       return result;
-    } catch (e) { this.db.exec("ROLLBACK"); throw e; }
+    } catch (error) { this.rollback(); throw error; }
   }
 
   bounds() {
-    const row = this.db.prepare("SELECT CAST(MIN(seq) AS TEXT) AS first, CAST(MAX(seq) AS TEXT) AS last FROM events").get()!;
+    const row = this.db.prepare(`SELECT (SELECT CAST(MIN(seq) AS TEXT) FROM events) AS first,
+      (SELECT CAST(MAX(seq) AS TEXT) FROM events) AS last`).get()!;
     return { workerId: this.workerId, journalId: this.journalId, first: String(row.first ?? "0"), last: String(row.last ?? "0") };
   }
+  storage() {
+    const mainBytes = statSync(this.path).size;
+    const walBytes = statSync(this.path + "-wal", { throwIfNoEntry: false })?.size ?? 0;
+    const { bavail, bsize } = statfsSync(this.path);
+    const quotaBytes = this.quotaMiB * 1024 * 1024;
+    return { mainBytes, walBytes, quotaBytes, highWater: mainBytes + walBytes >= quotaBytes * 0.9 ||
+      bavail * bsize < Math.min(quotaBytes / 10, 64 * 1024 * 1024) };
+  }
+
   page(journalId: string, after: string, limit: number) {
     counter(after);
     integer(limit, 1, 1000, "page size");

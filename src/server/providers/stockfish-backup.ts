@@ -1,5 +1,4 @@
-import { fork } from "node:child_process";
-import { resolve } from "node:path";
+import { legacyStockfish } from "../legacy-stockfish.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Chess } from "chess.js";
 import { defaultStockfish, type StockfishSettings, type LocalScore } from "../../shared/local-stockfish.js";
@@ -53,7 +52,9 @@ export async function cloudStockfish(fen: string, request: typeof fetch, signal:
 
 export function localStockfish(game: Game, signal: AbortSignal, settings = defaultStockfish): Promise<LiveAnalysis | undefined> {
   if (signal.aborted) return Promise.resolve(undefined);
-  const worker = fork(resolve("scripts/variation-scores.cjs"), [], { execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"] });
+  const admitted = legacyStockfish.launch();
+  if (!admitted) return Promise.resolve(undefined);
+  const worker = admitted;
   return new Promise(resolveJob => {
     const cancel = () => finish();
     const timer = setTimeout(cancel, settings.seconds * 1000 + 6000);

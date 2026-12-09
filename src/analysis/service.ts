@@ -14,7 +14,7 @@ import { deepAssignment, guard, guardFields, id, identity, identityFields, objec
 export interface Principal { sha256: string; role: "diagnostic" | "coordinator"; coordinatorId?: string }
 export interface WorkerConfig {
   workerId: string; node: Installation; binary: string; journal: string; addresses: string[]; port: number;
-  cert: string; key: string; ca: string; principals: Principal[];
+  cert: string; key: string; ca: string; quotaMiB?: number; principals: Principal[];
 }
 
 async function body(req: IncomingMessage) {
@@ -54,7 +54,11 @@ export async function startDeepService(config: WorkerConfig) {
   const journal = await WorkerJournal.open(config.journal, config.workerId, () => {
     inhibited = true;
     if (!closing) engine?.request("paused");
-  });
+  }, config.quotaMiB);
+  journal.record({ kind: "installation", workerId: config.workerId, profile: node, architecture: process.arch,
+    platform: process.platform, network: "embedded", tablebases: "off",
+    analysisProfileId: profileId(node, 1, { kind: "infinite" }) });
+  await journal.drain().catch(async error => { await journal.close().catch(() => {}); throw error; });
   const bound = new Map<string, string>();
   let control = await journal.control();
   let origin: { assignmentRevision: string; fence: string } | undefined;

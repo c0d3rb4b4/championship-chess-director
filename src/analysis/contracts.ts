@@ -44,14 +44,26 @@ export function position(input: History, expected?: { fen: string; positionKey: 
   const startFen = canonicalFen(input.startFen);
   const movesUci = Object.freeze([...input.movesUci]);
   const board = new Chess(startFen);
-  for (const move of movesUci) playUci(board, move);
+  const repetitions = new Map<string, number>();
+  function repeated(fen: string) {
+    const key = fen.split(" ", 4).join(" ");
+    const count = (repetitions.get(key) ?? 0) + 1;
+    repetitions.set(key, count);
+    return count >= 5;
+  }
+  let fivefold = repeated(startFen);
+  for (const move of movesUci) {
+    if (fivefold || Number(board.fen().split(" ")[4]) >= 150 || board.isInsufficientMaterial()) throw Error("Move after terminal root");
+    playUci(board, move);
+    fivefold = repeated(board.fen());
+  }
   const fen = board.fen();
   const positionKey = digest([1, "standard", input.history, startFen, movesUci]);
   if (expected && (fen !== canonicalFen(expected.fen) || positionKey !== expected.positionKey))
     throw Error("History does not match supplied root");
   const legalMoves = Object.freeze(board.moves({ verbose: true }).map(move => move.lan));
   return Object.freeze({ variant: input.variant, history: input.history, startFen, movesUci, fen, positionKey,
-    turn: board.turn(), legalMoves, terminal: !legalMoves.length || board.isInsufficientMaterial() });
+    turn: board.turn(), legalMoves, terminal: !legalMoves.length || board.isInsufficientMaterial() || fivefold || Number(fen.split(" ")[4]) >= 150 });
 }
 export type Position = ReturnType<typeof position>;
 
