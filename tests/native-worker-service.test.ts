@@ -505,6 +505,7 @@ test("director demand thread sends one live job, coalesced children and independ
       assert.equal(delivered!.set.rows.length,2);
       assert.equal(delivered!.boot,cap.workerBootId);
       assert.deepEqual(store.analysisAt(live.root,Date.now()),{});
+      await until(()=>runner.alternativesPermits().some(q=>store.retainedAlternatives(q,Date.now())?.search===delivered!.search));
     }
     await until(()=>scores.has("candidate") && scores.has("variation"));
     assert.equal(scores.get("candidate")!.job,scores.get("variation")!.job);
@@ -512,11 +513,22 @@ test("director demand thread sends one live job, coalesced children and independ
     const read=(purpose:string)=>runner.readPermits().filter(q=>q.purpose===purpose).map(q=>store.retainedScene(q,Date.now())).find(Boolean);
     await until(()=>!!read("candidate") && !!read("variation"));
     assert.equal(read("candidate")!.binding.positionKey,read("variation")!.binding.positionKey);
+    // Live-only admission must refresh its read grant even during a long think.
+    // Refreshing the replacement revision cannot restart the unchanged search.
+    runner.set({live});
+    const only=await until(s=>s.queue.demands.length===1 && s.actual.phase==="searching" && runner.alternativesPermits().length===1);
+    const singleRevision=only.revision, singleSearch=only.actual.segment.searchId, since=runner.alternativesPermits()[0].sinceRevision;
+    await until(s=>s.revision!==singleRevision);
+    assert.equal((await call("/v1/status")).data.actual.segment.searchId,singleSearch);
+    assert.equal(runner.alternativesPermits()[0].sinceRevision,since);
+    runner.set({live,scene});
+    await until(s=>s.queue.demands.length===3 && runner.readPermits().length>0);
     const revision=(await call("/v1/status")).data.revision;
     for(let i=0;i<100;i++)runner.set({live,scene});
     await sleep(200);assert.equal((await call("/v1/status")).data.revision,revision);
     runner.set({live:{...live,root:3},scene:{...scene,root:{...live,root:3}}});
     assert.deepEqual(runner.readPermits(),[]);
+    assert.deepEqual(runner.alternativesPermits(),[]);
     await until(s=>s.revision!==revision);
     const page=(await call("/v1/history?journalId="+cap.journalId+"&after=0&limit=1000")).data;
     const rows=page.entries.findLast((e:any)=>e.event.kind==="demands").event.desired.demands;

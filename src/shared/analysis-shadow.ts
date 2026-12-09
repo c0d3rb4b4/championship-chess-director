@@ -10,6 +10,8 @@ export interface ShadowReport {
   configured: boolean;
   enabled: boolean;
   revision: number;
+  releasedAlternatives?: {rows:import("../analysis/observations.js").ExactRow[];iterationCompletion:"unknown";
+    profile:string;search:string;positionKey:string;firstReceipt:number;eligibleAt:number};
   releasedLocalScores?: {purpose:string; frame?:number; move?:string; depth:number; score:import("../analysis/observations.js").Score;
     positionKey:string; profile:string; search:string; firstReceipt:number; eligibleAt:number}[];
   releasedSample?: { depth:number; score:import("../analysis/observations.js").Score; firstReceipt:number; eligibleAt:number; search:string; positionKey:string };

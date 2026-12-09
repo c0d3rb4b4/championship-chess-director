@@ -255,3 +255,51 @@ test("released replay score is diagnostic only and disappears on retake",async()
     assert.equal(broadcast.shadowReport().releasedLocalScores,undefined);
   }finally{broadcast.stop();store.close();}
 });
+
+test("coherent alternatives are diagnostic only across delay, HOLD, corrections and owner reversal",async()=>{
+  const {Broadcast}=await import("../src/server/broadcast.js");
+  const {ShadowAnalysis}=await import("../src/server/shadow-analysis.js");
+  const {readPermits}=await import("../src/analysis/director/read-permits.js");
+  const {demandRows}=await import("../src/analysis/director/local-needs.js");
+  const {validatedTarget}=await import("../src/analysis/director/shadow.js");
+  const {alternativesId}=await import("../src/analysis/director/projection.js");
+  const {digest}=await import("../src/analysis/contracts.js");
+  const store=new Store(":memory:"),shadow=new class extends ShadowAnalysis {override enable(){} }("unused");
+  const transfer=store.beginLocalTransfer(0,"native","worker","journal");
+  store.bindLocalBoot(transfer.revision,"boot");store.finishLocalTransfer(transfer.revision,"native");store.saveShadowEnabled(true);
+  let now=1000,moves="1. e4",needs:import("../src/analysis/director/local-needs.js").LocalNeeds={live:"idle"};
+  let permits:import("../src/analysis/director/projection.js").AlternativesReadPermit[]=[];
+  const broadcast=new Broadcast(store,{shadow,autoSelectGame:false,delayMs:1000,wallNow:()=>now,
+    localRunner:{set:n=>{needs=n;shadow.setNeeds(n);},alternativesPermits:()=>permits},
+    request:async url=>String(url).includes(game.binding!.roundId+".pgn")?new Response(pgn(moves,"*")):new Response(null,{status:404}),
+    openSocket:()=>Object.assign(new EventTarget(),{send(){},close(){}})},()=>{});
+  const tick=async()=>{broadcast.tick();await setImmediate();broadcast.tick();};
+  try{
+    broadcast.select("take","select-game",0,game.id);await tick();
+    assert.ok(typeof needs.live!=="string");const raw=needs.live,target=validatedTarget(raw);assert.ok(typeof target!=="string");
+    permits=readPermits(demandRows(needs),needs,{ownerRevision:store.localExecution().revision,worker:"worker",journal:"journal",boot:"boot",
+      fence:"1",revision:"4",profiles:["scalar","multi"]},new Map()).alternatives;
+    const rows=[{depth:18,rank:1,pv:["e7e5"],whiteScore:{unit:"cp",bound:"exact",value:12} as const},
+      {depth:18,rank:2,pv:["c7c5"],whiteScore:{unit:"cp",bound:"exact",value:20} as const}];
+    const item={kind:"local-live-alternatives" as const,id:"",worker:"worker",journal:"journal",boot:"boot",seq:"1",profile:"multi",
+      dispatch:"d",job:"job",fence:"1",revision:"4",originRevision:"4",originDemands:[permits[0].demand],demand:permits[0].demand,
+      binding:target.binding,witness:digest([raw.startFen,raw.moves,raw.fen]),generation:"g",search:"cached-alternatives",
+      firstReceipt:1001,eligibleAt:2001,row:rows[0],set:{iterationCompletion:"unknown" as const,rows}};
+    item.id=alternativesId(item);
+    assert.equal(shadow.receiveProjection!(item),undefined);assert.equal(broadcast.shadowReport().releasedAlternatives,undefined);
+    now=2001;await tick();assert.equal(shadow.receiveProjection!(item),"accepted");
+    assert.deepEqual(broadcast.shadowReport().releasedAlternatives?.rows,rows);
+    for(let i=0;i<20;i++)broadcast.shadowReport(); // reads admit no work
+    assert.ok(!JSON.stringify(broadcast.current).includes("cached-alternatives"));
+    assert.ok(!JSON.stringify(broadcast.operator().programme).includes("cached-alternatives"));
+    broadcast.control("hold",1,"hold",undefined);assert.equal(broadcast.shadowReport().releasedAlternatives,undefined);
+    broadcast.control("resume",1,"resume",undefined);await tick();assert.equal(broadcast.shadowReport().releasedAlternatives?.search,item.search);
+    permits=[];assert.equal(broadcast.shadowReport().releasedAlternatives,undefined);
+    permits=readPermits(demandRows(needs),needs,{ownerRevision:store.localExecution().revision,worker:"worker",journal:"journal",boot:"boot",
+      fence:"1",revision:"4",profiles:["scalar","multi"]},new Map()).alternatives;
+    store.beginLocalTransfer(store.localExecution().revision,"legacy","worker","journal");
+    assert.equal(broadcast.shadowReport().releasedAlternatives,undefined);
+    moves="1. d4";now=4000;await tick();now=5000;await tick();
+    assert.equal(broadcast.shadowReport().releasedAlternatives,undefined);
+  }finally{broadcast.stop();store.close();}
+});

@@ -332,8 +332,11 @@ export class ShadowArchive {
     // Preserve every observation above. Only the feed copy is rate-limited per binding.
     this.db.prepare(`INSERT INTO analysis_projection_outbox VALUES(?,?,?,?,?,?,?,?,?,0,NULL)
       ON CONFLICT(worker,journal,profile,epoch,root,bucket) DO UPDATE SET
-        id=excluded.id,eligible=excluded.eligible,payload=excluded.payload
-      WHERE dispatched=0 AND json_extract(excluded.payload,'$.row.depth')>=json_extract(payload,'$.row.depth')`)
+        id=excluded.id,eligible=excluded.eligible,payload=excluded.payload,dispatched=0,disposition=NULL
+      WHERE (dispatched=0 AND json_extract(excluded.payload,'$.row.depth')>=json_extract(payload,'$.row.depth')) OR
+        (disposition IS NOT NULL AND id<>excluded.id AND json_extract(excluded.payload,'$.kind')='local-live-alternatives' AND
+          (json_extract(payload,'$.revision')<>json_extract(excluded.payload,'$.revision') OR
+           json_extract(payload,'$.fence')<>json_extract(excluded.payload,'$.fence')))`)
       .run(item.id,worker,journal,profile,binding.selectionEpoch,binding.authorityRootId,Math.floor(firstReceipt/500),
         eligibleAt,JSON.stringify(item));
   }

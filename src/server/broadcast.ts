@@ -26,7 +26,7 @@ export type SelectionCommand = "select-game" | "enter-demo" | "clear-selection";
 export type AppearanceCommand = "set-theme" | "set-visualization" | "set-music-tuning" | "set-pulse-palette";
 export interface BroadcastOptions extends FeedOptions {
   shadow?: ShadowAnalysis;
-  localRunner?: Pick<LocalAnalysisRunner,"set"> & Partial<Pick<LocalAnalysisRunner,"readPermits">>;
+  localRunner?: Pick<LocalAnalysisRunner,"set"> & Partial<Pick<LocalAnalysisRunner,"readPermits"|"alternativesPermits">>;
   now?: () => number;
   cataloguePath?: string;
   startInDemo?: boolean;
@@ -539,7 +539,16 @@ export class Broadcast {
         return p?[{purpose:p.purpose,frame:p.frame,move:p.move,depth:p.row.depth,score:p.row.whiteScore,
           positionKey:p.binding.positionKey,profile:p.profile,search:p.search,firstReceipt:p.firstReceipt,eligibleAt:p.eligibleAt}]:[];
       }):[];
-    return {...(scenes.length>0 && {releasedLocalScores:scenes}),...(saved && {releasedSample:{depth:saved.row.depth,score:saved.row.whiteScore,
+    const alternatives=shadow && this.store.shadowEnabled() && s?.mode==="REAL" && s.state==="underway" && !s.interrupted &&
+      !this.live?.state.held && this.feed?.status==="verified" && !this.feed.released.interrupted
+      ? (this.options.localRunner?.alternativesPermits?.()??[]).flatMap(q=>{
+        if(this.feed?.releasedRootId!==q.root)return [];
+        const item=this.store.retainedAlternatives(q,this.wallNow());return item?[item]:[];
+      })[0]:undefined;
+    return {...(alternatives && {releasedAlternatives:{rows:alternatives.set.rows,iterationCompletion:alternatives.set.iterationCompletion,
+      profile:alternatives.profile,search:alternatives.search,positionKey:alternatives.binding.positionKey,
+      firstReceipt:alternatives.firstReceipt,eligibleAt:alternatives.eligibleAt}}),
+      ...(scenes.length>0 && {releasedLocalScores:scenes}),...(saved && {releasedSample:{depth:saved.row.depth,score:saved.row.whiteScore,
       firstReceipt:saved.firstReceipt,eligibleAt:saved.eligibleAt,search:saved.search,positionKey:saved.binding.positionKey}}),
       version:1,configured:!!this.options.shadow,enabled:this.store.shadowEnabled(),revision:this.store.shadowRevision(),
       publication:"shadow",localRecording:this.options.shadow?.localStatus,localExecutionOwner:this.store.localExecution().owner,deep:this.options.shadow?.status ?? {state:"disabled"}};

@@ -46,3 +46,10 @@ export type ShadowProjection = DeepProjection | LocalAlternativesProjection | im
 export function isAlternatives(item:ShadowProjection):item is LocalAlternativesProjection {
   return "kind" in item && item.kind==="local-live-alternatives";
 }
+
+/** A short-lived grant from the acknowledged local demand coordinator, never a viewer request. */
+export interface AlternativesReadPermit {
+  sinceRevision:string; ownerRevision:number; boot:string; fence:string; revision:string; worker:string; journal:string;
+  profile:string; demand:string; positionKey:string; epoch:number; root:number; identity:string; delay:number;
+  mainlineRevision:number; witness:string; width:number;
+}

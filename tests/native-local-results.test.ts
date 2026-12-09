@@ -16,11 +16,11 @@ import {demandRows} from "../src/analysis/director/local-needs.js";
 test("archived scalar and alternatives use their own profile, dispatch, history and current membership",t=>{
   const dir=mkdtempSync(join(tmpdir(),"local-results-")), path=join(dir,"archive");
   let db=new ShadowArchive(path,"deployment");
-  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  t.after(()=>{db.close();store.close();rmSync(dir,{recursive:true,force:true});});
   const node=installation({role:"local",threads:2,hashMiB:128,binarySha256:"f".repeat(64),engineName:"Stockfish test"});
   const budget={kind:"infinite"} as const,base=profileId(node,1,budget),profile=profileId(node,2,budget);
   const live={identity:"game",epoch:1,revision:1,root:2,eligible:100,delayMs:100,startFen:DEFAULT_POSITION,moves:[],fen:DEFAULT_POSITION};
-  const store=new Store(join(dir,"broadcast"));t.after(()=>store.close());
+  const store=new Store(join(dir,"broadcast"));
   store.selectGame("take",0,"real","game");store.sessionDelay(1,100);
   const owner=store.beginLocalTransfer(0,"native","w","j");
   store.bindLocalBoot(owner.revision,"boot");store.finishLocalTransfer(owner.revision,"native");
@@ -95,6 +95,18 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   // in-flight receipt cannot be replaced until its consumer has acknowledged it.
   write({kind:"demands",revision:"3",fence:"1",desired:desired("3")});
   const readmitted={...scalarQ,revision:"3"};
+  // The same coherent observation may serve a new admission, but an in-flight
+  // payload must remain immutable until its previous delivery is settled.
+  const alternativesReadmitted={...query,revision:"3"};
+  db.stageAlternatives(alternativesReadmitted,target.binding);
+  const [readmittedSet]=db.dueAlternatives(300,src);
+  assert.notEqual(readmittedSet.id,item.id);assert.equal(readmittedSet.revision,"3");
+  assert.equal(readmittedSet.seq,item.seq);assert.equal(readmittedSet.firstReceipt,item.firstReceipt);
+  db.stageAlternatives(alternativesReadmitted,target.binding);
+  assert.deepEqual(db.dueAlternatives(300,src),[readmittedSet]);
+  db.settleProjection(readmittedSet.id,"accepted");
+  db.stageAlternatives(alternativesReadmitted,target.binding);
+  assert.deepEqual(db.dueAlternatives(300,src),[]);
   db.stageScene(readmitted,sceneTarget);
   assert.deepEqual(db.dueScenes(300,src,base),[firstScene]);
   db.settleProjection(firstScene.id,"accepted");db.stageScene(readmitted,sceneTarget);

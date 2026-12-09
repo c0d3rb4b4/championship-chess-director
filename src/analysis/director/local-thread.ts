@@ -4,7 +4,7 @@ import {parentPort,workerData} from "node:worker_threads";
 import {DatabaseSync} from "node:sqlite";
 import {randomUUID} from "node:crypto";
 import {setTimeout as sleep} from "node:timers/promises";
-import {sceneScope,type SceneReadPermit} from "./scene-projection.js";
+import {readPermits} from "./read-permits.js";
 import {counter,installation,profileId} from "../contracts.js";
 import {id} from "../wire.js";
 import {demandRows,type LocalNeeds} from "./local-needs.js";
@@ -116,19 +116,14 @@ async function tick(){
   const ack=await call("/v1/slots/local/demands","PUT",{...guard,commandId:randomUUID(),expectedDemandSetRevision:revision,desired});
   if(ack.acceptedDemandSetRevision!==next)throw Error("DEMAND_SET_NOT_ACCEPTED");
   revision=next;applied=v;
-  refresh=demands.some(d=>d.purpose!=="live-alternatives")?now+6000:Infinity;
+  // Even a live-only demand needs a fresh authenticated snapshot before its read grant expires.
+  refresh=now+6000;
   const previous=Number(process.hrtime.bigint()/1000000n)<validThrough?continuous:new Map<string,string>();
   continuous=new Map();validThrough=sampled+15000;
-  const permits:SceneReadPermit[]=demands.flatMap(d=>{
-    const replay=d.purpose==="replay", scene=replay?inputs.replay:inputs.scene;
-    if(!d.sceneId || !scene)return [];
-    const scope=sceneScope(inputs,replay)!, key=JSON.stringify([d.id,scope]);
-    const sinceRevision=previous.get(key)??revision;continuous.set(key,sinceRevision);
-    return [{sinceRevision,ownerRevision,boot,fence:guard!.fence,revision,worker:config.workerId,journal:config.journalId,profiles,
-      demand:d.id,purpose:d.purpose,scope,positionKey:d.position.positionKey,
-      epoch:d.selectionEpoch,root:d.authorityRootId,identity:scene.root.identity,delay:scene.root.delayMs,archive:replay && !!inputs.replay?.archive}];
-  });
-  port.postMessage({inputId:acknowledgedInput,permits,validThrough,state:invalid?"invalid-input":demands.length?"running":"idle",count:demands.length,deferred:total-demands.length,revision});
+  const grants=readPermits(demands,inputs,{ownerRevision,boot,fence:guard.fence,revision,worker:config.workerId,journal:config.journalId,profiles},previous);
+  continuous=grants.continuous;
+  port.postMessage({inputId:acknowledgedInput,permits:grants.scenes,alternatives:grants.alternatives,validThrough,
+    state:invalid?"invalid-input":demands.length?"running":"idle",count:demands.length,deferred:total-demands.length,revision});
   if(!demands.length){emptyOwner=ownerRevision;emptyVersion=v;await release();}
 }
 try{
