@@ -44,6 +44,7 @@ engine=/workspace/scratch/e11566ce96ef/engine/root/usr/games/stockfish
 NODE_OPTIONS=--require=./tests/support/offline-fetch.cjs ANALYSIS_TEST_STOCKFISH="$engine" ANALYSIS_TEST_ENGINE_NAME='Stockfish 15.1' ANALYSIS_TEST_CHESSCTL="$PWD/../chess-stream/chessctl" ANALYSIS_TEST_ARCHIVE_CLI="$PWD/dist/analysis-archive.mjs" ANALYSIS_TEST_WORKER_CLI="$PWD/dist/analysis-worker.mjs" npm test
 node dist/analysis-worker.mjs probe "$engine" "$(sha256sum "$engine" | cut -d' ' -f1)" 'Stockfish 15.1'
 NODE_OPTIONS=--require=./tests/support/offline-fetch.cjs PLAYWRIGHT_BROWSERS_PATH=/workspace/scratch/e11566ce96ef/test-browsers npm run test:e2e -- tests/browser/native-auxiliary.spec.ts
+NODE_OPTIONS=--require=./tests/support/offline-fetch.cjs PLAYWRIGHT_BROWSERS_PATH=/workspace/scratch/e11566ce96ef/test-browsers npm run test:e2e
 npm run test:endurance
 git diff HEAD^ HEAD --check
 ```
@@ -53,7 +54,9 @@ passed with zero skips, including a real Stockfish worker over loopback mTLS and
 the actual streamer CLI. Recovery verifies deep, local alternatives and scene
 envelopes, missing and altered receipt evidence, an injected second-row failure,
 repeat import, original first receipt and delay, HOLD and a corrected root. All
-three focused wide/portrait/preview browser tests passed. The native Linux probe
+three focused wide/portrait/preview browser tests passed in isolation. The full
+Playwright run then passed all **63 browser tests**, including the 60-second delay
+rehearsals. Generated captures were excluded from the change. The native Linux probe
 returned 20 legal PV lines, nine coherent sets and 20,021 nodes. Two accelerated
 eight-hour runs matched with one restart and zero measured drift. External provider
 calls were stubbed. The companion runtime and its own separate suites were not
