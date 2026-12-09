@@ -78,6 +78,7 @@ export function searchLimit(limit: Limit): Limit {
 
 export interface Installation {
   readonly role: "deep" | "local";
+  readonly architecture?: NodeJS.Architecture;
   readonly binarySha256: string;
   readonly engineName: string;
   readonly threads: number;
@@ -92,13 +93,16 @@ export function installation(value: Installation): Installation {
     throw Error("Invalid Stockfish installation");
   integer(value.threads, 1, value.role === "deep" ? 14 : 4, "threads");
   integer(value.hashMiB, 1, value.role === "deep" ? 32768 : 4096, "hash MiB");
-  return Object.freeze({ role: value.role, binarySha256: value.binarySha256, engineName: value.engineName,
+  const architecture = value.architecture ?? process.arch;
+  if (!["arm64", "x64"].includes(architecture)) throw Error("Unsupported engine architecture");
+  return Object.freeze({ role: value.role, architecture, binarySha256: value.binarySha256, engineName: value.engineName,
     threads: value.threads, hashMiB: value.hashMiB });
 }
 
 export function profileId(node: Installation, multiPv: number, limit: Limit) {
   integer(multiPv, 1, node.role === "deep" ? 1 : 2, "MultiPV");
-  return digest(["stockfish-profile-v1", node.binarySha256, node.engineName, process.arch,
+  if (!node.architecture) throw Error("Profile requires the worker architecture");
+  return digest(["stockfish-profile-v1", node.binarySha256, node.engineName, node.architecture,
     "embedded", "standard", "unrestricted", "syzygy-off", "full-strength", node.threads, node.hashMiB,
     multiPv, searchLimit(limit)]);
 }

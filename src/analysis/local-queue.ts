@@ -1,4 +1,4 @@
-import { digest, profileId, searchLimit, type Installation, type Limit, type Position, type Search } from "./contracts.js";
+import { digest, profileId, installation, searchLimit, type Installation, type Limit, type Position, type Search } from "./contracts.js";
 import type { EngineEvent, Segment } from "./engine.js";
 import type { ExactRow, ObservedSet } from "./observations.js";
 
@@ -30,6 +30,7 @@ export class LocalQueue {
   private active?: Active;
   private mode: "running" | "paused" | "idle" = "idle";
   constructor(private readonly node: Installation) {
+    this.node = installation(node);
     if (node.role !== "local") throw Error("Only a local slot accepts demands");
   }
 

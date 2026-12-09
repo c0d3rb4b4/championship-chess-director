@@ -44,6 +44,9 @@ test("canonical root replays strict UCI, counters, promotions, en passant and ca
 test("immutable profile separates budgets, MultiPV, native builds and installation ceilings", async () => {
   const id = profileId(node, 1, infinite);
   assert.notEqual(profileId(node, 2, infinite), id);
+  const otherArch = installation({ ...node, architecture: node.architecture === "arm64" ? "x64" : "arm64" });
+  assert.notEqual(profileId(otherArch, 1, infinite), id);
+  await assert.rejects(approvedEngine(process.execPath, otherArch), /architecture/);
   assert.notEqual(profileId(node, 1, { kind: "budget", maxTimeMs: 99 }), id);
   assert.notEqual(profileId({ ...node, binarySha256: "b".repeat(64) }, 1, infinite), id);
   assert.throws(() => installation({ ...node, threads: 5 }));

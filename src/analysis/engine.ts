@@ -7,7 +7,7 @@ import { digest, installation, profileId, searchLimit, type Installation, type S
 import { CandidateSets, parseInfo, type Info, type ObservedSet } from "./observations.js";
 
 export async function approvedEngine(path: string, node: Installation) {
-  installation(node);
+  if (installation(node).architecture !== process.arch) throw Error("Engine architecture does not match the worker");
   if (!isAbsolute(path)) throw Error("Configure an absolute, immutable Stockfish executable");
   const binary = await realpath(path);
   const hash = createHash("sha256");
