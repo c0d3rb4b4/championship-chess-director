@@ -49,6 +49,10 @@ export class ShadowArchive {
           payload TEXT NOT NULL, fingerprint TEXT NOT NULL, search TEXT, position_key TEXT, profile TEXT,
           PRIMARY KEY(worker,journal,seq));
         CREATE INDEX IF NOT EXISTS observations_root ON observations(position_key,profile,search);
+        CREATE INDEX IF NOT EXISTS observations_reservation ON observations(worker,journal,json_extract(payload,'$.dispatchId'))
+          WHERE json_extract(payload,'$.kind')='dispatch-reserved';
+        CREATE INDEX IF NOT EXISTS observations_demand_revision ON observations(worker,journal,json_extract(payload,'$.revision'))
+          WHERE json_extract(payload,'$.kind')='demands';
         CREATE TABLE IF NOT EXISTS bindings(epoch INTEGER, root INTEGER, payload TEXT NOT NULL, PRIMARY KEY(epoch,root));
         CREATE TABLE IF NOT EXISTS gaps(worker TEXT, journal TEXT, cursor TEXT, reason TEXT, observed INTEGER,
           details TEXT NOT NULL, PRIMARY KEY(worker,journal,cursor,reason));
@@ -153,6 +157,35 @@ export class ShadowArchive {
       throw e;
     }
     return cursor.toString();
+  }
+  // Historical membership only. Release eligibility, expiry, delay and HOLD are separate publication checks.
+  localLineage(worker: string, journal: string, seq: string, membershipRevision: string) {
+    const line = this.db.prepare("SELECT payload,receipt FROM observations WHERE worker=? AND journal=? AND seq=?")
+      .get(worker, journal, counter(seq));
+    if (!line) return;
+    const event = JSON.parse(String(line.payload));
+    if (event.kind !== "line" || typeof event.dispatchId !== "string" || !event.segment) return;
+    const reservation = this.db.prepare(`SELECT payload FROM observations WHERE worker=? AND journal=?
+      AND json_extract(payload,'$.kind')='dispatch-reserved' AND json_extract(payload,'$.dispatchId')=?`)
+      .get(worker, journal, event.dispatchId);
+    if (!reservation) return;
+    const dispatch = JSON.parse(String(reservation.payload)), segment = event.segment;
+    if (dispatch.jobId !== segment.jobId || dispatch.multiPv !== segment.multiPv ||
+        dispatch.fence !== event.fence || dispatch.demandSetRevision !== event.demandSetRevision) return;
+    const query = this.db.prepare(`SELECT payload FROM observations WHERE worker=? AND journal=?
+      AND json_extract(payload,'$.kind')='demands' AND json_extract(payload,'$.revision')=?`);
+    const membership = (revision: string) => {
+      const record = query.get(worker, journal, revision);
+      if (!record) return;
+      const set = JSON.parse(String(record.payload));
+      if (revision === dispatch.demandSetRevision && set.fence !== dispatch.fence) return;
+      return set.desired.demands.filter((d: { jobId:string; binding:string; position:{positionKey:string} }) =>
+        d.jobId === segment.jobId && d.binding === segment.binding && d.position.positionKey === segment.positionKey);
+    };
+    const original = membership(dispatch.demandSetRevision), requested = membership(counter(membershipRevision));
+    if (!original || !requested) return;
+    return {firstReceipt:Number(line.receipt), dispatchId:event.dispatchId, originRevision:dispatch.demandSetRevision,
+      origin:original.filter((d:{id:string})=>dispatch.demandIds.includes(d.id)), membershipRevision, members:requested};
   }
   pressured() {
     const fileBytes = statSync(this.path).size + (statSync(this.path + "-wal", { throwIfNoEntry: false })?.size ?? 0);

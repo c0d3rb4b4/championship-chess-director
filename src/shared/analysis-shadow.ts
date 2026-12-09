@@ -12,5 +12,6 @@ export interface ShadowReport {
   revision: number;
   publication: "shadow";
   localExecutionOwner: "legacy" | "native" | "none";
+  localRecording?: import("../analysis/director/local-recorder.js").LocalRecording;
   deep: ShadowStatus;
 }

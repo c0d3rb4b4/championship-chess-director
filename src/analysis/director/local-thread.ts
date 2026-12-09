@@ -1,3 +1,4 @@
+import type { LocalRecording } from "./local-recorder.js";
 // One thread per rehearsal-configured director. SQLite and history validation run off the programme tick.
 import {parentPort,workerData} from "node:worker_threads";
 import {DatabaseSync} from "node:sqlite";
@@ -16,8 +17,13 @@ const tls=tlsOptions(config), clients=config.endpoints.map(x=>new WorkerClient(x
 let path=0;
 const incarnationId=randomUUID(), stop=new AbortController();
 let needs:LocalNeeds|undefined, version=0;
+let recorded:LocalRecording|undefined, acknowledged="0", ackAfter=0;
 port.on("message",msg=>{
   if(msg.op==="close")stop.abort();
+  else if(msg.op==="recorded"){
+    if ((recorded?.state==="blocked") !== (msg.state?.state==="blocked")) version++;
+    recorded=msg.state;
+  }
   else if(msg.op==="needs"){needs=msg.needs;version++;}
 });
 type Guard={protocolVersion:number; coordinatorId:string;incarnationId:string;journalId:string;leaseId:string;fence:string};
@@ -39,7 +45,7 @@ async function tick(){
     if(guard){await release();port.postMessage({state:"idle",count:0});}
     return;
   }
-  if(!needs)return;
+  if(!needs || (!guard && recorded?.state==="blocked"))return;
   if(!guard && version===emptyVersion && o.revision===emptyOwner)return;
   if(!guard){
     const cap=await call("/v1/capabilities");
@@ -64,11 +70,19 @@ async function tick(){
     const armed=await call("/v1/slots/local/arm","POST",{...guard,workerBootId:boot,expectedDemandSetRevision:revision});
     if(armed.localParked!==false || armed.workerBootId!==boot || armed.fence!==guard.fence ||
         armed.journalId!==config.journalId || armed.workerId!==config.workerId)throw Error("ALLOCATION_UNCONFIRMED");
+    acknowledged="0";ackAfter=0;
     renew=performance.now()+4500;
   }
   if(current()?.revision!==ownerRevision){await release();return;}
   const now=performance.now();
   if(now>=renew){await call("/v1/leases/"+guard.leaseId+"/renew","POST",guard);renew=now+4500;}
+  if(now>=ackAfter && recorded?.state==="recording" && recorded.worker===config.workerId &&
+      recorded.journal===config.journalId && recorded.boot===boot && recorded.cursor &&
+      BigInt(recorded.cursor)>BigInt(acknowledged)){
+    const through=recorded.cursor;
+    await call("/v1/acks","POST",{...guard,through});
+    acknowledged=through;ackAfter=now+500;
+  }
   if(applied===version && now<refresh)return;
   const status=await call("/v1/status");
   if(status.workerId!==config.workerId || status.journalId!==config.journalId || status.fence!==guard.fence ||
@@ -78,7 +92,7 @@ async function tick(){
   const v=version;
   let rows:ReturnType<typeof demandRows>;
   let invalid=false;
-  try{rows=demandRows(needs);}catch{rows=[];invalid=true;}
+  try{rows=recorded?.state==="blocked"?[]:demandRows(needs);}catch{rows=[];invalid=true;}
   const expiry=Math.floor(status.workerMonotonicMs)+15000;
   // Keep the actual JSON body below the worker limit, even with 4096-ply histories.
   const rank=(r:typeof rows[number])=>r.priority==="visible"?0:r.priority==="live-alternatives"?1:2;

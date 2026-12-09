@@ -1,3 +1,5 @@
+import type {LocalRecording} from "../analysis/director/local-recorder.js";
+import type {LocalConnection} from "../analysis/director/worker-client.js";
 import { Worker } from "node:worker_threads";
 import type { ShadowStatus } from "../shared/analysis-shadow.js";
 import type { RawTarget } from "../analysis/director/shadow.js";
@@ -15,6 +17,17 @@ export class ShadowAnalysis {
     private readonly path: string,
     private readonly url = new URL("./shadow-thread.mjs", import.meta.url),
   ) {}
+  private local?: LocalConnection;
+  localStatus?: LocalRecording;
+  private observer?: (state: LocalRecording | undefined) => void;
+  attachLocal(config:LocalConnection, observer:(state:LocalRecording | undefined)=>void) {
+    this.local=config;
+    this.observer=observer;
+  }
+  private localState(state?:LocalRecording) {
+    this.localStatus=state;
+    this.observer?.(state);
+  }
   set(target: RawTarget) {
     this.target = target;
     this.worker?.postMessage({ op: "set", target });
@@ -28,16 +41,19 @@ export class ShadowAnalysis {
     if (this.stopping || this.worker) return;
     this.status = { state: "connecting" };
     try {
-      const w = new Worker(this.url, { workerData: { path: this.path } });
+      const w = new Worker(this.url, { workerData: { path: this.path, local:this.local } });
       this.worker = w;
       w.on("message", (state) => {
-        if (this.worker === w) this.status = state;
+        if (this.worker !== w) return;
+        if (state.local) this.localState(state.local);
+        else this.status = state;
       });
       w.on("error", () => {
         if (this.worker === w) this.status = { state: "blocked", reason: "COORDINATOR_FAILED" };
       });
       w.on("exit", () => {
         if (this.worker === w) {
+          this.localState();
           this.worker = undefined;
           this.status = { state: "blocked", reason: "COORDINATOR_EXITED" };
         }
@@ -54,6 +70,7 @@ export class ShadowAnalysis {
       this.status = { state: "disabled" };
       return Promise.resolve();
     }
+    this.localState();
     this.worker = undefined;
     this.status = { state: "disabled" };
     this.stopping = new Promise<void>((resolve) => {

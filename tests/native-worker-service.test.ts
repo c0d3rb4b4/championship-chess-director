@@ -457,6 +457,19 @@ test("director demand thread sends one live job, coalesced children and independ
   await build({entryPoints:["src/analysis/director/local-thread.ts"],bundle:true,platform:"node",format:"esm",outfile:join(dir,"local-thread.mjs")});
   const store=new Store(path),pool=new LegacyStockfish(true,store);
   const runner=new LocalAnalysisRunner(path,c,pathToFileURL(join(dir,"local-thread.mjs")));
+  const deep=await worker(t,"deep");
+  const deepCap=(await deep.call("/v1/capabilities")).data;
+  const archive=join(dir,"central.sqlite"), file=join(dir,"deep.json");
+  const deepInstall={...c,workerId:deepCap.workerId,journalId:deepCap.journalId,analysisProfileId:deepCap.analysisProfileId,
+    endpoints:["https://127.0.0.1:"+await deep.port()],ca:deep.config.ca,key:join(deep.dir,"director.key"),
+    cert:join(deep.dir,"director.crt"),archive};
+  writeFileSync(file,JSON.stringify(deepInstall));
+  await build({entryPoints:["src/analysis/director/shadow-thread.ts"],bundle:true,platform:"node",format:"esm",outfile:join(dir,"shadow-thread.mjs")});
+  const {ShadowAnalysis}=await import("../src/server/shadow-analysis.js");
+  const {DatabaseSync}=await import("node:sqlite");
+  const shadow=new ShadowAnalysis(file,pathToFileURL(join(dir,"shadow-thread.mjs")));
+  shadow.attachLocal(c,state=>runner.recorded(state));
+  shadow.enable(true);
   async function until(f:(s:any)=>boolean){for(let i=0;i<150;i++){const s=(await call("/v1/status")).data;if(f(s))return s;await sleep(30);}assert.fail(JSON.stringify(runner.status));}
   try{
     const b=new Chess(); b.move("e4");
@@ -467,6 +480,8 @@ test("director demand thread sends one live job, coalesced children and independ
     assert.equal((await call("/v1/status")).data.localParked,true);
     await transferLocal(store,pool,c,0,"native",AbortSignal.timeout(5000));
     const s=await until(s=>s.queue.demands.length===3 && s.queue.dispatch);
+    shadow.set(live);
+    await until(s=>BigInt(s.acknowledged)>0n && BigInt(shadow.status.cursor??0)>0n);
     const revision=s.revision;
     for(let i=0;i<100;i++)runner.set({live,scene});
     await sleep(200);assert.equal((await call("/v1/status")).data.revision,revision);
@@ -483,5 +498,32 @@ test("director demand thread sends one live job, coalesced children and independ
     runner.set({live:"paused"});
     await until(s=>s.queue.demands.length===0 && s.actual.phase==="off" && !s.owner);
     assert.equal(pool.launch(),undefined);
-  }finally{await runner.close();store.close();}
+    await until(s=>shadow.localStatus?.cursor===s.recording.last);
+    await shadow.close();
+    const central=new DatabaseSync(archive,{readOnly:true});
+    try {
+      assert.equal(central.prepare("SELECT count(*) n FROM streams").get()!.n,2);
+      const cursor=central.prepare("SELECT cursor FROM streams WHERE worker=? AND journal=?").get(c.workerId,c.journalId)!.cursor;
+      assert.ok(BigInt(String(cursor))>=BigInt((await call("/v1/status")).data.acknowledged));
+      assert.ok(central.prepare("SELECT 1 FROM observations WHERE worker=? AND search IS NOT NULL").get(c.workerId));
+      assert.equal(central.prepare("SELECT count(*) n FROM gaps").get()!.n,0);
+      const observed=central.prepare("SELECT seq,payload FROM observations WHERE worker=? AND json_extract(payload,'$.kind')='line' LIMIT 1").get(c.workerId)!;
+      const latest=central.prepare("SELECT json_extract(payload,'$.revision') rev FROM observations WHERE worker=? AND json_extract(payload,'$.kind')='demands' ORDER BY length(seq) DESC,seq DESC LIMIT 1").get(c.workerId)!;
+      const {ShadowArchive}=await import("../src/analysis/director/archive.js");
+      const history=new ShadowArchive(archive,c.coordinatorId);
+      try {
+        const line=JSON.parse(String(observed.payload));
+        const initial=history.localLineage(c.workerId,c.journalId,String(observed.seq),line.demandSetRevision);
+        assert.ok(initial?.origin.length && initial.members.length);
+        const detached=history.localLineage(c.workerId,c.journalId,String(observed.seq),String(latest.rev));
+        assert.deepEqual(detached?.members,[]);
+        assert.deepEqual(initial.origin,detached?.origin);
+        assert.equal(initial.firstReceipt,detached?.firstReceipt);
+      } finally {history.close();}
+    } finally {central.close();}
+    writeFileSync(file,JSON.stringify({...deepInstall,archive:join(dir,"restored.sqlite")}));
+    shadow.enable(true);
+    await until(()=>shadow.localStatus?.reason==="HISTORY_GAP");
+    assert.equal((await call("/v1/status")).data.owner,undefined);
+  }finally{await shadow.close();await runner.close();store.close();}
 });

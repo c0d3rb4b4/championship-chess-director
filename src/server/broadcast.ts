@@ -515,7 +515,7 @@ export class Broadcast {
 
   shadowReport(): ShadowReport {
     return {version:1,configured:!!this.options.shadow,enabled:this.store.shadowEnabled(),revision:this.store.shadowRevision(),
-      publication:"shadow",localExecutionOwner:this.store.localExecution().owner,deep:this.options.shadow?.status ?? {state:"disabled"}};
+      publication:"shadow",localRecording:this.options.shadow?.localStatus,localExecutionOwner:this.store.localExecution().owner,deep:this.options.shadow?.status ?? {state:"disabled"}};
   }
   setShadow(id: string, epoch: number, enabled: unknown, revision?: number) {
     if (!this.options.shadow) throw new CommandError(409, "No shadow worker configured");
