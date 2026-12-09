@@ -1,0 +1,48 @@
+import { DEFAULT_POSITION } from "chess.js";
+import { approvedEngine, type EngineEvent } from "./engine.js";
+import { installation, integer, position } from "./contracts.js";
+import { LocalSlot } from "./local-slot.js";
+
+// Explicit local acceptance probe for a pinned native binary. Never starts from the director
+// or streamer, never listens on a socket, and always has a finite workload.
+async function main(args: string[]) {
+  if (args.length !== 4 || args[0] !== "probe")
+    throw Error('Usage: node dist/analysis-worker.mjs probe /absolute/stockfish SHA256 "Stockfish VERSION"');
+  const [, path, binarySha256, engineName] = args;
+  const node = installation({ role: "local", threads: 1, hashMiB: 16, binarySha256, engineName });
+  const launch = await approvedEngine(path, node);
+  const root = position({ variant: "standard", history: "full", startFen: DEFAULT_POSITION, movesUci: ["e2e4"] });
+  let resolveDone!: () => void, rejectDone!: (error: Error) => void;
+  const done = new Promise<void>((resolve, reject) => { resolveDone = resolve; rejectDone = reject; });
+  let lines = 0, sets = 0;
+  const report = (event: EngineEvent) => {
+    if (event.kind === "fault") { rejectDone(Error(event.message)); return; }
+    if (event.kind === "line") {
+      if (event.diagnostic) { rejectDone(Error(event.diagnostic)); return; }
+      if (event.info?.pv) lines++;
+      if (event.coherentObservedSet) sets++;
+    }
+    if (event.kind === "end") resolveDone();
+  };
+  const slot = new LocalSlot(node, launch, report);
+  const interrupted = () => rejectDone(Error("Probe interrupted"));
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", interrupted);
+  const deadline = setTimeout(() => rejectDone(Error("Native probe timed out")), 20_000);
+  try {
+    slot.replace([{ id: "probe", binding: "offline-probe", position: root, purpose: "background", multiPv: 2,
+      budget: { kind: "budget", maxTimeMs: 1500, maxNodes: "20000" }, batchId: "offline-probe" }], "running");
+    await done;
+    const result = slot.read("probe");
+    integer(lines, 1, Number.MAX_SAFE_INTEGER, "number of legal PVs");
+    console.log(JSON.stringify({ engineName, binarySha256, role: node.role, positionKey: root.positionKey,
+      legalPvLines: lines, coherentSets: sets, batchState: result?.state, nodes: result?.nodes,
+      preferred: result?.sample }, null, 2));
+  } finally {
+    clearTimeout(deadline);
+    process.off("SIGINT", interrupted);
+    process.off("SIGTERM", interrupted);
+    await slot.close();
+  }
+}
+main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
