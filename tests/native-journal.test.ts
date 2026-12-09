@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -92,4 +94,29 @@ test("a bounded journal reports pressure and a failed batch leaves its previous 
     assert.equal(db.bounds().last, committed);
     assert.equal(db.page(db.journalId, "0", 100).entries.length, Number(committed));
   } finally { db.close(); }
+});
+
+test("process death after commit and before ACK replays the same identities and records the interrupted interval", { timeout: 10000 }, async t => {
+  const path = scratch(t);
+  const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import { JournalDb } from "./src/analysis/journal-db.ts";
+    const db = new JournalDb(process.argv[1], "compute", "before");
+    const bounds = db.write([{ kind: "start", segment: { searchId: "running" }, utcMs: 1 }]);
+    process.send(bounds);
+    setInterval(() => {}, 10000);
+  `, path], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); });
+  const exited = once(child, "exit");
+  const [bounds] = await once(child, "message");
+  child.kill("SIGKILL");
+  await exited;
+  const recovered = new JournalDb(path, "compute", "after");
+  try {
+    assert.equal(recovered.control.status().ack, "0");
+    const page = recovered.page(bounds.journalId, "0", 10);
+    assert.equal(page.entries[0].eventSeq, bounds.last);
+    assert.equal(page.entries[0].event.segment?.searchId, "running");
+    assert.deepEqual(page.entries.slice(1).map(e => e.event.reason), ["unclean-worker-exit", "unclean-search-end"]);
+    assert.deepEqual(recovered.page(bounds.journalId, "0", 10), page);
+  } finally { recovered.close(); }
 });

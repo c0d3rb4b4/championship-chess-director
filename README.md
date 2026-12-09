@@ -44,6 +44,16 @@ npm run dev
 
 The server binds to loopback only. Keep it running while using OBS. `npm run dev` builds both bundles and starts the persistent server; rerun it after code changes. For a built checkout, `npm start` starts without rebuilding. `PORT=3100 npm run dev` selects another port.
 
+## Native Stockfish development
+
+Build the standalone worker and its SQLite writer with `npm run build:analysis-worker`. For a bounded local check of an approved native Stockfish executable, run the following in an isolated development checkout.
+
+```sh
+node dist/analysis-worker.mjs probe "$STOCKFISH_PATH" "$STOCKFISH_SHA256" "$STOCKFISH_UCI_NAME"
+```
+
+The probe searches the position after 1.e4 with one thread, a 16 MiB hash and two candidate lines, then exits. The separate `serve <installation.json>` command runs the exclusive deep worker with mutual TLS. The director continues using its existing providers and embedded local scorers. The current interface, verification evidence and remaining integration work are in the [analysis cluster progress record](docs/ANALYSIS_CLUSTER_PROGRESS.md).
+
 ## Programme themes and music
 
 Choose a **Programme theme** in `/operator`. **Pulse**, the default, has a music-reactive background with selectable colours. **Classic** uses silver and graphite, **After Dark** uses violet and lime, and **Meridian** has a slow teal aurora. Changes apply immediately to the preview and all open programme windows, including OBS. The theme, palette and visualizer choices carry across games and server restarts.

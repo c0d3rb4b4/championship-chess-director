@@ -39,7 +39,7 @@ async function main(args: string[]) {
   process.once("SIGTERM", interrupted);
   const deadline = setTimeout(() => rejectDone(Error("Native probe timed out")), 20_000);
   try {
-    slot.replace([{ id: "probe", binding: "offline-probe", position: root, purpose: "background", multiPv: 2,
+    slot.replace([{ id: "probe", binding: "offline-probe", position: root, purpose: "batch", priority: "background", multiPv: 2,
       budget: { kind: "budget", maxTimeMs: 1500, maxNodes: "20000" }, batchId: "offline-probe" }], "running");
     await done;
     const result = slot.read("probe");

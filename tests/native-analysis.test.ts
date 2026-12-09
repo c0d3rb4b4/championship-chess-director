@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { EventEmitter } from "node:events";
+import { EventEmitter, once } from "node:events";
+import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { DEFAULT_POSITION } from "chess.js";
@@ -16,7 +16,7 @@ const infinite: Limit = { kind: "infinite" };
 const root = (...movesUci: string[]) => position({ variant: "standard", history: "full", startFen: DEFAULT_POSITION, movesUci });
 const white = root(), black = root("e2e4");
 const demand = (id: string, pos = white, extras: Partial<Demand> = {}): Demand => ({
-  id, binding: "round-1", position: pos, multiPv: 1, purpose: "visible", budget: infinite, ...extras,
+  id, binding: "round-1", position: pos, multiPv: 1, purpose: "variation", priority: "visible", budget: infinite, ...extras,
 });
 const asSearch = (s: Search | string) => { assert.equal(typeof s, "object"); return s as Search; };
 const segment = (s: Search, id: string): Segment => ({ jobId: s.jobId, binding: s.binding, multiPv: s.multiPv,
@@ -85,6 +85,22 @@ test("only fresh complete ordered same-depth observations form sets; rank is not
   const info = parseInfo("info multipv 1 depth 1 score cp 1 pv e2e4", white);
   assert.equal(new CandidateSets(1, false).accept(info), undefined);
   assert.equal(new CandidateSets(1, true).accept(info)?.rows.length, 1);
+});
+
+test("the pinned Linux transcript ends with a mixed-depth batch and does not promote it over the depth-nine set", () => {
+  const lines = readFileSync("fixtures/analysis/stockfish-15.1-linux-multipv.uci", "utf8").trim().split("\n");
+  const collector = new CandidateSets(2, true);
+  const depths: number[] = [];
+  let maxDepth = 0;
+  for (const raw of lines.filter(line => line.startsWith("info "))) {
+    const info = parseInfo(raw, black);
+    maxDepth = Math.max(maxDepth, info.depth ?? 0);
+    const set = collector.accept(info);
+    if (set) depths.push(set.rows[0].depth);
+  }
+  assert.equal(maxDepth, 10);
+  assert.deepEqual(depths, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(lines.at(-1), "bestmove e7e5 ponder g1f3");
 });
 
 class PipeChild extends EventEmitter {
@@ -174,7 +190,7 @@ test("stop timeout reaps the old child before cold restart and discards its gene
 
 test("finite budgets charge through stop once per segment and repeated MultiPV node counts once", () => {
   const q = new LocalQueue(node);
-  const batch = demand("batch", white, { multiPv: 2, purpose: "background", batchId: "grade",
+  const batch = demand("batch", white, { multiPv: 2, purpose: "batch", priority: "background", batchId: "grade",
     budget: { kind: "budget", maxTimeMs: 800, maxNodes: "1000" } });
   q.replace([batch], "running", 0);
   const a = asSearch(q.select(10)), first = segment(a, "1");
@@ -198,8 +214,8 @@ test("finite budgets charge through stop once per segment and repeated MultiPV n
 
 test("dispatch is fair under stable demand, ages background work and preempts an unproductive urgent search", () => {
   const q = new LocalQueue(node);
-  const demands = [demand("a"), demand("b", black, { purpose: "upcoming" }), demand("c", root("d2d4"),
-    { purpose: "background", budget: { kind: "budget", maxTimeMs: 60000 }, batchId: "one" })];
+  const demands = [demand("a"), demand("b", black, { purpose: "replay", priority: "upcoming" }), demand("c", root("d2d4"),
+    { purpose: "batch", priority: "background", budget: { kind: "budget", maxTimeMs: 60000 }, batchId: "one" })];
   q.replace(demands, "running", 0);
   let chosen = asSearch(q.select(0)), current = segment(chosen, "0");
   q.observe({ kind: "start", segment: current }, 0);
@@ -249,7 +265,7 @@ test("LocalSlot drives one process; two subscriptions, priority edits and immedi
     slot.replace([a, same], "running"); child.handshake(); await ready(child); await ready(child);
     const id = slot.read("a")?.currentSearchId;
     now = 12000;
-    slot.replace([{ ...same, purpose: "upcoming" }], "running");
+    slot.replace([{ ...same, purpose: "replay", priority: "upcoming" }], "running");
     for (let i = 0; i < 100; i++) assert.equal(slot.read("dup")?.currentSearchId, id);
     slot.replace([same, demand("b", black)], "running");
     child.output("bestmove g1f3"); await ready(child);
@@ -272,4 +288,28 @@ test("legacy cutover barrier closes admission synchronously and waits for every 
   assert.ok(second.exitCode !== null || second.signalCode !== null);
   assert.equal(pool.launch(), undefined);
   await pool.drain();
+});
+
+test("live alternatives share a job with a scalar subscriber and never supply a child or a fixed-budget grade", () => {
+  const q = new LocalQueue(node);
+  const alternatives = demand("lines", white, { purpose: "live-alternatives", priority: "live-alternatives", multiPv: 2 });
+  const scalar = demand("board", white, { purpose: "live-evaluation" });
+  const replay = demand("archived-child", black, { purpose: "replay", priority: "upcoming" });
+  const grade = demand("grade", white, { purpose: "batch", priority: "background", batchId: "grade-run",
+    budget: { kind: "budget", maxTimeMs: 500, maxNodes: "300" } });
+  q.replace([alternatives, scalar, replay, grade], "running", 0);
+  const s = asSearch(q.select(0)), active = segment(s, "1");
+  assert.equal(s.multiPv, 2);
+  assert.equal(q.read("board", 0)?.jobId, q.read("lines", 0)?.jobId);
+  assert.notEqual(q.read("grade", 0)?.jobId, s.jobId);
+  q.observe({ kind: "start", segment: active }, 0);
+  q.observe({ kind: "line", raw: "", segment: active, info: parseInfo("info depth 18 multipv 1 score cp 9 pv e2e4", white) }, 10);
+  assert.equal(q.read("lines", 10)?.sample, undefined);
+  assert.equal(q.read("board", 10)?.sample?.row.depth, 18);
+  assert.equal(q.read("archived-child", 10)?.sample, undefined);
+  assert.equal(q.read("grade", 10)?.sample, undefined);
+  q.replace([alternatives, replay, grade], "paused", 11);
+  assert.equal(q.select(11), "paused");
+  assert.equal(q.read("board", 11), undefined);
+  assert.equal(q.read("lines", 11)?.jobId, s.jobId);
 });

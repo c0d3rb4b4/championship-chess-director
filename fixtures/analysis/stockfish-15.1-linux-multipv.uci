@@ -1,0 +1,22 @@
+info string NNUE evaluation using nn-ad9b42354671.nnue enabled
+info depth 1 seldepth 1 multipv 1 score cp -23 wdl 3 969 28 nodes 41 nps 20500 hashfull 0 tbhits 0 time 2 pv c7c5
+info depth 1 seldepth 1 multipv 2 score cp -25 wdl 3 966 31 nodes 41 nps 20500 hashfull 0 tbhits 0 time 2 pv e7e5
+info depth 2 seldepth 2 multipv 1 score cp -6 wdl 6 981 13 nodes 124 nps 62000 hashfull 0 tbhits 0 time 2 pv b8c6
+info depth 2 seldepth 2 multipv 2 score cp -8 wdl 6 980 14 nodes 124 nps 62000 hashfull 0 tbhits 0 time 2 pv e7e6
+info depth 3 seldepth 2 multipv 1 score cp -6 wdl 6 981 13 nodes 218 nps 109000 hashfull 0 tbhits 0 time 2 pv b8c6
+info depth 3 seldepth 3 multipv 2 score cp -26 wdl 2 966 32 nodes 218 nps 109000 hashfull 0 tbhits 0 time 2 pv e7e5 b1c3
+info depth 4 seldepth 2 multipv 1 score cp -6 wdl 6 981 13 nodes 752 nps 250666 hashfull 0 tbhits 0 time 3 pv b8c6
+info depth 4 seldepth 4 multipv 2 score cp -43 wdl 1 928 71 nodes 752 nps 250666 hashfull 0 tbhits 0 time 3 pv d7d5 e4d5 d8d5 d2d4
+info depth 5 seldepth 5 multipv 1 score cp -43 wdl 1 928 71 nodes 1035 nps 345000 hashfull 0 tbhits 0 time 3 pv d7d5 e4d5 d8d5 d2d4
+info depth 5 seldepth 6 multipv 2 score cp -55 wdl 1 876 123 nodes 1035 nps 345000 hashfull 0 tbhits 0 time 3 pv e7e5 g1f3
+info depth 6 seldepth 5 multipv 1 score cp -43 wdl 1 928 71 nodes 1670 nps 417500 hashfull 0 tbhits 0 time 4 pv d7d5 e4d5 d8d5 d2d4
+info depth 6 seldepth 4 multipv 2 score cp -50 wdl 1 899 100 nodes 1670 nps 417500 hashfull 0 tbhits 0 time 4 pv b8c6 d2d4 e7e5
+info depth 7 seldepth 8 multipv 1 score cp -30 wdl 2 958 40 nodes 4534 nps 503777 hashfull 0 tbhits 0 time 9 pv e7e6 b1c3 d7d5 e4d5 e6d5
+info depth 7 seldepth 6 multipv 2 score cp -42 wdl 1 929 70 nodes 4534 nps 503777 hashfull 0 tbhits 0 time 9 pv e7e5 g1f3 b8c6
+info depth 8 seldepth 8 multipv 1 score cp -33 wdl 2 953 45 nodes 8964 nps 498000 hashfull 1 tbhits 0 time 18 pv e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 g8f6 d4c6 b7c6
+info depth 8 seldepth 7 multipv 2 score cp -47 wdl 1 914 85 nodes 8964 nps 498000 hashfull 1 tbhits 0 time 18 pv d7d6 b1c3 e7e5 g2g3 g8f6 g1f3
+info depth 9 seldepth 11 multipv 1 score cp -9 wdl 6 979 15 nodes 16008 nps 533600 hashfull 4 tbhits 0 time 30 pv e7e5 g1f3 b8c6 d2d4
+info depth 9 seldepth 9 multipv 2 score cp -30 wdl 2 959 39 nodes 16008 nps 533600 hashfull 4 tbhits 0 time 30 pv c7c5 c2c3 d7d5 e4d5
+info depth 10 seldepth 10 multipv 1 score cp -25 wdl 3 967 30 nodes 20021 nps 556138 hashfull 6 tbhits 0 time 36 pv e7e5 g1f3 b8c6 d2d4 e5d4 f3d4 f8b4 b1c3 b4c3 b2c3
+info depth 9 seldepth 9 multipv 2 score cp -30 wdl 2 959 39 nodes 20021 nps 556138 hashfull 6 tbhits 0 time 36 pv c7c5 c2c3 d7d5 e4d5
+bestmove e7e5 ponder g1f3

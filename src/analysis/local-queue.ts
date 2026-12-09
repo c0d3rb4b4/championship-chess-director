@@ -2,9 +2,10 @@ import { digest, profileId, searchLimit, type Installation, type Limit, type Pos
 import type { EngineEvent, Segment } from "./engine.js";
 import type { ExactRow, ObservedSet } from "./observations.js";
 
-export type Purpose = "visible" | "live-alternatives" | "upcoming" | "background";
+export type Purpose = "live-evaluation" | "live-alternatives" | "variation" | "replay" | "candidate" | "batch";
+type Priority = "visible" | "live-alternatives" | "upcoming" | "background";
 export interface Demand {
-  id: string; binding: string; position: Position; purpose: Purpose; multiPv: number;
+  id: string; binding: string; position: Position; purpose: Purpose; priority: Priority; multiPv: number;
   budget: Limit; batchId?: string; expiresAt?: number; // worker monotonic time
 }
 export interface Sample { segment: Segment; row: ExactRow; set?: ObservedSet }
@@ -38,11 +39,13 @@ export class LocalQueue {
     const groups = new Map<string, Demand[]>(), ids = new Set<string>();
     for (const input of demands) {
       if (!/^[\w.-]{1,128}$/.test(input.id) || !/^[\w.-]{1,160}$/.test(input.binding) ||
-          ids.has(input.id) || !Object.hasOwn(priority, input.purpose) || input.position.terminal ||
+          ids.has(input.id) || !Object.hasOwn(priority, input.priority) || input.position.terminal ||
+          !["live-evaluation", "live-alternatives", "variation", "replay", "candidate", "batch"].includes(input.purpose) ||
+          (input.purpose === "live-alternatives" && input.multiPv < 2) ||
           (input.expiresAt !== undefined && !Number.isFinite(input.expiresAt))) throw Error("Invalid demand");
       const budget = searchLimit(input.budget);
       if ((budget.kind === "budget" && (!input.batchId || !/^[\w.-]{1,128}$/.test(input.batchId))) ||
-          (budget.kind === "infinite" && (input.batchId !== undefined || input.purpose === "background")))
+          (budget.kind === "infinite" && (input.batchId !== undefined || (input.priority === "background" || input.purpose === "batch"))))
         throw Error("Background work requires a finite batch identity");
       profileId(this.node, input.multiPv, budget);
       ids.add(input.id);
@@ -98,7 +101,7 @@ export class LocalQueue {
       if (!demands.length || job.done || !this.remaining(job, now)) return [];
       const multiPv = Math.max(...demands.map(d => d.multiPv));
       job.multiPv = multiPv;
-      const purpose = Math.min(...demands.map(d => priority[d.purpose]));
+      const purpose = Math.min(...demands.map(d => priority[d.priority]));
       const running = this.active?.job === job;
       const wait = running ? 0 : now - (job.lastEnd ?? job.admitted);
       const urgent = purpose <= 1 && !job.attempted && !this.quality(job);
@@ -181,7 +184,7 @@ export class LocalQueue {
     if (!job || !demand) return;
     const sample = demand.multiPv > 1 ? job.sets.get(demand.multiPv) : job.samples.get(1) ?? job.samples.get(2);
     const active = this.active?.job === job ? this.active : undefined;
-    return { jobId: job.id, sample, state: job.done ?? (sample ? "available" : "pending"),
+    return { jobId: job.id, purpose: demand.purpose, priority: demand.priority, sample, state: job.done ?? (sample ? "available" : "pending"),
       cached: !!sample && sample.segment.searchId !== active?.segment.searchId, currentSearchId: active?.segment.searchId,
       currentDepth: active?.depth, spentMs: job.spentMs + (active ? now - active.start : 0),
       nodes: (job.nodes + (active?.nodes ?? 0n)).toString() };
