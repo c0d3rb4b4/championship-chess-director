@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { LocalLedger, type Dispatch } from "./local-ledger.js";
 import { LeaseControl, type Mutation } from "./control.js";
 import { counter, integer } from "./contracts.js";
+import { retentionSchema } from "./journal-retention.js";
 
 // Lives on the worker's dedicated writer thread. All cursor arithmetic stays in SQLite or bigint.
 export class JournalDb {
@@ -23,15 +24,15 @@ export class JournalDb {
       const pageSize = Number(this.db.prepare("PRAGMA page_size").get()!.page_size);
       this.db.exec("PRAGMA max_page_count=" + Math.floor(quotaMiB * 1024 * 1024 / pageSize));
       const version = this.db.prepare("PRAGMA user_version").get()!.user_version;
-      if (version !== 0 && version !== 1 && version !== 2 && version !== 3) throw Error("Unsupported journal schema");
+      if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4) throw Error("Unsupported journal schema");
       this.db.exec(`
         BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), worker TEXT NOT NULL, journal TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS active_searches (search TEXT PRIMARY KEY, segment TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS session (singleton INTEGER PRIMARY KEY CHECK(singleton=1), boot TEXT NOT NULL);
-        PRAGMA user_version=3;
       `);
+      retentionSchema(this.db);
       this.db.prepare("INSERT OR IGNORE INTO identity VALUES (1, ?, ?)").run(workerId, randomUUID());
       const row = this.db.prepare("SELECT worker, journal FROM identity").get()!;
       if (row.worker !== workerId) throw Error("Journal belongs to another worker");
@@ -113,9 +114,12 @@ export class JournalDb {
   }
 
   bounds() {
-    const row = this.db.prepare(`SELECT (SELECT CAST(MIN(seq) AS TEXT) FROM events) AS first,
-      (SELECT CAST(MAX(seq) AS TEXT) FROM events) AS last`).get()!;
-    return { workerId: this.workerId, journalId: this.journalId, first: String(row.first ?? "0"), last: String(row.last ?? "0") };
+    const row = this.db.prepare(`SELECT (SELECT CAST(MIN(seq) AS TEXT) FROM events
+      WHERE seq>(SELECT retired FROM spool_retention WHERE singleton=1)) AS first,
+      (SELECT CAST(seq AS TEXT) FROM sqlite_sequence WHERE name='events') AS last`).get()!;
+    const last = String(row.last ?? "0");
+    return { workerId: this.workerId, journalId: this.journalId,
+      first: String(row.first ?? (last === "0" ? "0" : (BigInt(last) + 1n).toString())), last };
   }
   storage() {
     const mainBytes = statSync(this.path).size;
@@ -126,7 +130,7 @@ export class JournalDb {
       bavail * bsize < Math.min(quotaBytes / 10, 64 * 1024 * 1024) };
   }
 
-  page(journalId: string, after: string, limit: number) {
+  page(journalId: string, after: string, limit = 128) {
     counter(after);
     integer(limit, 1, 1000, "page size");
     const bounds = this.bounds(), cursor = BigInt(after);

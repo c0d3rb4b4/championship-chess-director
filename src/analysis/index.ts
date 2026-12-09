@@ -4,10 +4,21 @@ import { DEFAULT_POSITION } from "chess.js";
 import { approvedEngine, type EngineEvent } from "./engine.js";
 import { installation, integer, position } from "./contracts.js";
 import { LocalSlot } from "./local-slot.js";
+import { compactJournal, exportJournalPage, retireJournalPage } from "./journal-retention.js";
 
 // Explicit local acceptance probe for a pinned native binary. Never starts from the director
 // or streamer, never listens on a socket, and always has a finite workload.
 async function main(args: string[]) {
+  if (args[0] === "archive" && args[1] === "compact" && args.length === 4) {
+    console.log(JSON.stringify(compactJournal(args[2], args[3]), null, 2));
+    return;
+  }
+  if (args[0] === "archive" && args.length === 5 && ["export", "retire"].includes(args[1])) {
+    const [, op, journal, workerId, target] = args;
+    console.log(JSON.stringify(op === "export" ? exportJournalPage(journal, workerId, target) :
+      retireJournalPage(journal, workerId, target), null, 2));
+    return;
+  }
   if (args[0] === "serve" && args.length === 2) {
     const service = await startWorkerService(JSON.parse(await readFile(args[1], "utf8")));
     const stop = () => { void service.close().catch(error => { console.error(error.message); process.exitCode = 1; }); };
@@ -16,7 +27,7 @@ async function main(args: string[]) {
     return;
   }
   if (args.length !== 4 || args[0] !== "probe")
-    throw Error('Usage: node dist/analysis-worker.mjs probe /absolute/stockfish SHA256 "Stockfish VERSION"');
+    throw Error('Usage: analysis-worker.mjs serve CONFIG | probe BINARY SHA256 "Stockfish VERSION" | archive export|retire JOURNAL WORKER_ID ARCHIVE_DIRECTORY_OR_FILE | archive compact JOURNAL WORKER_ID');
   const [, path, binarySha256, engineName] = args;
   const node = installation({ role: "local", threads: 1, hashMiB: 16, binarySha256, engineName });
   const launch = await approvedEngine(path, node);

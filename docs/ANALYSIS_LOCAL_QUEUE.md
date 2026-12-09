@@ -38,7 +38,7 @@ For an isolated rehearsal only, configure `ANALYSIS_LOCAL_REHEARSAL_CONFIG` with
 5. The director commits its selected owner only after that authenticated receipt. An explicitly authorized native coordinator must then acquire a fresh fence, verify director ownership and `POST /v1/slots/local/arm` with the same guard fields before sending demands. Do not arm from streamer or viewer code. A competing active lease blocks a transfer. Quiesce the owning coordinator or wait for expiry and retry from the reported revision.
 6. To reverse, use the same operation with target `legacy`. When release cannot be confirmed the director does not reopen legacy admission. A restarted worker starts parked. An unclean shutdown while armed sets a persistent orphan warning that blocks arm, park and demand admission. Process identity verification and repair tooling remain pending. Never clear the latch by deleting the journal or its locks.
 
-The broadcast database is now schema 5 and the worker journal is schema 3. Older binaries reject their respective new schemas. Rehearse using copies and take consistent backups before any upgrade. Do not restore an acknowledged journal generation or revert only one side during a transfer.
+The broadcast database is now schema 5 and the worker journal is schema 4. Older binaries reject their respective new schemas. Rehearse using copies and take consistent backups before any upgrade. Do not restore an acknowledged journal generation or revert only one side during a transfer.
 
 ### Rehearse automatic demand admission without publication
 
