@@ -1,3 +1,4 @@
+import { presentedStockfish } from "../shared/live-stockfish.js";
 import { isPortrait } from "./orientation.js";
 import type { LocalScore } from "../shared/local-stockfish.js";
 import type { leelaEvaluation } from "./leela-evaluation.js";
@@ -106,7 +107,7 @@ function liveGame(s: RealProgramme, connected: boolean) {
   const recap = s.recap;
   const playback = recap?.replay;
   const analysis = (["sesse", "leela"] as const).map(id => {
-    const a = s.analysis?.[id];
+    const a = id === "sesse" ? presentedStockfish(s) : s.analysis?.leela;
     return a ? `<section class="live-engine"><h3>${id === "sesse" ? "Stockfish · " + e(a.stockfishSource ?? "Sesse") : "Leela · LCZero"}</h3>
       <p>Analysis line <b>${e(a.line.slice(0, 5).join(" "))}</b></p>
       ${a.whiteScore && a.pawns !== undefined ? pawnEstimate(a.pawns, a.whiteScore) : a.whiteScore ? `<p>White evaluation <b>${e(a.whiteScore)}</b></p>` : ""}

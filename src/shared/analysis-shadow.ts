@@ -15,7 +15,11 @@ export interface ShadowReport {
   releasedLocalScores?: {purpose:string; frame?:number; move?:string; depth:number; score:import("../analysis/observations.js").Score;
     positionKey:string; profile:string; search:string; firstReceipt:number; eligibleAt:number}[];
   releasedSample?: { depth:number; score:import("../analysis/observations.js").Score; firstReceipt:number; eligibleAt:number; search:string; positionKey:string };
-  publication: "shadow";
+  centralRetention?: ReturnType<import("../analysis/director/archive.js").ShadowArchive["retain"]>;
+  liveProviderPolicy?: import("./live-stockfish.js").LiveProviderPolicy;
+  liveProvider?: import("./live-stockfish.js").LiveStockfish["provider"];
+  liveProviderRevision?: number;
+  publication: "shadow" | "native-live";
   localExecutionOwner: "legacy" | "native" | "none";
   localRecording?: import("../analysis/director/local-recorder.js").LocalRecording;
   deep: ShadowStatus;

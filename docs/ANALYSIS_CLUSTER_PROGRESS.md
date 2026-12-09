@@ -1,6 +1,48 @@
 # Native Stockfish implementation progress
 
-## Current continuation — normalized central history export, 9 December 2026
+## Current continuation — release, retention and commissioning software, 9 December 2026
+
+Continued [director #49](https://github.com/c0d3rb4b4/championship-chess-director/pull/49)
+from `c420f590d648dfb964a49905c9f9f74a061563f8` and [streamer #11](https://github.com/c0d3rb4b4/chess-stream/pull/11)
+from `48bc14a80bf8510232b9e633c3516539c7f4aa89`. Both drafts were open, had no
+inline review threads, and their starting workflow runs passed. Merge director first.
+The [streamer progress record](https://github.com/c0d3rb4b4/chess-stream/blob/feat/analysis-shadow-diagnostics/docs/ANALYSIS_CLUSTER_PROGRESS.md)
+tracks the compatible version-one maintenance, diagnostics and capture interfaces.
+
+| ID | Implementation | Verification or remaining evidence |
+| --- | --- | --- |
+| C3.1c | Explicitly enabled bounded worker and recorder retention on their existing owner threads. Atomic file publication precedes deletion, first receipt and evidence remain stable, and the central scan cursor persists. | SQLite tests cover interrupted receipt rollback, repeat execution, unavailable archive storage, disk reserve, unchanged normalized export, ACK boundary and reusable pages versus file size. Sample runtime cadence on the intended disks during commissioning. |
+| D1 | Opt-in existing-first, local-first and local-only live routing. Optional revisioned operator policy. Shared presentation preserves actual source, cached depth, exact native history/profile and coherent sets, plus delay and HOLD. Legacy grading and only-move completeness gates remain separate. | Deterministic upgrade/loss and legal-line tests. Chromium tests cover wide, portrait and preview with delay, HOLD, correction, policy and auxiliary read parity. [Wide](evidence/analysis-native-live/wide.webp) · [Portrait](evidence/analysis-native-live/portrait.webp) |
+| E1 | Worker maintenance v1 reads durable inhibit/pause, verifies one-use node-local reconciliation on dirty boots, and publishes a boot/journal-bound local readiness receipt. Streamer stages approved releases and verifies the launched worker over diagnostic mTLS before committing activation. | Linux dirty-boot/one-use recovery and streamer failure injection. Actual launchd domains, service-account permissions, approved ARM64 artifacts and diagnostic TLS material need separate provisioning and verification. |
+| F1 | Added sanitized local queue/backpressure and cached/current depth diagnostics. The companion dashboard has an independent maintenance lane and sampled per-layout capture, writer/pipe and audio counters. | Streamer tests run stalled-maintenance and urgent stop concurrently. Desktop and 360 px fixture evidence is on #11. Actual ScreenCaptureKit/encoder/headroom needs the dual-output rehearsal. Automatic protection stays disabled. |
+| G1 | Bounded Stockfish qualification and transcript output, approved MultiPV transcript profile, authenticated director-runtime route checks for both workers, read-only evidence command and commissioning runbook. | Linux smoke, loopback mTLS and transport fixtures exercise the commands. Real bridge/LAN routing, production container mTLS, launchd logout/reboot, ARM64 qualification and simultaneous load remain physical commissioning. |
+
+Run from the director checkout on Linux with Node 24.22.3:
+
+```sh
+npm ci --offline
+npm run check
+npm run build
+npm run build:analysis-worker
+NODE_OPTIONS=--require=./tests/support/offline-fetch.cjs ANALYSIS_TEST_STOCKFISH="$engine" ANALYSIS_TEST_ENGINE_NAME='Stockfish 15.1' ANALYSIS_TEST_CHESSCTL="$streamer/chessctl" ANALYSIS_TEST_RELEASED_SAMPLE=1 ANALYSIS_TEST_ARCHIVE_CLI="$PWD/dist/analysis-archive.mjs" ANALYSIS_TEST_WORKER_CLI="$PWD/dist/analysis-worker.mjs" npm test
+NODE_OPTIONS=--require=./tests/support/offline-fetch.cjs PLAYWRIGHT_BROWSERS_PATH="$browsers" npm run test:e2e
+node dist/analysis-worker.mjs probe "$engine" "$(sha256sum "$engine" | cut -d' ' -f1)" 'Stockfish 15.1' --transcript "$evidence/uci.txt"
+npm run test:endurance
+git diff --check
+```
+
+The engine and Chromium paths refer to the pre-existing Linux Stockfish 15.1
+and Playwright Chromium fixtures. Use the PR's checks for hosted verification.
+Actual production network, release approval, host credentials and service modes
+were not supplied. No deployment, network change or Mac benchmark occurred.
+The [companion commissioning runbook](https://github.com/c0d3rb4b4/chess-stream/blob/feat/analysis-shadow-diagnostics/docs/ANALYSIS_COMMISSIONING.md)
+records the remaining checks in rollout order.
+
+| Date | Starting revisions | Outcome |
+| --- | --- | --- |
+| 9 Dec 2026 | Director `c420f59`, streamer `48bc14a` | Verified starting drafts, implemented scheduled retirement, native live policy, version-one host management and commissioning paths. Published on the existing draft branches. |
+
+## Previous continuation — normalized central history export, 9 December 2026
 
 Continued [draft director #49](https://github.com/c0d3rb4b4/championship-chess-director/pull/49)
 on `feat/native-analysis-worker` from `4fc533ae598879748a72e6f18b9987361cd971b5`.

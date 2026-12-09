@@ -93,6 +93,11 @@ export class DurableLocalSlot {
     this.revision = revision;
     this.tick();
   }
+  private maintenancePaused = false;
+  setMaintenancePaused(paused: boolean) {
+    this.maintenancePaused = paused;
+    this.tick();
+  }
   inhibit() {
     this.failed = true;
     if (!this.closing) this.actor.request("paused");
@@ -102,7 +107,7 @@ export class DurableLocalSlot {
       now = this.now();
     return (
       !this.closing &&
-      !this.failed &&
+      !this.failed && !this.maintenancePaused &&
       this.journal.status.recording === "ready" &&
       leasePhase(c, now) === "confirmed" &&
       c.revision === this.revision &&
@@ -133,14 +138,14 @@ export class DurableLocalSlot {
     const active = this.active;
     if (active) {
       const segment = this.actor.status.segment;
-      const keep = confirmed
+      const keep = !this.maintenancePaused && (confirmed
         ? matches(this.queue.select(now), active.dispatch)
-        : phase === "grace" && segment && this.queue.canContinue(segment, now);
-      this.actor.request(keep ? active.search : this.mode === "idle" ? "idle" : "paused");
+        : phase === "grace" && segment && this.queue.canContinue(segment, now));
+      this.actor.request(keep ? active.search : this.mode === "idle" && !this.maintenancePaused ? "idle" : "paused");
       return;
     }
     if (this.pending) return;
-    const next = confirmed ? this.queue.select(now) : this.mode === "idle" ? "idle" : "paused";
+    const next = this.maintenancePaused ? "paused" : confirmed ? this.queue.select(now) : this.mode === "idle" ? "idle" : "paused";
     const p = this.permit;
     if (p && !this.allowed(p)) {
       this.permit = undefined;

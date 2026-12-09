@@ -206,7 +206,9 @@ export class LocalQueue {
     const active = this.active?.job === job ? this.active : undefined;
     return { jobId: job.id, purpose: demand.purpose, priority: demand.priority, sample, state: job.done ?? (sample ? "available" : "pending"),
       cached: !!sample && sample.segment.searchId !== active?.segment.searchId, currentSearchId: active?.segment.searchId,
-      currentDepth: active?.depth, spentMs: job.spentMs + (active ? now - active.start : 0),
+      currentDepth: active?.depth,
+      queueWaitMs: active || job.done ? 0 : Math.max(0, Math.floor(now - (job.lastEnd ?? job.admitted))),
+      spentMs: job.spentMs + (active ? now - active.start : 0),
       nodes: (job.nodes + (active?.nodes ?? 0n)).toString() };
   }
 }

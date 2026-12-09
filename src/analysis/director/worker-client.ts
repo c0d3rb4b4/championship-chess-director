@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import type { IncomingMessage } from "node:http";
 import type { Incoming, ShadowArchive } from "./archive.js";
+import { rawRetention, type RawRetention } from "../scheduled-retention.js";
 import { id, object } from "../wire.js";
 
 export interface ShadowConfig {
@@ -18,14 +19,15 @@ export interface ShadowConfig {
   cert: string;
   archive: string;
   quotaMiB?: number;
+  rawRetention?: RawRetention;
 }
 export function shadowConfig(value: unknown): ShadowConfig {
-  const c = object(value, [...connectionFields, "archive", "quotaMiB"]);
+  const c = object(value, [...connectionFields, "archive", "quotaMiB", "rawRetention"]);
   validateConnection(c);
   if (typeof c.archive !== "string" || !isAbsolute(c.archive) ||
       (c.quotaMiB !== undefined && (!Number.isSafeInteger(c.quotaMiB) || (c.quotaMiB as number) < 1 || (c.quotaMiB as number) > 1024 * 1024)))
     throw Error("INVALID_INSTALLATION");
-  return c as unknown as ShadowConfig;
+  return { ...c, rawRetention: rawRetention(c.rawRetention, 30) } as unknown as ShadowConfig;
 }
 const connectionFields = ["version","coordinatorId","workerId","journalId","analysisProfileId","endpoints","ca","key","cert"];
 function validateConnection(c: Record<string,unknown>) {
@@ -48,7 +50,7 @@ function validateConnection(c: Record<string,unknown>) {
       throw Error("INVALID_ENDPOINT");
   }
 }
-export type LocalConnection = Omit<ShadowConfig, "archive" | "quotaMiB">;
+export type LocalConnection = Omit<ShadowConfig, "archive" | "quotaMiB" | "rawRetention">;
 export function localConnection(value: unknown): LocalConnection {
   const input = object(value, connectionFields);
   validateConnection(input);
@@ -166,26 +168,33 @@ export async function reconcileRecording(client: Pick<WorkerClient, "json">, arc
 }
 
 // Invoked explicitly by the operator. No lease, ACK, assignment, journal open or engine launch.
-export async function probeRoutes(c: ShadowConfig) {
+export async function probeRoutes(c: LocalConnection, role: "deep" | "local" = "deep") {
   const tls = tlsOptions(c);
   return Promise.all(
     c.endpoints.map(async (endpoint, path) => {
       const started = performance.now();
       try {
         const client = new WorkerClient(endpoint, tls);
-        const cap = await client.json("/v1/capabilities", "GET", undefined, AbortSignal.timeout(5000));
+        const signal = AbortSignal.timeout(5000);
+        const cap = await client.json("/v1/capabilities", "GET", undefined, signal);
         if (
           cap.protocolVersion !== 1 ||
           cap.workerId !== c.workerId ||
           cap.journalId !== c.journalId ||
-          cap.role !== "deep" ||
+          cap.role !== role ||
           cap.analysisProfileId !== c.analysisProfileId
         )
+          return { path, state: "identity-mismatch" };
+        const status = await client.json("/v1/status", "GET", undefined, signal);
+        if (status.protocolVersion !== 1 || status.workerId !== c.workerId ||
+            status.journalId !== c.journalId || status.workerBootId !== cap.workerBootId)
           return { path, state: "identity-mismatch" };
         return {
           path,
           state: "verified",
           workerBootId: id(cap.workerBootId),
+          ...(cap.maintenance === 1 && {maintenance: 1, inhibited: status.maintenanceInhibited === true,
+            recording: ["ready", "inhibited", "failed"].includes(status.recording?.recording) ? status.recording.recording : "unknown"}),
           elapsedMs: Math.round(performance.now() - started),
         };
       } catch {

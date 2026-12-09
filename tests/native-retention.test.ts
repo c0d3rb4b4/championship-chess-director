@@ -224,3 +224,27 @@ test("retired spool reconnects at the director's committed cursor; a restored re
     } finally { reopened.close(); }
   } finally { archive.close(); restored.close(); }
 });
+
+test("writer retention is bounded, retries a failed receipt, and leaves newer unacknowledged events replayable", t => {
+  const f = fixture(t);
+  try {
+    f.db.write(Array.from({length: 200}, () => ({kind: "line", utcMs: 2, raw: "x".repeat(2000)})));
+    f.db.mutate({op: "ack", guard: f.guard, through: "202"}, 2);
+    const config = {enabled: true as const, directory: f.dir, days: 7, intervalMs: 1000, minimumFreeMiB: 8};
+    const connection = new DatabaseSync(f.path);
+    try {
+      connection.exec("CREATE TRIGGER fail_archive BEFORE INSERT ON spool_archives BEGIN SELECT RAISE(ABORT,'injected'); END");
+      assert.equal(f.db.retain(config, now).state, "failed");
+      assert.equal(f.db.bounds().first, "1");
+      connection.exec("DROP TRIGGER fail_archive; PRAGMA wal_checkpoint(TRUNCATE)");
+      const before = f.db.storage();
+      assert.equal(f.db.retain(config, now + 500).retired, 128);
+      assert.ok(f.db.storage().reusableBytes > before.reusableBytes);
+      assert.equal(f.db.storage().mainBytes, before.mainBytes);
+      assert.equal(f.db.retain(config, now).retired, 74);
+      assert.equal(f.db.retain(config, now).retired, 0);
+      assert.equal(f.db.page(f.journalId, "202").entries[0].eventSeq, "203");
+      assert.equal(connection.prepare("SELECT count(*) n FROM spool_archives").get()?.n, 2);
+    } finally { connection.close(); }
+  } finally { f.db.close(); }
+});

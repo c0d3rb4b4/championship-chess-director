@@ -2,6 +2,8 @@ import { statSync, statfsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { generationRepair, repairMarker } from "../generation-repair.js";
 import { counter, digest, integer } from "../contracts.js";
+import { reusableBytes, runRetention, type RawRetention } from "../scheduled-retention.js";
+import { retireCentralRawCycle } from "./raw-archive.js";
 import { lockShadowArchive } from "./archive-lock.js";
 import { recoveryPageSize, type ProjectionEvidence } from "./projection-recovery.js";
 
@@ -33,7 +35,7 @@ export class ShadowArchive {
   private readonly db!: DatabaseSync;
   constructor(
     private readonly path: string,
-    coordinatorId: string,
+    private readonly coordinatorId: string,
     private readonly quotaMiB = 20480,
     private readonly deep?: {workerId:string; journalId:string; analysisProfileId:string},
   ) {
@@ -535,11 +537,21 @@ export class ShadowArchive {
       {segment:event.segment,row:event.coherentObservedSet.rows[0],set:event.coherentObservedSet};
     if (sample) return {worker:q.worker,journal:q.journal,seq:ref.seq,sample,lineage};
   }
+  retain(config: RawRetention, now = Date.now()) {
+    const result = runRetention(config, this.path,
+      () => retireCentralRawCycle(this.db, this.coordinatorId, config.directory, config.days, now), now);
+    return { ...result, ...this.storage() };
+  }
+  storage() {
+    return { mainBytes: statSync(this.path).size,
+      walBytes: statSync(this.path + "-wal", { throwIfNoEntry: false })?.size ?? 0,
+      reusableBytes: reusableBytes(this.db) };
+  }
   pressured() {
-    const fileBytes = statSync(this.path).size + (statSync(this.path + "-wal", { throwIfNoEntry: false })?.size ?? 0);
+    const { mainBytes, walBytes, reusableBytes } = this.storage();
     const disk = statfsSync(this.path);
     const quota = this.quotaMiB * 1024 * 1024;
-    return fileBytes >= quota * 0.9 || disk.bavail * disk.bsize < Math.min(quota / 10, 64 * 1024 * 1024);
+    return mainBytes - reusableBytes + walBytes >= quota * 0.9 || disk.bavail * disk.bsize < Math.min(quota / 10, 64 * 1024 * 1024);
   }
   close() {
     try {

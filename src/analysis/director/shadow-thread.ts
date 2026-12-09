@@ -11,11 +11,17 @@ import { probeRoutes, shadowConfig } from "./worker-client.js";
 const port = parentPort!;
 const config = shadowConfig(JSON.parse(readFileSync(workerData.path, "utf8")));
 if (workerData.op === "doctor") {
-  port.postMessage({ version: 1, runtime: "director", routes: await probeRoutes(config) });
+  const local = workerData.local && localConnection(workerData.local);
+  const [routes, localRoutes] = await Promise.all([probeRoutes(config), local && probeRoutes(local, "local")]);
+  port.postMessage({ version: 1, runtime: "director", routes, localRoutes });
   port.close();
 } else {
   const archive = new ShadowArchive(config.archive, config.coordinatorId, config.quotaMiB, config);
   port.postMessage({source:{worker:config.workerId,journal:config.journalId,profile:config.analysisProfileId}});
+  const retentionConfig = config.rawRetention;
+  const retention = retentionConfig && setInterval(() => {
+    port.postMessage({ retention: archive.retain(retentionConfig) });
+  }, retentionConfig.intervalMs);
   const coordinator = new ShadowCoordinator(config, archive, (state) => port.postMessage(state));
   const stop = new AbortController();
   const local = workerData.local && localConnection(workerData.local);
@@ -67,6 +73,7 @@ if (workerData.op === "doctor") {
       inflight=false;
     } else if (msg.op === "close") {
       clearInterval(delivery);
+      clearInterval(retention);
       try {
         stop.abort();
         await Promise.all([coordinator.close(), recording]);

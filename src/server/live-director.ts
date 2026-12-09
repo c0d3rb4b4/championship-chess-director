@@ -81,8 +81,11 @@ export class LiveDirector {
     }
   }
 
-  at(feed: GameFeed, now: number, maia?: MaiaPrediction): LiveDirection | undefined {
-    const { position, analysis = {}, interrupted } = feed.released;
+  private spotlightProvider?: string;
+
+  at(feed: GameFeed, now: number, maia?: MaiaPrediction, stockfish?: import("../shared/types.js").LiveAnalysis | null): LiveDirection | undefined {
+    const { position, analysis: recorded = {}, interrupted } = feed.released;
+    const analysis = stockfish === undefined ? recorded : { ...recorded, sesse: stockfish ?? undefined };
     const s = this.state;
     if (!position?.moves.length || position.summary.result || !feed.facts) {
       this.endSpot(now); s.key = ""; s.pinned = undefined; this.canFeature = false; this.available = []; return;
@@ -114,13 +117,13 @@ export class LiveDirector {
     const facts = feed.facts;
     const panels = new Set<LivePanel>(["numbers"]);
     if (maia && !interrupted) panels.add("maia");
-    if (Object.keys(analysis).length || (maia && !interrupted)) panels.add("comparison");
+    if (Object.values(analysis).some(Boolean) || (maia && !interrupted)) panels.add("comparison");
     if (facts.white.timedMoves || facts.black.timedMoves) panels.add("time");
     if (facts.samples.some(row => row.pawns !== undefined || row.mate !== undefined || row.tablebase || row.wdl) ||
-        (!analysis.sesse?.stockfishSource && (analysis.sesse?.pawns !== undefined || analysis.sesse?.tablebase)) || analysis.leela?.wdl)
+        (!recorded.sesse?.stockfishSource && (recorded.sesse?.pawns !== undefined || recorded.sesse?.tablebase)) || analysis.leela?.wdl)
       panels.add("history");
     const emphasis = now < s.emphasizeUntil;
-    const settling = Object.keys(analysis).length > 0 && (now - s.rootAt < s.profile.settleMs || (now - s.rootAt < s.profile.provisionalMs && !Object.values(analysis).some(a => a?.progress?.ready || a?.stockfishSource)));
+    const settling = Object.values(analysis).some(Boolean) && (now - s.rootAt < s.profile.settleMs || (now - s.rootAt < s.profile.provisionalMs && !Object.values(analysis).some(a => a?.progress?.ready || a?.stockfishSource)));
     const slots = s.profile.panels.filter(([panel]) => panels.has(panel));
     this.available = slots.map(([id]) => id);
     const sources = (["sesse", "leela"] as const).filter(id => {
@@ -128,7 +131,9 @@ export class LiveDirector {
       return a && (a.stockfishSource || (a.historyVerified && a.progress?.ready)) && a.line.length >= 2;
     });
     const safe = clocks?.whiteMs !== undefined && clocks.blackMs !== undefined && position.clockRunning === true && !s.held && !interrupted && low > s.profile.pressureMs && now >= s.quietUntil;
-    if (s.spotlight && (!safe || !analysis[s.spotlight.scene.source!] || now >= s.spotlight.until)) this.endSpot(now);
+    if (s.spotlight && (!safe || !analysis[s.spotlight.scene.source!] || now >= s.spotlight.until ||
+        (stockfish !== undefined && s.spotlight.scene.source === "sesse" &&
+          this.spotlightProvider !== (stockfish?.stockfishSource ?? "Sesse")))) this.endSpot(now);
     const featureAt = Math.max(s.nextSpot, s.quietUntil, (position.clockStartedAt ?? s.rootAt) + s.profile.longThinkMs);
     this.canFeature = safe && !!sources.length && !s.spotlight && now >= featureAt && !emphasis;
     if (this.canFeature && ((s.automatic && !s.pinned) || this.preferSpot)) {
@@ -137,6 +142,7 @@ export class LiveDirector {
       const frames = variationFrames(position.moves, analysis[source]!.line, position.startFen).slice(0, s.profile.maxPlies + 1);
       s.spotlight = { at: now, until: now + 2000 + (frames.length - 2) * s.profile.plyMs + 4000,
         scene: { kind: "spotlight", instance: `${s.key}-pv-${now}`, source, rootKey: s.key, frames, title: "Analysis variation" } };
+      this.spotlightProvider = analysis[source]?.stockfishSource ?? "Sesse";
       s.lastSource = source;
       s.panelUntil = s.spotlight.until;
     }

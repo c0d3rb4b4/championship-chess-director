@@ -28,12 +28,14 @@ export class ShadowAnalysis {
   private checking?: Promise<object>;
   private lastCheck?: { at: number; report: object };
   private enabled = false;
+  retention?: ReturnType<import("../analysis/director/archive.js").ShadowArchive["retain"]>;
   status: ShadowStatus = { state: "disabled" };
   constructor(
     private readonly path: string,
     private readonly url = new URL("./shadow-thread.mjs", import.meta.url),
   ) {}
   private local?: LocalConnection;
+  localDoctor?: LocalConnection;
   localStatus?: LocalRecording;
   private observer?: (state: LocalRecording | undefined) => void;
   attachLocal(config:LocalConnection, observer:(state:LocalRecording | undefined)=>void) {
@@ -90,7 +92,8 @@ export class ShadowAnalysis {
             this.status={state:"blocked",reason:"PROJECTION_WRITE_FAILED"};
           }
           w.postMessage({op:"settle",results});
-        } else if (state.local) this.localState(state.local);
+        } else if (state.retention) this.retention = state.retention;
+        else if (state.local) this.localState(state.local);
         else this.status = recoveryFailure ? {state:"blocked",reason:recoveryFailure} : state;
       });
       w.on("error", () => {
@@ -116,6 +119,7 @@ export class ShadowAnalysis {
   }
   private drain() {
     this.projectionReady = false;
+    this.retention = undefined;
     if (this.stopping) return this.stopping;
     this.source=undefined;
     const w = this.worker;
@@ -146,7 +150,7 @@ export class ShadowAnalysis {
     if (this.checking) return this.checking;
     this.checking = new Promise<object>((resolve) => {
       const fallback = { version: 1, runtime: "director", routes: [], error: "CHECK_UNAVAILABLE" };
-      const w = new Worker(this.url, { workerData: { path: this.path, op: "doctor" } });
+      const w = new Worker(this.url, { workerData: { path: this.path, op: "doctor", local: this.localDoctor ?? this.local } });
       const timer = setTimeout(() => {
         void w.terminate();
         resolve(fallback);

@@ -102,7 +102,7 @@ function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, pair
       ? `<div class="pawn-score"><div><span>White eval</span><strong>${e(engine.score)}</strong></div></div>` : "";
   if (portrait) {
     const name = engine.id === "leela" ? "Leela" : "Stockfish";
-    const status = engine.id === "sesse" && engine.source !== "Sesse" && s.real ? engine.source : engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status;
+    const status = engine.id === "sesse" && engine.source !== "Sesse" && s.real ? engine.status === "Cached" ? engine.source + " · Cached" : engine.source : engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status;
     const rows = engine.candidates.slice(0, 2).map((line, i) => {
       const score = line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "Pending";
       const continuation = !paired && (detail || i === 0) ? line.moves.slice(1, detail ? 5 : 3).join(" ") : "";
@@ -618,7 +618,10 @@ function showDetails(details: BroadcastOperator): void {
   const health = details.feedHealth;
   setText("#programme-delay", health ? `${health.delayMs / 1000} s` : "—");
   setText("#latest-read", health?.lastRead ? new Date(health.lastRead).toLocaleTimeString() : "—");
-  setText("#sesse-health", health?.sesse ?? "—");
+  const selectedProvider = details.programme.mode === "REAL" ? details.programme.liveStockfish : undefined;
+  setText("#sesse-health", selectedProvider === undefined ? health?.sesse ?? "—" :
+    selectedProvider?.native ? `${selectedProvider.analysis.stockfishSource} · Cached depth ${selectedProvider.native.depth}` :
+    selectedProvider?.analysis.stockfishSource ?? (selectedProvider ? "Sesse" : "Pending"));
   setText("#leela-health", health?.leela ?? "—");
   setText("#authority-status", authorityLabels[details.authorityStatus]);
   const diagnostic = app.querySelector<HTMLElement>("#binding-diagnostic")!;

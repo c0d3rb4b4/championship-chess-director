@@ -6,9 +6,11 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { approvedEngine, NativeEngine } from "./engine.js";
-import { counter, installation, integer, profileId, type Installation } from "./contracts.js";
+import { counter, installation, integer, profileId, type Installation, type Search } from "./contracts.js";
 import type { ControlStatus, Mutation } from "./control.js";
 import { DurableLocalSlot } from "./durable-slot.js";
+import { rawRetention, type RawRetention } from "./scheduled-retention.js";
+import { maintenanceMode, markMaintenanceReady } from "./maintenance-state.js";
 import { WorkerJournal } from "./journal.js";
 import { localDemandSet, deepAssignment, guard, guardFields, id, identity, identityFields, object } from "./wire.js";
 
@@ -16,7 +18,10 @@ export interface Principal { sha256: string; role: "diagnostic" | "coordinator";
 export interface WorkerConfig {
   workerId: string; node: Installation; binary: string; journal: string; addresses: string[]; port: number;
   localQueueEnabled?: boolean;
-  cert: string; key: string; ca: string; quotaMiB?: number; principals: Principal[];
+  maintenanceState?: string;
+  maintenanceReady?: string;
+  maintenanceRelease?: string;
+  cert: string; key: string; ca: string; quotaMiB?: number; rawRetention?: RawRetention; principals: Principal[];
 }
 
 async function body(req: IncomingMessage) {
@@ -36,6 +41,9 @@ function json(res: ServerResponse, code: number, value: object) {
 export async function startWorkerService(config: WorkerConfig) {
   id(config.workerId);
   const node = installation(config.node);
+  if (config.maintenanceState !== undefined && maintenanceMode(config.maintenanceState, config.workerId) === "inhibited")
+    throw Error("MAINTENANCE_INHIBITED");
+  const retention = rawRetention(config.rawRetention, 7);
   if (node.role === "local" && config.localQueueEnabled !== true) throw Error("Local execution disabled by installation");
   integer(config.port, 0, 65535, "port");
   if (!Array.isArray(config.addresses) || !config.addresses.length || config.addresses.length > 8 ||
@@ -56,7 +64,7 @@ export async function startWorkerService(config: WorkerConfig) {
   const journal = await WorkerJournal.open(config.journal, config.workerId, () => {
     inhibited = true;
     if (!closing) { local?.inhibit(); engine?.request("paused"); }
-  }, config.quotaMiB);
+  }, config.quotaMiB, undefined, retention, config.maintenanceState);
   journal.record({ kind: "installation", workerId: config.workerId, profile: node, architecture: process.arch,
     platform: process.platform, network: "embedded", tablebases: "off",
     analysisProfileId: profileId(node, 1, { kind: "infinite" }) });
@@ -66,6 +74,8 @@ export async function startWorkerService(config: WorkerConfig) {
   let origin: { assignmentRevision: string; fence: string } | undefined;
   // Capture once per go; a clock-only rebind or a new fence does not rewrite older evidence.
   let activeOrigin: typeof origin;
+  let latestDeep: Search | "idle" | "paused" | undefined;
+  let resumeDeep: Search | "idle" | "paused" | undefined;
   local = node.role === "local" ? new DurableLocalSlot(node, launch, journal, () => control) : undefined;
   engine = local?.actor ?? new NativeEngine(node, launch, event => {
     if (event.kind === "start") activeOrigin = origin;
@@ -73,8 +83,30 @@ export async function startWorkerService(config: WorkerConfig) {
     if (event.kind === "end") activeOrigin = undefined;
   });
   const actor = engine;
+  let maintenanceInhibited = false;
+  let maintenancePaused = !!config.maintenanceState && maintenanceMode(config.maintenanceState, config.workerId) === "paused";
+  if (maintenancePaused) local?.setMaintenancePaused(true);
   const timer = setInterval(() => {
-    if (!local && control.graceEndsAt !== undefined && performance.now() >= control.graceEndsAt) actor.request("paused");
+    const mode = config.maintenanceState ? maintenanceMode(config.maintenanceState, config.workerId) : "running";
+    if (!maintenanceInhibited && mode === "inhibited") {
+      maintenanceInhibited = true;
+      local?.inhibit();
+      if (!local) actor.request("idle");
+    }
+    if (!maintenanceInhibited && maintenancePaused !== (mode === "paused")) {
+      maintenancePaused = mode === "paused";
+      if (local) local.setMaintenancePaused(maintenancePaused);
+      else if (maintenancePaused) {
+        resumeDeep = latestDeep;
+        actor.request("paused");
+      }
+    }
+    if (!local && !maintenancePaused && !maintenanceInhibited && resumeDeep && origin &&
+        control.confirmed && control.lease?.fence === origin.fence && performance.now() < control.lease.expiresAt) {
+      actor.request(resumeDeep);
+      resumeDeep = undefined;
+    }
+    if (!local && !maintenanceInhibited && control.graceEndsAt !== undefined && performance.now() >= control.graceEndsAt) actor.request("paused");
   }, 100);
   timer.unref();
   const readers = new Set<ServerResponse>();
@@ -110,6 +142,7 @@ export async function startWorkerService(config: WorkerConfig) {
   }
 
   async function apply(mutation: Mutation) {
+    if (maintenanceInhibited && ["assign", "demands", "arm"].includes(mutation.op)) throw Error("MAINTENANCE_INHIBITED");
     if (closing || inhibited) throw Error("RECORDING_FAILED");
     const reply = await journal.mutate(mutation);
     control = reply.status;
@@ -130,9 +163,9 @@ export async function startWorkerService(config: WorkerConfig) {
     if (method === "GET") {
       if (path === "/v1/health") return json(res, 200, identityStatus);
       if (path === "/v1/status") return json(res, 200, { ...identityStatus, ...publicLease(control), actual: actor.status, ...(local && {queue: local.status, localParked: control.localParked, localOrphanUnverified: control.localOrphanUnverified}),
-        desired: control.desired, recording: journal.status, listeners: Object.fromEntries(bound), inhibited, desiredRevision: control.revision });
+        desired: control.desired, recording: journal.status, listeners: Object.fromEntries(bound), inhibited: inhibited || maintenanceInhibited, maintenanceInhibited, maintenancePaused, desiredRevision: control.revision });
       if (path === "/v1/capabilities") return json(res, 200, { ...identityStatus, role: node.role, profile: node,
-        analysisProfileId: profileId(node, 1, { kind: "infinite" }), queue: !!local, ...(journal.repaired && {generationRepair: 1}), ...(local && {allocationBarrier: 1, schedulingPolicy: "v1", maxDemands: 64}), discovered: actor.capabilities });
+        analysisProfileId: profileId(node, 1, { kind: "infinite" }), queue: !!local, ...(config.maintenanceState && {maintenance: 1}), ...(journal.repaired && {generationRepair: 1}), ...(local && {allocationBarrier: 1, schedulingPolicy: "v1", maxDemands: 64}), discovered: actor.capabilities });
       if (path === "/v1/history" || path === "/v1/events") {
         const generation = id(url.searchParams.get("journalId")), after = counter(url.searchParams.get("after") ?? "0");
         if (path.endsWith("/events")) return events(res, generation, after);
@@ -155,7 +188,7 @@ export async function startWorkerService(config: WorkerConfig) {
       const g = guard(object(data, guardFields), coordinator);
       if (g.leaseId !== lease[1]) throw Error("STALE_FENCE");
       await apply({ op: lease[2] ? "renew" : "release", guard: g });
-      if (!lease[2] && !closing) actor.request("paused");
+      if (!lease[2] && !closing && !maintenanceInhibited) actor.request("paused");
     } else if (local && method === "POST" && ["/v1/slots/local/park", "/v1/slots/local/arm"].includes(path)) {
       const b = object(data, [...guardFields, "workerBootId", "expectedDemandSetRevision"]);
       const g = guard(b, coordinator);
@@ -176,7 +209,7 @@ export async function startWorkerService(config: WorkerConfig) {
       const {desired, demands, revision} = localDemandSet(b.desired, node, journal.bootId);
       const reply = await apply({op: "demands", guard: g, expectedRevision: counter(b.expectedDemandSetRevision as string),
         revision, commandId: id(b.commandId), desired});
-      if (!reply.duplicate && !closing && !inhibited) {
+      if (!reply.duplicate && !closing && !inhibited && !maintenanceInhibited) {
         local.replace(demands, desired.state, revision, reply.recovered!);
       }
       return json(res, 200, {acceptedDemandSetRevision: revision});
@@ -190,15 +223,18 @@ export async function startWorkerService(config: WorkerConfig) {
       const { desired, revision, search } = deepAssignment(b.desired, node);
       const reply = await apply({ op: "assign", guard: g, expectedRevision: counter(b.expectedRevision as string),
         revision: counter(revision), commandId: id(b.commandId), desired });
-      if (!reply.duplicate && !closing && !inhibited) {
+      if (!reply.duplicate && !closing && !inhibited && !maintenanceInhibited) {
         origin = { fence: g.fence, assignmentRevision: revision };
-        actor.request(search);
+        latestDeep = search;
+        if (maintenancePaused) resumeDeep = search;
+        else { resumeDeep = undefined; actor.request(search); }
       }
       return json(res, 200, { acceptedRevision: revision });
     } else throw Error("NOT_FOUND");
     json(res, 200, publicLease(control));
   }
 
+  let ready = false;
   const listeners = config.addresses.map(address => {
     const server = createServer({ cert, key, ca, requestCert: true, rejectUnauthorized: true, minVersion: "TLSv1.2",
       requestTimeout: 5000, headersTimeout: 5000, handshakeTimeout: 5000 }, (req, res) => {
@@ -208,14 +244,20 @@ export async function startWorkerService(config: WorkerConfig) {
         const code = e.message;
         const status = code === "FORBIDDEN" ? 403 : code === "NOT_FOUND" ? 404 : code === "BODY_TOO_LARGE" ? 413 :
           ["REVISION_CONFLICT", "COMMAND_CONFLICT", "LEASE_BUSY", "STALE_FENCE", "HISTORY_GAP", "INVALID_ACK", "ALLOCATION_BUSY", "ALLOCATION_PARKED", "STALE_BOOT", "LOCAL_ORPHAN_UNVERIFIED"].includes(code) ? 409 :
-          ["BUSY", "Journal busy", "RECORDING_FAILED"].includes(code) ? 503 : 400;
+          ["BUSY", "Journal busy", "RECORDING_FAILED", "MAINTENANCE_INHIBITED"].includes(code) ? 503 : 400;
         json(res, status, { error: /^[A-Z_]+$/.test(code) ? code : "INVALID_REQUEST" });
       });
     });
     server.maxConnections = 32;
     let retry: NodeJS.Timeout | undefined;
     const bind = () => { if (!closing) server.listen(config.port, address); };
-    server.on("listening", () => bound.set(address, "listening"));
+    server.on("listening", () => {
+      bound.set(address, "listening");
+      if (!ready && config.maintenanceState && config.maintenanceReady && config.maintenanceRelease) {
+        markMaintenanceReady(config.maintenanceReady, config.maintenanceState, config.workerId, config.maintenanceRelease, journal.bootId, journal.status.journalId);
+        ready = true;
+      }
+    });
     server.on("error", (error: NodeJS.ErrnoException) => {
       bound.set(address, error.code ?? "listen-error");
       if (!closing) retry = setTimeout(bind, 2000);

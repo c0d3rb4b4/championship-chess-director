@@ -134,6 +134,7 @@ export class ShadowCoordinator {
       profileId(node, 1, limit) !== c.analysisProfileId
     )
       throw Error("UNSUPPORTED_PROFILE");
+    if (status.maintenanceInhibited === true) throw Error("MAINTENANCE_INHIBITED");
     if (status.recording?.recording !== "ready") throw Error("RECORDING_FAILED");
     if (this.archive.pressured()) throw Error("ARCHIVE_PRESSURE");
     await reconcileRecording(client,this.archive,c,status,cap.generationRepair === 1,signal);
@@ -207,6 +208,7 @@ export class ShadowCoordinator {
         if (performance.now() >= refreshAt) {
           telemetry = await client.json("/v1/status", "GET", undefined, live);
           if (telemetry.workerBootId !== cap.workerBootId) throw Error("WORKER_REBOOTED");
+          if (telemetry.maintenanceInhibited === true) throw Error("MAINTENANCE_INHIBITED");
           if (telemetry.recording?.recording !== "ready" || telemetry.inhibited) throw Error("RECORDING_FAILED");
           refreshAt = performance.now() + 2000;
           sampleTime = Date.now();
@@ -270,7 +272,7 @@ export class ShadowCoordinator {
           await this.release();
           break;
         }
-        this.report({ state: "backoff", path: index, reason: message === "LEASE_BUSY" ? message : "CONNECTION_LOST" });
+        this.report({ state: "backoff", path: index, reason: ["LEASE_BUSY", "MAINTENANCE_INHIBITED"].includes(message) ? message : "CONNECTION_LOST" });
         index = (index + 1) % this.clients.length;
         await this.wait(
           Math.min(15000, 1000 * 2 ** Math.min(failures++, 4)) * (0.85 + Math.random() * 0.15),

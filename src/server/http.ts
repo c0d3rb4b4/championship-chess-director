@@ -39,6 +39,7 @@ export function createBroadcastServer(options: {
   const store = new Store(options.dbPath);
   const runner=options.localDemandShadow && options.localRehearsal && options.dbPath!==":memory:"
     ? new LocalAnalysisRunner(options.dbPath,options.localRehearsal) : undefined;
+  if (options.shadow) options.shadow.localDoctor = options.localRehearsal;
   if (runner && options.localRehearsal) options.shadow?.attachLocal(options.localRehearsal, state=>runner.recorded(state));
   if (runner && options.shadow) runner.onNeeds=needs=>options.shadow!.setNeeds(needs);
   const shutdown = new AbortController();
@@ -229,6 +230,8 @@ export function createBroadcastServer(options: {
         let duplicate: boolean;
         if (command === "select-game" || command === "enter-demo" || command === "clear-selection") {
           duplicate = output.select(id, command, selectionEpoch!, input.gameId);
+        } else if (command === "set-live-provider") {
+          duplicate = output.setLivePolicy(id, selectionEpoch!, input.value, input.revision);
         } else if (command === "set-analysis-shadow") {
           duplicate = output.setShadow(id, selectionEpoch!, input.value, input.revision);
         } else if (command === "set-stockfish") {

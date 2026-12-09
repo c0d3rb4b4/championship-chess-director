@@ -1,3 +1,4 @@
+import { consumeOrphanProof } from "./maintenance-state.js";
 import { randomUUID } from "node:crypto";
 import { statfsSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -5,7 +6,8 @@ import { LocalLedger, type Dispatch } from "./local-ledger.js";
 import { LeaseControl, type Mutation } from "./control.js";
 import { counter, integer } from "./contracts.js";
 import { repairMarker, type GenerationRepair } from "./generation-repair.js";
-import { retentionSchema } from "./journal-retention.js";
+import { reusableBytes, runRetention, type RawRetention } from "./scheduled-retention.js";
+import { retireWorkerRawCycle, retentionSchema } from "./journal-retention.js";
 
 // Lives on the worker's dedicated writer thread. All cursor arithmetic stays in SQLite or bigint.
 export class JournalDb {
@@ -16,11 +18,12 @@ export class JournalDb {
   readonly local: LocalLedger;
   readonly control: LeaseControl;
   constructor(private readonly path: string, readonly workerId: string, readonly bootId: string,
-      private readonly quotaMiB = 8192, repair?: GenerationRepair) {
+      private readonly quotaMiB = 8192, repair?: GenerationRepair, maintenanceState?: string) {
     integer(quotaMiB, 1, 1024 * 1024, "journal quota MiB");
     this.lock = new DatabaseSync(path + ".lock");
     try {
       this.lock.exec("BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS owner (id INTEGER)");
+      const reconciled = maintenanceState !== undefined && consumeOrphanProof(maintenanceState, workerId);
       this.db = new DatabaseSync(path);
       this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
       const pageSize = Number(this.db.prepare("PRAGMA page_size").get()!.page_size);
@@ -56,7 +59,10 @@ export class JournalDb {
       const previous = this.db.prepare("SELECT boot FROM session").get();
       // The SQLite writer can survive the service/engine in a different failure order.
       // A missing clean close while local execution was armed cannot prove its child is gone.
-      if (previous && (version < 3 || !this.control.status().localParked))
+      if (maintenanceState && !reconciled && (previous || this.control.status().localOrphanUnverified))
+        throw Error("ORPHAN_RECONCILIATION_REQUIRED");
+      if (reconciled) this.db.exec("UPDATE local_allocation SET orphan=0");
+      else if (previous && (version < 3 || !this.control.status().localParked))
         this.db.exec("UPDATE local_allocation SET orphan=1");
       this.db.exec("UPDATE local_allocation SET parked=1");
       if (previous) this.append({ kind: "recording-gap", reason: "unclean-worker-exit", previousBootId: previous.boot,
@@ -137,12 +143,17 @@ export class JournalDb {
     return { workerId: this.workerId, journalId: this.journalId,
       first: String(row.first ?? (last === "0" ? "0" : (BigInt(last) + 1n).toString())), last };
   }
+  retain(config: RawRetention, now = Date.now()) {
+    return runRetention(config, this.path,
+      () => retireWorkerRawCycle(this.db, this.workerId, this.journalId, config.directory, config.days, now), now);
+  }
   storage() {
     const mainBytes = statSync(this.path).size;
     const walBytes = statSync(this.path + "-wal", { throwIfNoEntry: false })?.size ?? 0;
     const { bavail, bsize } = statfsSync(this.path);
     const quotaBytes = this.quotaMiB * 1024 * 1024;
-    return { mainBytes, walBytes, quotaBytes, highWater: mainBytes + walBytes >= quotaBytes * 0.9 ||
+    const freePages = reusableBytes(this.db);
+    return { mainBytes, walBytes, reusableBytes: freePages, quotaBytes, highWater: mainBytes - freePages + walBytes >= quotaBytes * 0.9 ||
       bavail * bsize < Math.min(quotaBytes / 10, 64 * 1024 * 1024) };
   }
 

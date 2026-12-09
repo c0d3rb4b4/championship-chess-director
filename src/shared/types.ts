@@ -40,7 +40,7 @@ export interface EngineView {
   id: EngineId;
   source: string;
   name: string;
-  status: "Provisional" | "Ready" | "Updating for this position";
+  status: "Cached" | "Provisional" | "Ready" | "Updating for this position";
   score: string;
   scoreLabel: string;
   pawns?: number;
@@ -157,7 +157,7 @@ export interface OnlyMove {
 export type TablebaseOutcome = "white" | "draw" | "black";
 
 export interface LiveAnalysis {
-  stockfishSource?: "Lichess cloud" | "Local Stockfish";
+  stockfishSource?: "Lichess cloud" | "Local Stockfish" | "Native deep" | "Native queue";
   tablebase?: TablebaseOutcome;
   onlyMove?: OnlyMove;
   leelaOneMillionWdl?: [number, number, number];
@@ -327,6 +327,7 @@ export interface RealProgramme extends ProgrammeAppearance {
   position?: ReleasedPosition;
   interrupted?: boolean;
   analysis?: Partial<Record<EngineId, LiveAnalysis>>;
+  liveStockfish?: import("./live-stockfish.js").LiveStockfish | null;
   live?: LiveDirection;
   recap?: FinishedRecap;
   waiting?: WaitingProgramme;

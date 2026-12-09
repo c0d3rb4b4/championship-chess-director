@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { closeSync, fsyncSync, lstatSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { lstatSync, statSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { counter, integer } from "./contracts.js";
 
+import { archivePageMaxBytes as maxBytes, readArchive, syncDirectory, writeArchive } from "./director/archive-page-file.js";
+
 const weekMs = 7 * 24 * 60 * 60 * 1000;
-const maxBytes = 2 * 1024 * 1024;
 type Entry = { eventSeq: string; payload: string };
 interface ExportPage {
   format: "stockfish-worker-archive-v1";
@@ -13,17 +14,6 @@ interface ExportPage {
   cutoffUtcMs: number; entries: Entry[];
 }
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-
-function syncArchive(path: string) {
-  const fd = openSync(path, "r+");
-  try { fsyncSync(fd); } finally { closeSync(fd); }
-  // Windows does not allow opening a directory this way. Host power-loss/backup
-  // qualification remains a commissioning requirement there.
-  if (process.platform !== "win32") {
-    const directory = openSync(dirname(path), "r");
-    try { fsyncSync(directory); } finally { closeSync(directory); }
-  }
-}
 
 // Schema 4 preserves a logical high-water cursor even after every replay row is retired.
 // Pinned local result rows can remain physically present below the replay floor.
@@ -87,71 +77,89 @@ export function exportJournalPage(path: string, workerId: string, directory: str
   if (!isAbsolute(directory) || !lstatSync(directory).isDirectory()) throw Error("Use an existing absolute archive directory");
   integer(limit, 1, 1000, "archive page size");
   integer(nowUtcMs, weekMs, Number.MAX_SAFE_INTEGER, "archive clock");
-  return stopped(path, workerId, (db, journalId) => {
-    const after = floor(db), entries: Entry[] = [];
-    const page: ExportPage = { format: "stockfish-worker-archive-v1", workerId, journalId,
-      after, through: after, cutoffUtcMs: nowUtcMs - weekMs, entries };
-    for (const row of db.prepare(`SELECT CAST(seq AS TEXT) seq,payload FROM events
-        WHERE events.seq>? AND events.seq<=? ORDER BY events.seq LIMIT ?`).iterate(BigInt(after), BigInt(ack(db)), limit)) {
-      const eventSeq = String(row.seq), payload = String(row.payload);
-      if (BigInt(eventSeq) !== BigInt(after) + BigInt(entries.length) + 1n) throw Error("HISTORY_GAP");
-      const utcMs = JSON.parse(payload).utcMs;
-      // A recent or unclassifiable row stops the prefix; never leap over it.
-      if (!Number.isSafeInteger(utcMs) || utcMs > page.cutoffUtcMs) break;
-      entries.push({ eventSeq, payload });
-      const previous = page.through;
-      page.through = eventSeq;
-      if (Buffer.byteLength(JSON.stringify(page)) > maxBytes) { entries.pop(); page.through = previous; break; }
-    }
-    if (!entries.length) return { exported: false as const, after, acknowledged: ack(db) };
-    const bytes = Buffer.from(JSON.stringify(page)), hash = sha256(bytes);
-    // User IDs never enter a filesystem path. The hash binds identity, range and content.
-    const archivePath = join(directory, hash + ".worker-archive.json");
-    let fd: number | undefined;
-    try {
-      try { fd = openSync(archivePath, "wx", 0o600); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
-      if (fd !== undefined) { writeFileSync(fd, bytes); fsyncSync(fd); }
-    } finally { if (fd !== undefined) closeSync(fd); }
-    if (!lstatSync(archivePath).isFile() || !readFileSync(archivePath).equals(bytes)) throw Error("Archive verification failed");
-    syncArchive(archivePath);
-    return { exported: true as const, archivePath, sha256: hash, after, through: page.through, count: entries.length };
-  });
+  return stopped(path, workerId, (db, journalId) => exportWorkerRaw(db, workerId, journalId, directory, limit, nowUtcMs - weekMs));
+}
+
+function exportWorkerRaw(db: DatabaseSync, workerId: string, journalId: string, directory: string, limit: number, cutoffUtcMs: number) {
+  const after = floor(db), entries: Entry[] = [];
+  const page: ExportPage = { format: "stockfish-worker-archive-v1", workerId, journalId,
+    after, through: after, cutoffUtcMs, entries };
+  let size = Buffer.byteLength(JSON.stringify(page));
+  for (const row of db.prepare(`SELECT CAST(seq AS TEXT) seq,payload FROM events
+      WHERE events.seq>? AND events.seq<=? ORDER BY events.seq LIMIT ?`).iterate(BigInt(after), BigInt(ack(db)), limit)) {
+    const eventSeq = String(row.seq), payload = String(row.payload);
+    if (BigInt(eventSeq) !== BigInt(after) + BigInt(entries.length) + 1n) throw Error("HISTORY_GAP");
+    const utcMs = JSON.parse(payload).utcMs;
+    // A recent or unclassifiable row stops the prefix; never leap over it.
+    if (!Number.isSafeInteger(utcMs) || utcMs > page.cutoffUtcMs) break;
+    const entry = { eventSeq, payload };
+    const added = Buffer.byteLength(JSON.stringify(entry)) + Number(entries.length > 0) + eventSeq.length - page.through.length;
+    if (size + added > maxBytes) break;
+    size += added;
+    entries.push(entry);
+    page.through = eventSeq;
+  }
+  if (!entries.length) return { exported: false as const, after, acknowledged: ack(db) };
+  const bytes = Buffer.from(JSON.stringify(page)), hash = sha256(bytes);
+  // User IDs never enter a filesystem path. The hash binds identity, range and content.
+  const archivePath = join(directory, hash + ".worker-archive.json");
+  writeArchive(archivePath, bytes);
+  return { exported: true as const, archivePath, sha256: hash, after, through: page.through, count: entries.length };
 }
 
 export function retireJournalPage(path: string, workerId: string, archivePath: string, nowUtcMs = Date.now()) {
-  if (!isAbsolute(archivePath) || !lstatSync(archivePath).isFile() || lstatSync(archivePath).size > maxBytes)
-    throw Error("Use a bounded regular archive file");
-  const bytes = readFileSync(archivePath), hash = sha256(bytes);
+  return stopped(path, workerId, (db, journalId) => retireWorkerRaw(db, workerId, journalId, archivePath, nowUtcMs, nowUtcMs - weekMs, false));
+}
+
+function retireWorkerRaw(db: DatabaseSync, workerId: string, journalId: string, archivePath: string, nowUtcMs: number, cutoffUtcMs: number, bounded = true) {
+  const bytes = readArchive(archivePath, true), hash = sha256(bytes);
   const page = JSON.parse(bytes.toString("utf8")) as ExportPage;
   if (page.format !== "stockfish-worker-archive-v1" || page.workerId !== workerId ||
       !Array.isArray(page.entries) || !page.entries.length || page.entries.length > 1000)
     throw Error("Invalid archive manifest");
   counter(page.after); counter(page.through);
   integer(nowUtcMs, weekMs, Number.MAX_SAFE_INTEGER, "archive clock");
-  integer(page.cutoffUtcMs, 0, nowUtcMs - weekMs, "archive cutoff");
+  integer(page.cutoffUtcMs, 0, cutoffUtcMs, "archive cutoff");
   if (BigInt(page.through) !== BigInt(page.after) + BigInt(page.entries.length)) throw Error("Invalid archive range");
-  return stopped(path, workerId, (db, journalId) => {
-    if (journalId !== page.journalId) throw Error("HISTORY_GAP");
-    const old = db.prepare("SELECT CAST(after AS TEXT) after,sha256 FROM spool_archives WHERE through=?").get(BigInt(page.through));
-    if (old) {
-      if (old.after !== page.after || old.sha256 !== hash) throw Error("Archive receipt conflict");
-      return { retiredThrough: floor(db), duplicate: true };
-    }
-    if (floor(db) !== page.after || BigInt(ack(db)) < BigInt(page.through)) throw Error("Archive cursor or ACK conflict");
-    const get = db.prepare("SELECT payload FROM events WHERE seq=?");
-    for (const [i, entry] of page.entries.entries()) {
-      if (entry.eventSeq !== (BigInt(page.after) + BigInt(i) + 1n).toString() || typeof entry.payload !== "string" ||
-          get.get(BigInt(entry.eventSeq))?.payload !== entry.payload) throw Error("Archive evidence mismatch");
-      const utcMs = JSON.parse(entry.payload).utcMs;
-      if (!Number.isSafeInteger(utcMs) || utcMs > page.cutoffUtcMs) throw Error("Archive age mismatch");
-    }
-    syncArchive(archivePath);
-    // Keep finite accounting, command idempotency, desired state and pinned result rows.
-    db.prepare(`DELETE FROM events WHERE seq<=?
-      AND seq NOT IN (SELECT seq FROM local_results)`).run(BigInt(page.through));
-    db.prepare("UPDATE spool_retention SET retired=? WHERE singleton=1").run(BigInt(page.through));
-    db.prepare("INSERT INTO spool_archives VALUES(?,?,?,?,?)").run(BigInt(page.through), BigInt(page.after), hash, archivePath, nowUtcMs);
-    return { retiredThrough: page.through, duplicate: false };
-  });
+  if (journalId !== page.journalId) throw Error("HISTORY_GAP");
+  const old = db.prepare("SELECT CAST(after AS TEXT) after,sha256 FROM spool_archives WHERE through=?").get(BigInt(page.through));
+  if (old) {
+    if (old.after !== page.after || old.sha256 !== hash) throw Error("Archive receipt conflict");
+    return { retiredThrough: floor(db), duplicate: true };
+  }
+  if (floor(db) !== page.after || BigInt(ack(db)) < BigInt(page.through)) throw Error("Archive cursor or ACK conflict");
+  const get = db.prepare("SELECT payload FROM events WHERE seq=?");
+  for (const [i, entry] of page.entries.entries()) {
+    if (entry.eventSeq !== (BigInt(page.after) + BigInt(i) + 1n).toString() || typeof entry.payload !== "string" ||
+        get.get(BigInt(entry.eventSeq))?.payload !== entry.payload) throw Error("Archive evidence mismatch");
+    const utcMs = JSON.parse(entry.payload).utcMs;
+    if (!Number.isSafeInteger(utcMs) || utcMs > page.cutoffUtcMs) throw Error("Archive age mismatch");
+  }
+  syncDirectory(archivePath);
+  // Keep finite accounting, command idempotency, desired state and pinned result rows.
+  db.prepare(`DELETE FROM events WHERE seq>? AND seq<=?
+    AND NOT EXISTS (SELECT 1 FROM local_results WHERE local_results.seq=events.seq)`)
+    .run(bounded ? BigInt(page.after) : 0n, BigInt(page.through));
+  db.prepare("UPDATE spool_retention SET retired=? WHERE singleton=1").run(BigInt(page.through));
+  db.prepare("INSERT INTO spool_archives VALUES(?,?,?,?,?)").run(BigInt(page.through), BigInt(page.after), hash, archivePath, nowUtcMs);
+  return { retiredThrough: page.through, duplicate: false };
+}
+
+export function retireWorkerRawCycle(db: DatabaseSync, workerId: string, journalId: string, directory: string,
+                                     days: number, now: number) {
+  const cutoffUtcMs = (Math.floor(now / 86_400_000) - days) * 86_400_000;
+  if (cutoffUtcMs < 0) return 0;
+  // Execute on the existing writer connection; no ACK or spool mutations can
+  // interleave with this one page. The file survives a transaction failure.
+  const page = exportWorkerRaw(db, workerId, journalId, directory, 128, cutoffUtcMs);
+  if (!page.exported) return 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = retireWorkerRaw(db, workerId, journalId, page.archivePath, now, cutoffUtcMs);
+    db.exec("COMMIT");
+    return result.duplicate ? 0 : page.count;
+  } catch (error) {
+    try { db.exec("ROLLBACK"); } catch { /* SQLite may already have rolled back. */ }
+    throw error;
+  }
 }

@@ -299,3 +299,29 @@ an accepted receipt, the startup sweep can retry the original envelope only
 through the normal eligibility, HOLD, authority, ownership and scene checks.
 Superseded receipts stay superseded. The repair command does not run a worker,
 touch programme output or apply any changes to the broadcast database.
+
+## Schedule raw retention
+
+Omit `rawRetention` in each installation to keep maintenance manual. To enable one
+archive-before-retire cycle on the existing worker writer or central recorder,
+configure an existing absolute archive directory owned by that service account.
+
+```json
+{"rawRetention":{"enabled":true,"directory":"/absolute/raw-pages","intervalMs":60000,"minimumFreeMiB":64}}
+```
+
+The worker defaults to a seven-day window and the central recorder to 30 days.
+Optional `days` extends the corresponding window. One cycle scans at most 128
+rows and writes at most 2 MiB. Worker retirement covers only an old contiguous
+prefix within the acknowledged cursor. Pinned result rows remain in the spool.
+Central retirement removes inline raw UCI info text after verifying the page
+against its source rows. Normalized observations, first receipts, gaps, cursors,
+projection receipts and repair evidence remain available. The central scan
+position persists across restart.
+
+A cycle skips retirement below the configured free-space reserve on either volume.
+An interrupted export can leave an unreferenced page, which is harmless. Keep
+archive pages and receipts backed up together. A reported `reusableBytes` count
+measures SQLite freelist space. Reported main/WAL sizes are physical file lengths.
+Use the existing stopped compaction procedure to shrink a file. Scheduled cleanup
+does not run `VACUUM`, delete archive files or clear a recording failure.

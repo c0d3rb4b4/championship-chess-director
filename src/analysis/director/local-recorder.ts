@@ -14,6 +14,8 @@ export interface LocalRecording {
   boot?: string;
   cursor?: string;
   reason?: string;
+  queue?: { sampledAt: number; demands: number; pending: number; oldestWaitMs: number; cachedDepth?: number; currentDepth?: number };
+
 }
 
 // Runs on the deep recorder's archive thread. This reader never leases, arms or starts the local worker.
@@ -38,6 +40,7 @@ export async function recordLocal(config: LocalConnection, archive: ShadowArchiv
           profileId(installation(cap.profile), 1, {kind:"infinite"}) !== config.analysisProfileId)
         throw Error("WORKER_IDENTITY");
       const boot = id(cap.workerBootId);
+      if (status.maintenanceInhibited === true) throw Error("MAINTENANCE_INHIBITED");
       if (status.recording?.recording !== "ready") throw Error("RECORDING_FAILED");
       const node=installation(cap.profile);
       function stage(s:typeof status) {
@@ -53,7 +56,17 @@ export async function recordLocal(config: LocalConnection, archive: ShadowArchiv
       await reconcileRecording(client,archive,config,status,cap.generationRepair === 1,signal);
       projection?.source({worker,journal,profile:profileId(node,2,{kind:"infinite"})});
       let cursor = archive.cursor(worker, journal);
-      const publish = () => { timer = undefined; report({ ...base, state: "recording", boot, cursor }); };
+      const queueSummary = (s: typeof status) => {
+        const demands: Array<{view?: {sample?: {row?: {depth?: unknown}}; queueWaitMs?: unknown; state?: string}}> = Array.isArray(s.queue?.demands) ? s.queue.demands.slice(0, 64) : [];
+        const depths = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= 1024;
+        const cached: number[] = demands.map(d => d?.view?.sample?.row?.depth).filter(depths);
+        const waiting = demands.map(d => d?.view?.queueWaitMs).filter((n): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0);
+        return { sampledAt: Date.now(), demands: demands.length, pending: demands.filter(d => d?.view?.state === "pending").length,
+          oldestWaitMs: Math.max(0, ...waiting), ...(cached.length && {cachedDepth: Math.max(...cached)}),
+          ...(depths(s.actual?.depth) && {currentDepth: s.actual.depth}) };
+      };
+      let queue: LocalRecording["queue"] = queueSummary(status);
+      const publish = () => { timer = undefined; report({ ...base, state: "recording", boot, cursor, queue }); };
       publish();
       stage(status);
       const session = new AbortController(), active = AbortSignal.any([signal,session.signal]);
@@ -70,6 +83,8 @@ export async function recordLocal(config: LocalConnection, archive: ShadowArchiv
           if (sample.workerBootId!==boot) throw Error("WORKER_REBOOTED");
           if (sample.recording?.recording!=="ready" || sample.inhibited) throw Error("RECORDING_FAILED");
           if (archive.pressured()) throw Error("ARCHIVE_PRESSURE");
+          queue = queueSummary(sample);
+          if (!timer) publish();
           stage(sample);
         }
       })();
@@ -84,7 +99,7 @@ export async function recordLocal(config: LocalConnection, archive: ShadowArchiv
         archive.gap(worker, journal, reason, {path});
         return;
       }
-      report({ ...base, state:"backoff", reason:"CONNECTION_LOST" });
+      report({ ...base, state:"backoff", reason:reason === "MAINTENANCE_INHIBITED" ? reason : "CONNECTION_LOST" });
       path = (path + 1) % clients.length;
     } finally { clearTimeout(timer); }
     await sleep(1000, undefined, {signal}).catch(() => {});

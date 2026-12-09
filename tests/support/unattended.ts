@@ -19,7 +19,7 @@ class Socket extends EventTarget {
 // normal decoder, journal, selector, director, HTTP server and SSE fanout.
 export async function rehearsal(delay: number, feeds: Feeds, pollMs = 1, coldThinkSeconds?: number, catalogue = loadCatalogue(),
   shadow?: import("../../src/server/shadow-analysis.js").ShadowAnalysis,
-  local?: Pick<import("../../src/server/broadcast.js").BroadcastOptions, "localRunner" | "publishLocalAuxiliary">) {
+  local?: Pick<import("../../src/server/broadcast.js").BroadcastOptions, "localRunner" | "publishLocalAuxiliary" | "liveProviderPolicy" | "liveProviderStabilityMs" | "operatorLiveProviderControl">) {
   const directory = await mkdtemp(join(tmpdir(), "unattended-"));
   const game = catalogue.games[0], binding = game.binding!;
   catalogue.games = [game, { ...catalogue.games[1], binding: null }];

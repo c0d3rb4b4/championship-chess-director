@@ -23,6 +23,7 @@ export class LocalLedger {
         id TEXT UNIQUE NOT NULL, job TEXT NOT NULL, finite INTEGER NOT NULL, started REAL, elapsed REAL NOT NULL, nodes TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS local_results(job TEXT NOT NULL, width INTEGER NOT NULL, kind TEXT NOT NULL,
         depth INTEGER NOT NULL, seq INTEGER NOT NULL REFERENCES events(seq), PRIMARY KEY(job,width,kind));
+      CREATE INDEX IF NOT EXISTS local_results_seq ON local_results(seq);
     `);
   }
   reserve(d: Dispatch, control: ControlStatus, now: number) {

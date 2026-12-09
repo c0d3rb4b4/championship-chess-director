@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { RawRetention, RetentionStatus } from "./scheduled-retention.js";
 import { Worker } from "node:worker_threads";
 import type { Dispatch } from "./local-ledger.js";
 import type { ControlReply, ControlStatus, Mutation } from "./control.js";
@@ -23,14 +24,20 @@ export class WorkerJournal {
   private failed?: Error;
   private pressured = false;
   private committed!: Committed;
+  private retention?: RetentionStatus;
   private ready: Promise<void>;
 
-  private constructor(path: string, workerId: string, private readonly halt: (reason: string) => void, writer: URL, quotaMiB: number) {
-    this.worker = new Worker(writer, { workerData: { path, workerId, bootId: this.bootId, quotaMiB } });
+  private constructor(path: string, workerId: string, private readonly halt: (reason: string) => void, writer: URL, quotaMiB: number, retention?: RawRetention, maintenanceState?: string) {
+    this.worker = new Worker(writer, { workerData: { path, workerId, bootId: this.bootId, quotaMiB, retention, maintenanceState } });
     this.ready = new Promise<Committed & { repaired: boolean }>((resolve, reject) =>
       this.replies.set(0, { resolve: v => resolve(v as Committed & { repaired: boolean }), reject }))
       .then(({ repaired, ...bounds }) => { this.restoredGeneration = repaired; this.commit(bounds); });
-    this.worker.on("message", ({ id, result, error }) => {
+    this.worker.on("message", ({ id, result, error, retention, bounds }) => {
+      if (retention) {
+        this.retention = retention;
+        this.commit(bounds);
+        return;
+      }
       const reply = this.replies.get(id);
       this.replies.delete(id);
       if (error) reply?.reject(Error(error)); else reply?.resolve(result);
@@ -40,13 +47,13 @@ export class WorkerJournal {
   }
 
   static async open(path: string, workerId: string, halt: (reason: string) => void,
-      quotaMiB = 8192, writer = new URL("./journal-writer.mjs", import.meta.url)) {
-    const journal = new WorkerJournal(path, workerId, halt, writer, quotaMiB);
+      quotaMiB = 8192, writer = new URL("./journal-writer.mjs", import.meta.url), retention?: RawRetention, maintenanceState?: string) {
+    const journal = new WorkerJournal(path, workerId, halt, writer, quotaMiB, retention, maintenanceState);
     try { await journal.ready; return journal; }
     catch (error) { await journal.worker.terminate(); throw error; }
   }
 
-  get status() { return { ...this.committed, bootId: this.bootId, recording: this.failed ? "failed" :
+  get status() { return { ...this.committed, retention: this.retention, bootId: this.bootId, recording: this.failed ? "failed" :
     this.pressured ? "inhibited" : "ready", error: this.failed?.message }; }
 
   private commit(bounds: Committed) {

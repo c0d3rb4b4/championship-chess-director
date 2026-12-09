@@ -106,3 +106,22 @@ The reverse sweep detects receipts with no surviving archive delivery evidence. 
 New installations retain evidence for all dispatched deep, coherent-alternative and scene envelopes. Existing installations lazily import surviving dispatched/settled outbox entries in bounded pages. An older version may already have replaced a settled bucket; if its receipt survives but its envelope does not, automatic recovery cannot prove continuity and reports the gap. Keep delivery evidence until a future ACK-aware archival policy explicitly preserves the corresponding receipts/provenance. These additive tables do not enable audience publication.
 
 Restore only while the director is stopped; copying a live WAL main file is unsupported. Restart starts a fresh sweep. Recovery sends at most eight retained envelopes per interval and only for the currently configured worker, journal and approved scalar/alternatives profiles. Current read permissions and release validation still apply. Large retained histories can delay projection readiness; actual archive size and startup duration remain commissioning measurements.
+
+## Native live provider rehearsal
+
+`ANALYSIS_LIVE_PROVIDER_POLICY` defaults to `shadow`. Explicit rehearsal values
+are `existing-first`, `local-first`, and `local-only`. The optional
+`ANALYSIS_LIVE_PROVIDER_CONTROL=1` enables the operator form and its versioned,
+revision-checked desired setting. Remove the control flag to use the installation
+setting again. Upgrades on the same history wait for
+`ANALYSIS_LIVE_PROVIDER_STABILITY_MS` (default 2000). An absent or ineligible
+current provider falls back immediately. No policy action restarts Stockfish.
+
+The shared programme exposes a version-one `liveStockfish` presentation field.
+Native choices retain their source/profile, search, observation identity, first
+receipt and eligible time. They are labelled cached. Lichess cloud remains the
+existing legal FEN-matched fallback and is not promoted to verified full-history
+evidence. Native scores and coherent alternatives require the released full-history
+witness and the current configured profile or local grant. The original analysis
+fields continue to supply grading, recap and Sesse-only history. The only-move
+ticker still requires verified complete Sesse and Leela evidence.

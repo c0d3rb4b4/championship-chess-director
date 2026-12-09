@@ -120,7 +120,7 @@ export class NativeEngine {
     this.finished = undefined;
     this.progress = { lastEmissionMs: performance.now() };
     this.active = { key: key!, search: desired, segment, sets: new CandidateSets(Math.min(desired.multiPv,
-      root.legalMoves.length), supportedBatchBuilds.has(this.node.binarySha256)) };
+      root.legalMoves.length), !!this.node.multiPvTranscriptSha256 || supportedBatchBuilds.has(this.node.binarySha256)) };
     this.phase = "searching";
     this.send("position fen " + root.startFen + (root.movesUci.length ? " moves " + root.movesUci.join(" ") : ""));
     const limit = desired.remaining;

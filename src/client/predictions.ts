@@ -1,3 +1,4 @@
+import { presentedStockfish } from "../shared/live-stockfish.js";
 import { Chess } from "chess.js";
 import { escape as e } from "./board.js";
 import type { BoardProgramme } from "./live-view.js";
@@ -17,7 +18,7 @@ export function boardPredictions(s: BoardProgramme): Arrow[] {
   }
   const choices: [Source, string | undefined][] = [
     ["Maia", s.real.live?.maia?.moves[0]?.san],
-    ["Stockfish", s.real.analysis?.sesse?.line[0]],
+    ["Stockfish", presentedStockfish(s.real)?.line[0]],
     ["Leela", s.real.analysis?.leela?.line[0]],
   ];
   return choices.flatMap(([source, san]) => san && legal.has(san) ? [{ source, san, ...legal.get(san)! }] : []);

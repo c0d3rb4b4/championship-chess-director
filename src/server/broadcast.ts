@@ -1,3 +1,6 @@
+import { digest, integer } from "../analysis/contracts.js";
+import { liveProviderPolicy, LiveProviderSelector, nativeLive } from "./live-provider.js";
+import type { LiveProviderPolicy, LiveStockfish } from "../shared/live-stockfish.js";
 import type { ShadowReport } from "../shared/analysis-shadow.js";
 import type { ShadowAnalysis } from "./shadow-analysis.js";
 import { MaiaFeed } from "./providers/maia.js";
@@ -29,6 +32,9 @@ export type AppearanceCommand = "set-theme" | "set-visualization" | "set-music-t
 export interface BroadcastOptions extends FeedOptions {
   shadow?: ShadowAnalysis;
   publishLocalAuxiliary?: boolean;
+  liveProviderPolicy?: LiveProviderPolicy;
+  liveProviderStabilityMs?: number;
+  operatorLiveProviderControl?: boolean;
   localRunner?: Pick<LocalAnalysisRunner,"set"> & Partial<Pick<LocalAnalysisRunner,"readPermits"|"alternativesPermits">>;
   now?: () => number;
   cataloguePath?: string;
@@ -69,6 +75,8 @@ function nativeScore({row, profile}: SceneProjection): LocalScore {
 
 /** One shared selection and one authority session per take, independent of SSE subscriber count. */
 export class Broadcast {
+  private readonly liveProvider: LiveProviderSelector;
+  private readonly nativeLiveCache = new Map<string, LiveStockfish | undefined>();
   private catalogue: Catalogue;
   private catalogueWarning: string | null;
   private scheduleCheckAt = 0;
@@ -100,6 +108,9 @@ export class Broadcast {
   current!: BroadcastSnapshot;
 
   constructor(private readonly store: Store, private readonly options: BroadcastOptions, private readonly publish: () => void) {
+    this.liveProvider = new LiveProviderSelector(
+      (options.operatorLiveProviderControl ? store.livePolicy()?.policy : undefined) ?? options.liveProviderPolicy ?? "shadow",
+      integer(options.liveProviderStabilityMs ?? 2000, 0, 60_000, "live provider stability"));
     if (!Number.isSafeInteger(options.delayMs ?? 0) || (options.delayMs ?? 0) < 0) throw Error("Invalid programme delay");
     if (!options.wallNow) {
       const wall = Date.now(), mono = performance.now();
@@ -267,7 +278,8 @@ export class Broadcast {
       if (prior && prior !== key && compatibleIdentity(prior, key)) this.store.adoptIdentity(this.selection.epoch, prior, key);
       this.maia = new MaiaFeed(game.binding.chapterId, this.options.request ?? fetch, () => this.wallNow());
       this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority,
-        searchLocally: this.options.searchLocally ?? ((game, signal, settings) => localStockfish(game, signal, settings, this.legacy)),
+        searchLocally: (game, signal, settings) => this.liveProvider.policy !== "shadow" ? Promise.resolve(undefined) :
+          this.options.searchLocally ? this.options.searchLocally(game, signal, settings) : localStockfish(game, signal, settings, this.legacy),
         externalSesseHistory: true, stockfishSettings: () => this.stockfish,
         ...((this.options.shadow || this.options.localRunner) && {onValidatedRoot: target=>{
           this.localRaw=target;
@@ -325,6 +337,40 @@ export class Broadcast {
     return { ...recap.at(now), matchScore, next, replay };
   }
 
+  private selectLiveStockfish(now: number): LiveStockfish | null | undefined {
+    if (this.liveProvider.policy === "shadow") return;
+    const feed = this.feed, p = feed?.released.position, root = feed?.releasedRootId;
+    if (!p || !root || p.summary.result || feed.released.interrupted || feed.status !== "verified" || this.live?.state.held)
+      return this.liveProvider.choose(undefined, now, []);
+    const candidates: LiveStockfish[] = [];
+    const external = feed.released.analysis?.sesse;
+    if (external && (external.historyVerified && !external.stockfishSource || external.stockfishSource === "Lichess cloud")) {
+      candidates.push({version: 1, provider: external.stockfishSource ? "lichess-cloud" : "sesse", analysis: external});
+    }
+    const shadow = this.options.shadow;
+    const witness = digest([p.startFen, p.moves, p.actual.fen]);
+    if (shadow?.projectionReady && this.store.shadowEnabled()) {
+      const source = shadow.source;
+      const deep = source && this.store.retainedDeep(this.selection.epoch, root, now, source);
+      const alternatives = (this.options.localRunner?.alternativesPermits?.() ?? []).flatMap(permit => {
+        if (permit.epoch !== this.selection.epoch || permit.root !== root) return [];
+        const item = this.store.retainedAlternatives(permit, now);
+        return item ? [item] : [];
+      });
+      for (const item of [deep, ...alternatives]) {
+        if (!item || item.witness !== witness || item.binding.delayMs !== this.delay ||
+            item.binding.mainlineRevision !== p.revision || item.eligibleAt > now) continue;
+        if (!this.nativeLiveCache.has(item.id)) {
+          if (this.nativeLiveCache.size >= 32) this.nativeLiveCache.clear();
+          this.nativeLiveCache.set(item.id, nativeLive(item, p.actual.fen));
+        }
+        const native = this.nativeLiveCache.get(item.id);
+        if (native) candidates.push(native);
+      }
+    }
+    return this.liveProvider.choose(JSON.stringify([this.selection.epoch, p.revision, witness]), now, candidates);
+  }
+
   private realSnapshot(now: number, previous?: RealProgramme, feedChanged = false): RealProgramme {
     this.matchHistory?.tick(now);
     const presentationTime = now - this.delay;
@@ -337,7 +383,9 @@ export class Broadcast {
     const fens = this.feed?.releasedRecap?.playback.fens;
     const maia = state === "underway" && fens && !this.feed?.released.interrupted
       ? this.maia?.at(fens, false, now, this.delay).prediction : undefined;
-    let live = this.feed && director?.at(this.feed, now, maia);
+    const stockfish = state === "underway" ? this.selectLiveStockfish(now) :
+      this.liveProvider.policy === "shadow" ? undefined : this.liveProvider.choose(undefined, now, []);
+    let live = this.feed && director?.at(this.feed, now, maia, stockfish ? stockfish.analysis : stockfish);
     if (director) {
       for (const row of this.store.dueControls(this.selection.epoch, now)) {
         const { command, value } = JSON.parse(String(row.request));
@@ -345,7 +393,7 @@ export class Broadcast {
           try {
             if ((row.root && row.root !== live?.rootKey) || director.state.held) throw Error("Superseded before release");
             director.control(command, now, value);
-            live = this.feed && director.at(this.feed, now, maia);
+            live = this.feed && director.at(this.feed, now, maia, stockfish ? stockfish.analysis : stockfish);
             if (command === "profile") this.store.saveProfile(director.state.profile);
             this.store.finishControl(String(row.id), "applied");
           } catch (error) {
@@ -413,7 +461,7 @@ export class Broadcast {
         previous.cues?.panel?.endMs === panel?.endMs && previous.cues?.moveAtMs === moveAtMs &&
         (!cues || Math.floor((previous.cues?.nowMs ?? -1000)/1000) === Math.floor(now/1000)) &&
         Math.floor((previous.live?.thinkMs ?? -1000)/1000) === Math.floor((live?.thinkMs ?? -1000)/1000) &&
-        previous.live?.maia === live?.maia && previous.live?.facts === live?.facts && previous.recap?.white === recap?.white &&
+        JSON.stringify(previous.liveStockfish) === JSON.stringify(stockfish) && previous.live?.maia === live?.maia && previous.live?.facts === live?.facts && previous.recap?.white === recap?.white &&
         previous.live?.scene.instance === live?.scene.instance &&
         previous.live?.scene.frameIndex === live?.scene.frameIndex &&
         Math.ceil((previous.live?.clocks?.whiteMs ?? 0)/1000) === Math.ceil((live?.clocks?.whiteMs ?? 0)/1000) &&
@@ -427,7 +475,7 @@ export class Broadcast {
     return {
       mode: "REAL", ...this.appearance, streamId: this.streamId, sequence: ++this.sequence, selectionEpoch: this.selection.epoch,
       eventName: this.catalogue.eventName, scheduledGames: this.catalogue.games.length, timeZone: this.catalogue.timeZone, game,
-      state, ...this.feed?.released, cues, live, recap, waiting, summary, matchScore, matchRecap: match?.snapshot,
+      state, ...this.feed?.released, liveStockfish: stockfish, cues, live, recap, waiting, summary, matchScore, matchRecap: match?.snapshot,
     };
   }
 
@@ -613,8 +661,36 @@ export class Broadcast {
       ...(scenes.length>0 && {releasedLocalScores:scenes}),...(saved && {releasedSample:{depth:saved.row.depth,score:saved.row.whiteScore,
       firstReceipt:saved.firstReceipt,eligibleAt:saved.eligibleAt,search:saved.search,positionKey:saved.binding.positionKey}}),
       version:1,configured:!!this.options.shadow,enabled:this.store.shadowEnabled(),revision:this.store.shadowRevision(),
-      publication:"shadow",localRecording:this.options.shadow?.localStatus,localExecutionOwner:this.store.localExecution().owner,deep:this.options.shadow?.status ?? {state:"disabled"}};
+      centralRetention:shadow?.retention,liveProviderPolicy:this.liveProvider.policy,
+      liveProvider:s.mode === "REAL" ? s.liveStockfish?.provider : undefined,
+      ...(this.options.operatorLiveProviderControl && {liveProviderRevision: this.store.livePolicy()?.revision ?? 0}),
+      publication:this.liveProvider.policy === "shadow" ? "shadow" : "native-live",localRecording:this.options.shadow?.localStatus,localExecutionOwner:this.store.localExecution().owner,deep:this.options.shadow?.status ?? {state:"disabled"}};
   }
+  setLivePolicy(id: string, epoch: number, value: unknown, revision?: number) {
+    if (!this.options.operatorLiveProviderControl || !this.options.shadow) throw new CommandError(409, "Live analysis control is disabled");
+    let policy: LiveProviderPolicy;
+    try {
+      if (typeof value !== "string") throw Error();
+      policy = liveProviderPolicy(value);
+    } catch { throw new CommandError(400, "Invalid live provider policy"); }
+    const request = JSON.stringify({command:"set-live-provider",value,revision});
+    const prior = this.store.directionCommand(id);
+    if (prior?.epoch === epoch && prior.request === request) return true;
+    if (this.store.getCommand(id) || epoch !== this.selection.epoch) throw new CommandError(409, "Command or selection changed");
+    this.store.withTransaction(() => {
+      if (revision === undefined || revision !== (this.store.livePolicy()?.revision ?? 0))
+        throw new CommandError(409, "Live provider policy changed. Refresh and try again.");
+      this.store.queueControl(id, epoch, request, this.wallNow(), null);
+      this.store.saveLivePolicy(policy, revision + 1);
+      this.store.finishControl(id, "applied");
+    });
+    this.liveProvider.policy = policy;
+    this.liveProvider.choose(undefined, this.wallNow(), []);
+    this.tick();
+    this.publish();
+    return false;
+  }
+
   setShadow(id: string, epoch: number, enabled: unknown, revision?: number) {
     if (!this.options.shadow) throw new CommandError(409, "No shadow worker configured");
     if (typeof enabled !== "boolean") throw new CommandError(400, "Shadow state must be boolean");
@@ -629,7 +705,7 @@ export class Broadcast {
       this.store.finishControl(id,"applied");
     });
     this.options.shadow.enable(enabled);
-    if (!enabled && this.options.publishLocalAuxiliary) {
+    if (!enabled && (this.options.publishLocalAuxiliary || this.liveProvider.policy !== "shadow")) {
       this.tick();
       this.publish();
     }

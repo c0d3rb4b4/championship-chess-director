@@ -8,7 +8,7 @@ export const criticalTicker = `<aside class="critical-ticker" aria-label="Critic
 export function syncCriticalTicker(app: HTMLElement, s: RealProgramme) {
   const ticker = app.querySelector<HTMLElement>(".critical-ticker");
   if (!ticker) return;
-  const sf = s.analysis?.sesse, lc = s.analysis?.leela;
+  const sf = s.liveStockfish === undefined || s.liveStockfish?.provider === "sesse" ? s.analysis?.sesse : undefined, lc = s.analysis?.leela;
   const a = sf?.onlyMove, b = lc?.onlyMove;
   if (s.state !== "underway" || s.interrupted || !s.position || !sf?.historyVerified || !lc?.historyVerified || !a || !b || a.san !== b.san) {
     ticker.hidden = true;

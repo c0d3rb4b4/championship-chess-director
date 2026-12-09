@@ -168,3 +168,27 @@ test("central archive operator CLI publishes a page, retires it and shows the du
   assert.equal(failed.status, 1);
   assert.match(failed.stderr.toString(), /Invalid raw retention days/);
 });
+
+test("scheduled retirement persists the bounded scan and preserves evidence when the archive volume is unavailable", t => {
+  const f = fixture(t);
+  f.write(Array.from({ length: 128 }, () => ({ event: { kind: "start" } })), "a");
+  f.write([{ event: info }], "b");
+  const target = join(f.directory, "export");
+  const config = { enabled: true as const, directory: target, days: 30, intervalMs: 1000, minimumFreeMiB: 8 };
+  const before = f.inspect("SELECT receipt,fingerprint FROM observations");
+  let live = f.open();
+  try {
+    assert.equal(live.retain(config, now).state, "failed");
+    mkdirSync(target);
+    assert.equal(live.retain({...config, minimumFreeMiB: Number.MAX_SAFE_INTEGER}, now).state, "disk-pressure");
+    assert.equal(live.retain(config, now).retired, 0);
+  } finally { live.close(); }
+  live = f.open();
+  try {
+    assert.equal(live.retain(config, now).retired, 1);
+    assert.equal(live.cursor("b", "journal"), "1");
+    assert.equal(live.retain(config, now).retired, 0);
+  } finally { live.close(); }
+  assert.deepEqual(f.inspect("SELECT receipt,fingerprint FROM observations"), before);
+  assert.equal(verifyCentralRaw(f.path, deployment, 1).count, 1);
+});

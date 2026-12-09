@@ -18,9 +18,10 @@ export function counter(value: string) {
 }
 
 export function playUci(board: Chess, move: string) {
-  if (typeof move !== "string" || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move) ||
-      board.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] }).lan !== move)
-    throw Error("Illegal UCI move");
+  if (typeof move !== "string" || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move)) throw Error("Illegal UCI move");
+  const played = board.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] });
+  if (played.lan !== move) throw Error("Illegal UCI move");
+  return played;
 }
 
 export interface History {
@@ -81,6 +82,7 @@ export interface Installation {
   readonly architecture?: NodeJS.Architecture;
   readonly binarySha256: string;
   readonly engineName: string;
+  readonly multiPvTranscriptSha256?: string;
   readonly threads: number;
   readonly hashMiB: number;
 }
@@ -91,12 +93,15 @@ export function installation(value: Installation): Installation {
   if (!["deep", "local"].includes(value.role) || !/^[a-f0-9]{64}$/.test(value.binarySha256) ||
       typeof value.engineName !== "string" || !/^Stockfish [\w. -]{1,80}$/.test(value.engineName))
     throw Error("Invalid Stockfish installation");
+  if (value.multiPvTranscriptSha256 !== undefined && (value.role !== "local" || !/^[a-f0-9]{64}$/.test(value.multiPvTranscriptSha256)))
+    throw Error("Invalid MultiPV transcript approval");
   integer(value.threads, 1, value.role === "deep" ? 14 : 4, "threads");
   integer(value.hashMiB, 1, value.role === "deep" ? 32768 : 4096, "hash MiB");
   const architecture = value.architecture ?? process.arch;
   if (!["arm64", "x64"].includes(architecture)) throw Error("Unsupported engine architecture");
   return Object.freeze({ role: value.role, architecture, binarySha256: value.binarySha256, engineName: value.engineName,
-    threads: value.threads, hashMiB: value.hashMiB });
+    threads: value.threads, hashMiB: value.hashMiB,
+    ...(value.multiPvTranscriptSha256 && {multiPvTranscriptSha256: value.multiPvTranscriptSha256}) });
 }
 
 export function profileId(node: Installation, multiPv: number, limit: Limit) {
@@ -104,7 +109,7 @@ export function profileId(node: Installation, multiPv: number, limit: Limit) {
   if (!node.architecture) throw Error("Profile requires the worker architecture");
   return digest(["stockfish-profile-v1", node.binarySha256, node.engineName, node.architecture,
     "embedded", "standard", "unrestricted", "syzygy-off", "full-strength", node.threads, node.hashMiB,
-    multiPv, searchLimit(limit)]);
+    multiPv, searchLimit(limit), ...(multiPv > 1 && node.multiPvTranscriptSha256 ? [node.multiPvTranscriptSha256] : [])]);
 }
 
 export interface Search {
