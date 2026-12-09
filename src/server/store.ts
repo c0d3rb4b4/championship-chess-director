@@ -1,5 +1,5 @@
 import {digest} from "../analysis/contracts.js";
-import {projectionId,type DeepProjection,type DeepSource,type Disposition} from "../analysis/director/projection.js";
+import {alternativesId,isAlternatives,type ShadowProjection,projectionId,type DeepProjection,type DeepSource,type Disposition} from "../analysis/director/projection.js";
 import { defaultStockfish, isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { HistoryPoint } from "./providers/score-history.js";
@@ -263,8 +263,12 @@ export class Store {
 
   /** Stage a deep observation in its own feed namespace. Audience selectors exclude it. */
   receiveDeepProjection(item:DeepProjection, now:number, released:boolean): Disposition | undefined {
+    return this.receiveRootProjection(item,now,released);
+  }
+  receiveRootProjection(item:ShadowProjection, now:number, released:boolean): Disposition | undefined {
     const b=item.binding;
-    if (projectionId(item.worker,item.journal,item.seq,b,item.profile)!==item.id) throw Error("INVALID_PROJECTION");
+    const local=isAlternatives(item);
+    if ((local ? alternativesId(item) : projectionId(item.worker,item.journal,item.seq,b,item.profile))!==item.id) throw Error("INVALID_PROJECTION");
     return this.transaction(() => {
       const fingerprint=digest([item]);
       const old=this.statement("SELECT fingerprint,event_id FROM deep_projection_receipts WHERE id=?").get(item.id);
@@ -276,8 +280,11 @@ export class Store {
         .get(b.authorityRootId,b.selectionEpoch);
       const delay=this.statement("SELECT delay_ms FROM feed_sessions WHERE epoch=?").get(b.selectionEpoch)?.delay_ms;
       const selection=this.loadSelection();
+      const owner=local ? this.localExecution() : undefined;
+      const sourceAllowed=!local || (owner?.owner==="native" && owner.worker===item.worker &&
+        owner.journal===item.journal && owner.boot===item.boot);
       let eventId:number|null=null;
-      if (selection.mode==="real" && selection.epoch===b.selectionEpoch && root && delay===b.delayMs &&
+      if (sourceAllowed && selection.mode==="real" && selection.epoch===b.selectionEpoch && root && delay===b.delayMs &&
           root.eligible_ms===b.authorityEligibleAt && digest([root.identity])===b.gameIdentity &&
           item.eligibleAt===Math.max(b.authorityEligibleAt,item.firstReceipt+b.delayMs)) {
         if (now<item.eligibleAt) return;
@@ -286,7 +293,7 @@ export class Store {
             p.revision===b.mainlineRevision && digest([p.startFen,p.moves,p.actual.fen])===item.witness) {
           if (!released) return;
           eventId=Number(this.statement(`INSERT INTO feed_events(epoch,identity,source,root,received_ms,eligible_ms,payload)
-            VALUES(?,?,'native-deep-shadow',?,?,?,?)`).run(b.selectionEpoch,root.identity,b.authorityRootId,
+            VALUES(?,?,?,?,?,?,?)`).run(b.selectionEpoch,root.identity,local?"native-local-alternatives-shadow":"native-deep-shadow",b.authorityRootId,
               item.firstReceipt,item.eligibleAt,JSON.stringify(item)).lastInsertRowid);
         }
       }

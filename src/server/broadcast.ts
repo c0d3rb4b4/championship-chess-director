@@ -123,7 +123,7 @@ export class Broadcast {
       store.selectGame(randomUUID(), this.selection.epoch, "real", null);
       this.selection = store.loadSelection();
     }
-    if (options.shadow) options.shadow.receiveProjection = item => store.receiveDeepProjection(item,this.wallNow(),
+    if (options.shadow) options.shadow.receiveProjection = item => store.receiveRootProjection(item,this.wallNow(),
       this.current?.mode === "REAL" && this.current.state === "underway" && !this.live?.state.held &&
       this.feed?.releasedRootId === item.binding.authorityRootId && this.feed.status === "verified");
     this.options.shadow?.enable(store.shadowEnabled());

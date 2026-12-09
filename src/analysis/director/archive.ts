@@ -5,7 +5,7 @@ import { counter, digest, integer } from "../contracts.js";
 import {createLocalIndex,indexLocalLine,localReference,type LocalRead} from "./local-results.js";
 import {exactSample} from "../local-queue.js";
 import type {EngineEvent} from "../engine.js";
-import {projectionId, type DeepProjection, type Disposition} from "./projection.js";
+import {alternativesId, type LocalAlternativesProjection, type DeepSource, projectionId, type DeepProjection, type Disposition} from "./projection.js";
 
 export interface Incoming {
   workerId: string;
@@ -262,6 +262,26 @@ export class ShadowArchive {
       WHERE excluded.depth>=deep_retained.depth`).run(worker,journal,profile,seg.binding,seg.positionKey,item.row.depth,JSON.stringify(item));
     this.queueProjection(item);
   }
+  // Both the recorder's slot snapshot and the director's independent validated root
+  // must agree with the archived demand before an immutable set can be staged.
+  stageAlternatives(q:LocalRead, b:Binding) {
+    if (q.purpose!=="live-alternatives" || q.sceneId!==undefined || q.positionKey!==b.positionKey ||
+        q.authority.gameIdentity!==b.gameIdentity || q.authority.selectionEpoch!==b.selectionEpoch ||
+        q.authority.mainlineRevision!==b.mainlineRevision || q.authority.authorityRootId!==b.authorityRootId) return;
+    const anchor=this.db.prepare("SELECT b.payload,h.witness FROM bindings b JOIN binding_history h USING(epoch,root) WHERE epoch=? AND root=?")
+      .get(b.selectionEpoch,b.authorityRootId);
+    if (!anchor || JSON.stringify(b)!==anchor.payload) return;
+    const result=this.localResult(q);
+    if (!result?.sample.set) return;
+    const {sample,lineage,seq}=result, {segment,row}=sample, firstReceipt=lineage.firstReceipt;
+    const item:LocalAlternativesProjection={kind:"local-live-alternatives",id:"",worker:q.worker,journal:q.journal,
+      seq,binding:b,profile:segment.analysisProfileId,witness:String(anchor.witness),generation:segment.engineGeneration,
+      search:segment.searchId,firstReceipt,eligibleAt:Math.max(b.authorityEligibleAt,firstReceipt+b.delayMs),
+      row,set:result.sample.set,demand:q.demandId,revision:q.revision,originRevision:lineage.originRevision,
+      originDemands:lineage.origin.map((r:{id:string})=>r.id),dispatch:lineage.dispatchId,job:segment.jobId,boot:q.boot,fence:q.fence};
+    item.id=alternativesId(item);
+    this.queueProjection(item);
+  }
   private queueProjection(item:DeepProjection) {
     const {worker,journal,profile,binding,eligibleAt,firstReceipt}=item;
     // Preserve every observation above. Only the feed copy is rate-limited per binding.
@@ -273,12 +293,17 @@ export class ShadowArchive {
         eligibleAt,JSON.stringify(item));
   }
   dueProjections(now:number): DeepProjection[] {
-    if (!this.deep) return [];
+    return this.deep ? this.pending(now,{worker:this.deep.workerId,journal:this.deep.journalId,profile:this.deep.analysisProfileId}) : [];
+  }
+  dueAlternatives(now:number,source:DeepSource):LocalAlternativesProjection[] {
+    return this.pending(now,source) as LocalAlternativesProjection[];
+  }
+  private pending(now:number,source:DeepSource):DeepProjection[] {
     // Freeze these exact IDs before posting them across threads. Later observations may
     // improve an unsent bucket, but cannot replace a message awaiting its commit receipt.
     const items:DeepProjection[]=this.db.prepare(`SELECT payload FROM analysis_projection_outbox WHERE disposition IS NULL AND eligible<=?
       AND worker=? AND journal=? AND profile=? ORDER BY eligible,rowid LIMIT 8`)
-      .all(now,this.deep.workerId,this.deep.journalId,this.deep.analysisProfileId).map(r=>JSON.parse(String(r.payload)));
+      .all(now,source.worker,source.journal,source.profile).map(r=>JSON.parse(String(r.payload)));
     if (items.length) this.db.prepare(`UPDATE analysis_projection_outbox SET dispatched=1
       WHERE dispatched=0 AND id IN (SELECT value FROM json_each(?))`).run(JSON.stringify(items.map(item=>item.id)));
     return items;

@@ -63,6 +63,7 @@ const permanent = new Set([
 ]);
 export class ShadowCoordinator {
   private target?: ReturnType<typeof validatedTarget>;
+  get liveBinding() { return typeof this.target==="object" ? this.target.binding : undefined; }
   private version = 0;
   private wake?: () => void;
   private readonly stop = new AbortController();

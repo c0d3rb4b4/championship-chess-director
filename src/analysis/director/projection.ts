@@ -23,3 +23,26 @@ export function projectionId(worker:string,journal:string,seq:string,b:Binding,p
     b.mainlineRevision,b.authorityRootId,b.positionKey,profile]);
 }
 export type Disposition = "accepted" | "superseded";
+
+/** A local live-root set may cross the delay barrier only as one observation. */
+export interface LocalAlternativesProjection extends DeepProjection {
+  kind: "local-live-alternatives";
+  demand: string;
+  revision: string;
+  originRevision: string;
+  originDemands: string[];
+  dispatch: string;
+  job: string;
+  boot: string;
+  fence: string;
+  set: import("../observations.js").ObservedSet;
+}
+export function alternativesId(item: Omit<LocalAlternativesProjection,"id">) {
+  const b=item.binding;
+  return digest([item.kind,item.worker,item.journal,item.seq,item.profile,b.gameIdentity,b.selectionEpoch,
+    b.mainlineRevision,b.authorityRootId,b.positionKey,item.demand,item.revision,item.boot,item.fence]);
+}
+export type ShadowProjection = DeepProjection | LocalAlternativesProjection;
+export function isAlternatives(item:ShadowProjection):item is LocalAlternativesProjection {
+  return "kind" in item && item.kind==="local-live-alternatives";
+}

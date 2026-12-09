@@ -10,6 +10,9 @@ export interface LocalNeeds { live:RawTarget; scene?:SceneNeeds; replay?:ReplayN
 
 // Called in the local coordinator thread, never from a programme read. Each score request
 // replays its own full path. Encoder/viewer count and clock progress do not enter job identity.
+export function demandId(binding:Pick<import("./archive.js").Binding,"gameIdentity"|"selectionEpoch"|"mainlineRevision"|"positionKey">,key:string,sceneId?:string) {
+  return digest([binding.gameIdentity,binding.selectionEpoch,binding.mainlineRevision,sceneId,key,binding.positionKey]);
+}
 export function demandRows(needs:LocalNeeds) {
   const rows: {id:string; purpose:Demand["purpose"]; priority:Demand["priority"]; sceneId?:string;
     gameIdentity:string; selectionEpoch:number; mainlineRevision:number; authorityRootId:number; multiPv:number;
@@ -18,7 +21,7 @@ export function demandRows(needs:LocalNeeds) {
     const t=validatedTarget(root);
     if(typeof t==="string")return;
     const {gameIdentity,selectionEpoch,mainlineRevision,authorityRootId}=t.binding;
-    const id=digest([gameIdentity,selectionEpoch,mainlineRevision,sceneId,key,t.position.positionKey]);
+    const id=demandId(t.binding,key,sceneId);
     if(!rows.some(r=>r.id===id)) rows.push({id,purpose,priority,sceneId,gameIdentity,selectionEpoch,mainlineRevision,
       authorityRootId,multiPv:purpose==="live-alternatives"?2:1,budget:{kind:"infinite"},position:t.position});
   }

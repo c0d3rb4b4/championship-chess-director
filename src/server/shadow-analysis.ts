@@ -1,4 +1,4 @@
-import type {DeepProjection,DeepSource,Disposition} from "../analysis/director/projection.js";
+import type {ShadowProjection,DeepSource,Disposition} from "../analysis/director/projection.js";
 import type {LocalRecording} from "../analysis/director/local-recorder.js";
 import type {LocalConnection} from "../analysis/director/worker-client.js";
 import { Worker } from "node:worker_threads";
@@ -8,7 +8,7 @@ import type { RawTarget } from "../analysis/director/shadow.js";
 // One coordinator per director, independent of HTTP subscribers. Neither TLS nor analysis SQLite runs on the programme tick.
 export class ShadowAnalysis {
   source?: DeepSource;
-  receiveProjection?: (item:DeepProjection)=>Disposition | undefined;
+  receiveProjection?: (item:ShadowProjection)=>Disposition | undefined;
   private worker?: Worker;
   private target?: RawTarget;
   private stopping?: Promise<void>;
@@ -52,7 +52,7 @@ export class ShadowAnalysis {
         else if (state.projections) {
           const results=[];
           try {
-            for (const item of state.projections as DeepProjection[]) {
+            for (const item of state.projections as ShadowProjection[]) {
               const disposition=this.receiveProjection?.(item);
               if (disposition) results.push({id:item.id,disposition});
             }

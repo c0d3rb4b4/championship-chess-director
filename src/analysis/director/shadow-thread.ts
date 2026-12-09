@@ -17,8 +17,10 @@ if (workerData.op === "doctor") {
   const coordinator = new ShadowCoordinator(config, archive, (state) => port.postMessage(state));
   const stop = new AbortController();
   const local = workerData.local && localConnection(workerData.local);
+  let localSource:import("./projection.js").DeepSource|undefined;
   const recording = local && local.coordinatorId === config.coordinatorId && local.workerId !== config.workerId
-    ? recordLocal(local, archive, stop.signal, state => port.postMessage({local:state})).catch(() =>
+    ? recordLocal(local, archive, stop.signal, state => port.postMessage({local:state}),
+        {binding:()=>coordinator.liveBinding,source:s=>{localSource=s;}}).catch(() =>
         port.postMessage({local:{state:"blocked",worker:local.workerId,journal:local.journalId,path:0,reason:"RECORDING_FAILED"}}))
     : undefined;
   if (local && !recording) port.postMessage({local:{state:"blocked",worker:local.workerId,journal:local.journalId,path:0,reason:"WORKER_IDENTITY"}});
@@ -28,6 +30,7 @@ if (workerData.op === "doctor") {
   const delivery = setInterval(() => {
     if (inflight) return;
     const items = archive.dueProjections(Date.now());
+    if (localSource) items.push(...archive.dueAlternatives(Date.now(),localSource));
     if (items.length) { inflight=true; port.postMessage({projections:items}); }
   },500);
   port.on("message", async (msg) => {

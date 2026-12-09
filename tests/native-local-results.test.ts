@@ -5,7 +5,9 @@ import {DatabaseSync} from "node:sqlite";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {DEFAULT_POSITION} from "chess.js";
-import {installation,profileId} from "../src/analysis/contracts.js";
+import {Store} from "../src/server/store.js";
+import {validatedTarget} from "../src/analysis/director/shadow.js";
+import {digest,installation,profileId} from "../src/analysis/contracts.js";
 import {ShadowArchive} from "../src/analysis/director/archive.js";
 import {localDemandSet} from "../src/analysis/wire.js";
 import {demandRows} from "../src/analysis/director/local-needs.js";
@@ -17,6 +19,16 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   const node=installation({role:"local",threads:2,hashMiB:128,binarySha256:"f".repeat(64),engineName:"Stockfish test"});
   const budget={kind:"infinite"} as const,base=profileId(node,1,budget),profile=profileId(node,2,budget);
   const live={identity:"game",epoch:1,revision:1,root:2,eligible:100,delayMs:100,startFen:DEFAULT_POSITION,moves:[],fen:DEFAULT_POSITION};
+  const store=new Store(join(dir,"broadcast"));t.after(()=>store.close());
+  store.selectGame("take",0,"real","game");store.sessionDelay(1,100);
+  const owner=store.beginLocalTransfer(0,"native","w","j");
+  store.bindLocalBoot(owner.revision,"boot");store.finishLocalTransfer(owner.revision,"native");
+  const anchor=(received:number)=>store.feedEvent(1,"game","authority",null,received,received+100,null,
+    {interrupted:false,position:{startFen:live.startFen,moves:[],actual:{fen:live.fen},summary:{result:null},revision:1}} as any);
+  live.root=anchor(0);
+  const target=validatedTarget(live);assert.ok(typeof target!=="string");
+  const witness=digest([live.startFen,live.moves,live.fen]);
+  db.bind(target.binding,witness);
   const rows=demandRows({live,replay:{root:live,scene:"recap",ply:0,fen:DEFAULT_POSITION}});
   const [alt,scalar]=rows;
   const desired=(revision:string, demands=rows)=>localDemandSet({demandSetRevision:revision,workerBootId:"boot",resourceProfileId:base,
@@ -42,6 +54,25 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   write({...line,info:second,coherentObservedSet:{iterationCompletion:"unknown",rows:[row,second]}},101);
   assert.equal(db.localResult(q),undefined);
   assert.equal(db.localResult({...q,receivedThrough:101})?.sample.set?.rows.length,2);
+  const src={worker:"w",journal:"j",profile};
+  const query={...q,receivedThrough:101};
+  db.stageAlternatives({...query,boot:"stale"},target.binding);
+  db.stageAlternatives({...query,purpose:"variation"},target.binding);
+  assert.deepEqual(db.dueAlternatives(10000,src),[]);
+  db.stageAlternatives(query,target.binding);
+  assert.deepEqual(db.dueAlternatives(200,src),[]);
+  const [item]=db.dueAlternatives(201,src);
+  assert.deepEqual(item.set.rows,[row,second]);assert.deepEqual(item.originDemands,[alt.id,scalar.id]);
+  assert.equal(store.receiveRootProjection(item,201,false),undefined);
+  assert.equal(store.receiveRootProjection(item,200,true),undefined);
+  assert.equal(store.receiveRootProjection(item,201,true),"accepted");
+  db.close();db=new ShadowArchive(path,"deployment"); // lost receipt
+  assert.deepEqual(db.dueAlternatives(300,src),[item]);
+  assert.equal(store.receiveRootProjection(item,300,true),"accepted");
+  assert.throws(()=>store.receiveRootProjection({...item,dispatch:"other"},300,true),/PROJECTION_CONFLICT/);
+  db.settleProjection(item.id,"accepted");
+  assert.deepEqual(store.analysisAt(live.root,300),{});
+  assert.equal(store.retainedDeep(1,live.root,300,src),undefined);
   write({...line,info:{...row,depth:99,whiteScore:{...row.whiteScore,bound:"lowerbound"}}});
   write({...line,fence:"stale",info:{...row,depth:100}});
   write({...line,segment:{...segment,searchId:"next"},info:{...row,depth:4}});
@@ -60,6 +91,17 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   assert.equal(retained?.lineage.originRevision,"1");
   assert.equal(retained?.lineage.members[0].authorityRootId,3);
   assert.equal(retained?.lineage.firstReceipt,100);
+  const reboundRoot=anchor(202);assert.equal(reboundRoot,3); // ID 2 is the lone shadow event
+  const reboundBinding={...target.binding,authorityRootId:reboundRoot,authorityEligibleAt:302};
+  db.bind(reboundBinding,witness);
+  db.stageAlternatives({...query,revision:"3",authority:reboundBinding},reboundBinding);
+  const [clock]=db.dueAlternatives(302,src);
+  assert.notEqual(clock.id,item.id);assert.equal(clock.search,item.search);
+  assert.equal(clock.firstReceipt,item.firstReceipt);
+  store.feedEvent(1,"game","authority",null,203,303,null,{interrupted:true,position:null});
+  assert.equal(store.receiveRootProjection(clock,303,true),"superseded");
+  db.settleProjection(clock.id,"superseded");
+  assert.deepEqual(db.dueAlternatives(1000,src),[]);
   const cursor=db.cursor("w","j");
   db.close();
   const old=new DatabaseSync(path);

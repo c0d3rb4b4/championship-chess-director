@@ -477,6 +477,17 @@ test("director demand thread sends one live job, coalesced children and independ
   try{
     const b=new Chess(); b.move("e4");
     const live={identity:"bound",epoch:1,revision:1,root:2,eligible:100,delayMs:0,startFen:DEFAULT_POSITION,moves:["e4"],fen:b.fen()};
+    // Persist a real authority anchor so both recorder threads can use the same release gate.
+    store.selectGame("take",0,"real","bound");store.sessionDelay(1,0);
+    live.root=store.feedEvent(1,"bound","authority",null,100,100,null,{interrupted:false,position:{
+      startFen:DEFAULT_POSITION,moves:live.moves,actual:{fen:live.fen},revision:1,summary:{result:null}}} as any);
+    let delivered:import("../src/analysis/director/projection.js").LocalAlternativesProjection|undefined;
+    const {isAlternatives}=await import("../src/analysis/director/projection.js");
+    shadow.receiveProjection=item=>{
+      const result=store.receiveRootProjection(item,Date.now(),true);
+      if(isAlternatives(item) && result==="accepted") delivered=item;
+      return result;
+    };
     const child=b.move("e5");
     const scene={root:live,scene:"pv",index:1,candidates:["e5","illegal"],frames:[{fen:live.fen,san:"e4"},{fen:child.after,san:"e5"}]};
     runner.set({live,scene});
@@ -485,7 +496,13 @@ test("director demand thread sends one live job, coalesced children and independ
     const s=await until(s=>s.queue.demands.length===3 && s.queue.dispatch);
     shadow.set(live);
     await until(s=>BigInt(s.acknowledged)>0n && BigInt(shadow.status.cursor??0)>0n);
-    const revision=s.revision;
+    if(cap.profile.binarySha256==="af67e5f96d92cf6a730f89291ea439ba90ca5bf7921e5d740d79ccfc4584bc92") {
+      await until(()=>!!delivered);
+      assert.equal(delivered!.set.rows.length,2);
+      assert.equal(delivered!.boot,cap.workerBootId);
+      assert.deepEqual(store.analysisAt(live.root,Date.now()),{});
+    }
+    const revision=(await call("/v1/status")).data.revision;
     for(let i=0;i<100;i++)runner.set({live,scene});
     await sleep(200);assert.equal((await call("/v1/status")).data.revision,revision);
     runner.set({live:{...live,root:3},scene:{...scene,root:{...live,root:3}}});
