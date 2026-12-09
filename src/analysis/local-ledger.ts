@@ -27,7 +27,7 @@ export class LocalLedger {
   }
   reserve(d: Dispatch, control: ControlStatus, now: number) {
     if (
-      !control.confirmed ||
+      control.localOrphanUnverified || control.localParked || !control.confirmed ||
       !control.lease ||
       now >= control.lease.expiresAt ||
       control.fence !== d.fence ||

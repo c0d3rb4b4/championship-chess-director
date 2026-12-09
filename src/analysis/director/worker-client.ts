@@ -20,19 +20,15 @@ export interface ShadowConfig {
   quotaMiB?: number;
 }
 export function shadowConfig(value: unknown): ShadowConfig {
-  const c = object(value, [
-    "version",
-    "coordinatorId",
-    "workerId",
-    "journalId",
-    "analysisProfileId",
-    "endpoints",
-    "ca",
-    "key",
-    "cert",
-    "archive",
-    "quotaMiB",
-  ]);
+  const c = object(value, [...connectionFields, "archive", "quotaMiB"]);
+  validateConnection(c);
+  if (typeof c.archive !== "string" || !isAbsolute(c.archive) ||
+      (c.quotaMiB !== undefined && (!Number.isSafeInteger(c.quotaMiB) || (c.quotaMiB as number) < 1 || (c.quotaMiB as number) > 1024 * 1024)))
+    throw Error("INVALID_INSTALLATION");
+  return c as unknown as ShadowConfig;
+}
+const connectionFields = ["version","coordinatorId","workerId","journalId","analysisProfileId","endpoints","ca","key","cert"];
+function validateConnection(c: Record<string,unknown>) {
   if (
     c.version !== 1 ||
     typeof c.analysisProfileId !== "string" ||
@@ -40,12 +36,7 @@ export function shadowConfig(value: unknown): ShadowConfig {
     !Array.isArray(c.endpoints) ||
     !c.endpoints.length ||
     c.endpoints.length > 2 ||
-    [c.archive, c.ca, c.cert, c.key].some((p) => typeof p !== "string" || !isAbsolute(p))
-  )
-    throw Error("INVALID_INSTALLATION");
-  if (
-    c.quotaMiB !== undefined &&
-    (!Number.isSafeInteger(c.quotaMiB) || (c.quotaMiB as number) < 1 || (c.quotaMiB as number) > 1024 * 1024)
+    [c.ca, c.cert, c.key].some((p) => typeof p !== "string" || !isAbsolute(p))
   )
     throw Error("INVALID_INSTALLATION");
   id(c.coordinatorId);
@@ -56,9 +47,14 @@ export function shadowConfig(value: unknown): ShadowConfig {
     if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash)
       throw Error("INVALID_ENDPOINT");
   }
-  return c as unknown as ShadowConfig;
 }
-export function tlsOptions(c: ShadowConfig): RequestOptions {
+export type LocalConnection = Omit<ShadowConfig, "archive" | "quotaMiB">;
+export function localConnection(value: unknown): LocalConnection {
+  const input = object(value, connectionFields);
+  validateConnection(input);
+  return input as unknown as LocalConnection;
+}
+export function tlsOptions(c: Pick<ShadowConfig,"ca" | "key" | "cert">): RequestOptions {
   const material = { ca: readFileSync(c.ca), cert: readFileSync(c.cert), key: readFileSync(c.key) };
   createSecureContext(material);
   return { ...material, minVersion: "TLSv1.2", rejectUnauthorized: true, agent: false };

@@ -23,14 +23,14 @@ export class JournalDb {
       const pageSize = Number(this.db.prepare("PRAGMA page_size").get()!.page_size);
       this.db.exec("PRAGMA max_page_count=" + Math.floor(quotaMiB * 1024 * 1024 / pageSize));
       const version = this.db.prepare("PRAGMA user_version").get()!.user_version;
-      if (version !== 0 && version !== 1 && version !== 2) throw Error("Unsupported journal schema");
+      if (version !== 0 && version !== 1 && version !== 2 && version !== 3) throw Error("Unsupported journal schema");
       this.db.exec(`
         BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), worker TEXT NOT NULL, journal TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS active_searches (search TEXT PRIMARY KEY, segment TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS session (singleton INTEGER PRIMARY KEY CHECK(singleton=1), boot TEXT NOT NULL);
-        PRAGMA user_version=2;
+        PRAGMA user_version=3;
       `);
       this.db.prepare("INSERT OR IGNORE INTO identity VALUES (1, ?, ?)").run(workerId, randomUUID());
       const row = this.db.prepare("SELECT worker, journal FROM identity").get()!;
@@ -41,6 +41,11 @@ export class JournalDb {
       const uncertain = this.local.recover();
       if (uncertain) this.append({ ...uncertain, recoveredByBootId: bootId, utcMs: Date.now() });
       const previous = this.db.prepare("SELECT boot FROM session").get();
+      // The SQLite writer can survive the service/engine in a different failure order.
+      // A missing clean close while local execution was armed cannot prove its child is gone.
+      if (previous && (version < 3 || !this.control.status().localParked))
+        this.db.exec("UPDATE local_allocation SET orphan=1");
+      this.db.exec("UPDATE local_allocation SET parked=1");
       if (previous) this.append({ kind: "recording-gap", reason: "unclean-worker-exit", previousBootId: previous.boot,
         recoveredByBootId: bootId, utcMs: Date.now() });
       this.db.prepare("INSERT OR REPLACE INTO session VALUES (1, ?)").run(bootId);
@@ -83,8 +88,9 @@ export class JournalDb {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = this.control.apply(request, now, this.bounds().last);
-      if (!result.duplicate && (request.op === "assign" || request.op === "demands" || request.op === "acquire" || request.op === "release"))
+      if (!result.duplicate && (request.op === "assign" || request.op === "demands" || request.op === "acquire" || request.op === "release" || request.op === "park" || request.op === "arm"))
         this.append({ kind: request.op, bootId: this.bootId, utcMs: Date.now(), fence: result.status.fence,
+          ...((request.op === "park" || request.op === "arm") && {revision: request.expectedRevision}),
           ...((request.op === "assign" || request.op === "demands") && { revision: request.revision, desired: request.desired }) });
       if (!result.duplicate && request.op === "demands") {
         const { demands } = request.desired as { demands: Array<{jobId: string}> };
@@ -137,8 +143,8 @@ export class JournalDb {
     }
     return { ...bounds, entries };
   }
-  close() {
-    try { this.db.exec("DELETE FROM session"); } finally { this.db.close(); this.lock.close(); }
+  close(clean = true) {
+    try { if (clean) this.db.exec("DELETE FROM session"); } finally { this.db.close(); this.lock.close(); }
   }
 }
 

@@ -71,6 +71,10 @@ export class DurableLocalSlot {
     this.timer = setInterval(() => this.tick(), 50);
     this.timer.unref();
   }
+  get allocationReleased() {
+    return this.mode === "idle" && this.demands.length === 0 && !this.failed &&
+      !this.active && !this.pending && !this.permit && this.actor.status.phase === "off";
+  }
   get status() {
     const time = this.now();
     return {

@@ -2,6 +2,8 @@ import type { ShadowReport } from "../shared/analysis-shadow.js";
 import type { ShadowAnalysis } from "./shadow-analysis.js";
 import { MaiaFeed } from "./providers/maia.js";
 import { isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
+import { LegacyStockfish } from "./legacy-stockfish.js";
+import { localStockfish } from "./providers/stockfish-backup.js";
 import { VariationScores } from "./variation-scores.js";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -85,6 +87,8 @@ export class Broadcast {
       const wall = Date.now(), mono = performance.now();
       this.options = { ...options, wallNow: () => wall + Math.floor(performance.now() - mono) };
     }
+    this.legacy = new LegacyStockfish(true, store);
+    this.variationScores = new VariationScores(this.legacy);
     this.selection = store.loadSelection();
     this.stockfish = store.stockfish();
     this.appearance = {
@@ -228,7 +232,9 @@ export class Broadcast {
       const prior = this.store.latestIdentity(this.selection.epoch);
       if (prior && prior !== key && compatibleIdentity(prior, key)) this.store.adoptIdentity(this.selection.epoch, prior, key);
       this.maia = new MaiaFeed(game.binding.chapterId, this.options.request ?? fetch, () => this.wallNow());
-      this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority, externalSesseHistory: true, stockfishSettings: () => this.stockfish,
+      this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority,
+        searchLocally: this.options.searchLocally ?? ((game, signal, settings) => localStockfish(game, signal, settings, this.legacy)),
+        externalSesseHistory: true, stockfishSettings: () => this.stockfish,
         ...(this.options.shadow && {onValidatedRoot: target=>this.options.shadow!.set(target)}) });
       // G1 saved a verified summary without a move journal. Preserve its timestamped slate
       // at zero delay until the first full authority read can supply the actual board.
@@ -387,7 +393,8 @@ export class Broadcast {
     };
   }
 
-  private readonly variationScores = new VariationScores();
+  readonly legacy: LegacyStockfish;
+  private readonly variationScores: VariationScores;
 
   tick() {
     const previous = this.current;
@@ -460,7 +467,7 @@ export class Broadcast {
 
   shadowReport(): ShadowReport {
     return {version:1,configured:!!this.options.shadow,enabled:this.store.shadowEnabled(),revision:this.store.shadowRevision(),
-      publication:"shadow",localExecutionOwner:"legacy",deep:this.options.shadow?.status ?? {state:"disabled"}};
+      publication:"shadow",localExecutionOwner:this.store.localExecution().owner,deep:this.options.shadow?.status ?? {state:"disabled"}};
   }
   setShadow(id: string, epoch: number, enabled: unknown, revision?: number) {
     if (!this.options.shadow) throw new CommandError(409, "No shadow worker configured");

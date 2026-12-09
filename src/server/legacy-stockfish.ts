@@ -1,16 +1,18 @@
 import { fork, type ChildProcess } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import type { Store } from "./store.js";
 import { resolve } from "node:path";
 
-// All embedded searches in this director process enter here. A future persisted owner change must
-// fence admission first and observe close for every child, including ones already sent SIGTERM.
+// Both production launch sites share this pool and the persisted local owner.
 export class LegacyStockfish {
   private admitting: boolean;
   private children = new Map<ChildProcess, Promise<void>>();
-  constructor(admitting = true) { this.admitting = admitting; }
+  constructor(admitting = true, private readonly store?: Store) { this.admitting = admitting; }
 
   launch() {
-    if (!this.admitting) return;
-    const child = fork(resolve("scripts/variation-scores.cjs"), [], {
+    if (!this.admitting || (this.store && this.store.localExecution().owner !== "legacy")) return;
+    const args = this.store && this.store.path !== ":memory:" ? [resolve(this.store.path)] : [];
+    const child = fork(resolve("scripts/variation-scores.cjs"), args, {
       execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"],
     });
     const closed = new Promise<void>(resolve => child.once("close", () => {
@@ -22,6 +24,20 @@ export class LegacyStockfish {
   }
 
   get count() { return this.children.size; }
+
+  reopen() {
+    if (this.count || this.store?.localExecution().owner !== "legacy") throw Error("LEGACY_NOT_RELEASED");
+    this.admitting = true;
+  }
+
+  // A child may outlive its director. Every guarded child holds a read transaction before
+  // loading WASM, then verifies the durable owner. An exclusive transaction proves they left.
+  verifyDrained() {
+    if (this.count || this.store?.localExecution().owner !== "none") throw Error("LEGACY_NOT_RELEASED");
+    if (this.store.path === ":memory:") return;
+    const barrier = new DatabaseSync(resolve(this.store.path) + ".legacy-lock");
+    try { barrier.exec("BEGIN EXCLUSIVE; COMMIT"); } finally { barrier.close(); }
+  }
 
   async drain() {
     this.admitting = false;

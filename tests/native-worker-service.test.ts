@@ -56,7 +56,7 @@ async function worker(t: import("node:test").TestContext, role: "local" | "deep"
     return (server.address() as AddressInfo).port;
   }
   async function open(path: string, method = "GET", data?: unknown, principal = "director", servername?: string) {
-    const connection = { hostname: "127.0.0.1", port: await port(), path, method, ca: cert("ca"), servername,
+    const connection = { headers: data ? {"content-length": Buffer.byteLength(JSON.stringify(data))} : {}, hostname: "127.0.0.1", port: await port(), path, method, ca: cert("ca"), servername,
       ...(principal && { cert: cert(principal), key: readFileSync(join(dir, principal + ".key")) }), agent: false as const };
     return new Promise<IncomingMessage>((resolve, reject) => {
       const req = request(connection, resolve); req.on("error", reject); req.end(data && JSON.stringify(data));
@@ -161,11 +161,19 @@ test("local demand CAS, immutable origins, priority rebind, idle, cache recovery
     for (let i = 0; i < 200; i++) { const s = (await call("/v1/status")).data; if (predicate(s)) return s; await sleep(20); }
     assert.fail("Timed out waiting for local slot");
   }
+  const allocation = (action: string, rev: number, principal = "director") =>
+    call("/v1/slots/local/" + action, "POST", {...who, leaseId: lease.leaseId, fence: lease.fence,
+      workerBootId: boot, expectedDemandSetRevision: String(rev)}, principal);
+  assert.equal((await call(route, "PUT", cmd(1,[d]))).data.error, "ALLOCATION_PARKED");
+  assert.equal((await allocation("arm",0,"diagnostic")).status,403);
+  assert.equal((await allocation("arm",1)).data.error,"REVISION_CONFLICT");
+  assert.equal((await allocation("arm",0)).data.localParked,false);
   const first = cmd(1, [d, {...d, id: "also"}]);
   assert.equal((await call(route, "PUT", first, "diagnostic")).status, 403);
   assert.equal((await call("/v1/slots/deep/assignment", "PUT", first)).status, 404);
   assert.equal((await call(route, "PUT", first)).status, 200);
   const live = await statusUntil(s => s.queue.demands[0]?.view?.sample);
+  assert.equal((await allocation("park",1)).data.error,"ALLOCATION_BUSY");
   const segment = live.actual.segment;
   assert.deepEqual(live.queue.dispatch.demandIds, ["frame","also"]);
   assert.equal(live.queue.demands[1].view.currentSearchId, segment.searchId);
@@ -189,6 +197,7 @@ test("local demand CAS, immutable origins, priority rebind, idle, cache recovery
   lease = (await call("/v1/leases", "POST", who)).data;
   assert.equal((await call(route, "PUT", cmd(4, [d], "paused"))).data.error, "STALE_BOOT");
   boot = cold.workerBootId;
+  assert.equal((await allocation("arm",3)).data.localParked,false);
   assert.equal((await call(route, "PUT", cmd(4, [d], "paused"))).status, 200);
   const restored = (await call("/v1/status")).data;
   const view = restored.queue.demands[0].view;
@@ -197,6 +206,19 @@ test("local demand CAS, immutable origins, priority rebind, idle, cache recovery
   assert.equal(view.currentDepth, undefined);
   assert.equal((await call(route, "PUT", cmd(5, [{...d, mainlineRevision: 2}], "paused"))).status, 200);
   assert.equal((await call("/v1/status")).data.queue.demands[0].view.sample, undefined);
+  assert.equal((await call(route, "PUT", cmd(6, [], "idle"))).status,200);
+  await statusUntil(s => s.actual.phase === "off");
+  assert.equal((await allocation("park",5)).data.error,"REVISION_CONFLICT");
+  const proof = (await allocation("park",6)).data;
+  assert.equal(proof.workerBootId,boot); assert.equal(proof.fence,lease.fence); assert.equal(proof.localParked,true);
+  assert.equal((await allocation("arm",6)).data.error,"STALE_FENCE");
+  assert.equal((await call("/v1/status")).data.owner,undefined);
+  await reboot();
+  const parked=(await call("/v1/status")).data;
+  assert.equal(parked.localParked,true);
+  boot = parked.workerBootId;
+  lease=(await call("/v1/leases","POST",who)).data;
+  assert.equal((await call(route,"PUT",cmd(7,[d]))).data.error,"ALLOCATION_PARKED");
   const events = (await call("/v1/history?journalId=" + who.journalId + "&after=0&limit=1000")).data.entries;
   assert.equal(events.filter((r: any) => r.event.kind === "start").length, 1);
   const observation = events.find((r: any) => r.eventSeq === view.sample.eventSeq);
@@ -305,4 +327,88 @@ test("streamer CLI doctor uses the actual director API and authenticates to an i
     assert.equal(data.director.state,"disabled");assert.equal((await call("/v1/status")).data.actual.phase,"off");
     assert.equal((await call("/v1/status")).data.owner,undefined);
   } finally {await app.close();}
+});
+
+test("director transfers the local allocation across real children, restart and failed reconciliation", async t => {
+  const {config,dir,port,call,reboot}=await worker(t,"local");
+  const {Store}=await import("../src/server/store.js");
+  const {LegacyStockfish}=await import("../src/server/legacy-stockfish.js");
+  const {transferLocal}=await import("../src/server/local-transfer.js");
+  const path=join(dir,"director.sqlite");
+  let store=new Store(path), pool=new LegacyStockfish(true,store);
+  t.after(()=>store.close());
+  const cap=(await call("/v1/capabilities")).data;
+  const connection={version:1 as const, coordinatorId:"prod",workerId:cap.workerId,journalId:cap.journalId,
+    analysisProfileId:cap.analysisProfileId, endpoints:["https://127.0.0.1:"+await port()], archive:path,
+    ca:config.ca,cert:join(dir,"director.crt"),key:join(dir,"director.key")};
+  const transfer=(target:"native"|"legacy"|"none")=>transferLocal(store,pool,connection,store.localExecution().revision,target,AbortSignal.timeout(5000));
+  const child=pool.launch()!; await once(child,"message");
+  // A child owned by a different still-live director holds an OS lock, even if this
+  // director's registry is empty. A recovered intent must not assume that child died.
+  const stale=new LegacyStockfish(true,store);
+  const orphan=stale.launch()!; await once(orphan,"message");
+  try { await assert.rejects(transfer("native"),/locked/); }
+  finally { await stale.drain(); }
+  assert.equal(pool.count,0); assert.equal(store.localExecution().owner,"none");
+  assert.equal(store.localExecution().target,"native");
+  store.close(); store=new Store(path); pool=new LegacyStockfish(true,store);
+  assert.equal(pool.launch(),undefined);
+  assert.equal((await transfer("native")).owner,"native");
+  assert.equal(pool.launch(),undefined);
+  // Persisted native owner survives director restart. A stale transition cannot supersede it.
+  store.close(); store=new Store(path); pool=new LegacyStockfish(true,store);
+  assert.equal(pool.launch(),undefined);
+  await assert.rejects(transferLocal(store,pool,connection,0,"legacy",AbortSignal.timeout(3000)),/STALE_LOCAL_TRANSFER/);
+  assert.equal((await transfer("legacy")).owner,"legacy");
+  const resumed=pool.launch()!; await once(resumed,"message"); await pool.drain();
+  await transfer("native");
+  await reboot(); connection.endpoints=["https://127.0.0.1:"+await port()];
+  assert.equal((await transfer("legacy")).owner,"legacy");
+  assert.notEqual(store.localExecution().boot,cap.workerBootId);
+});
+
+test("chessctl rehearses and reverses a local owner transfer through the live director API", {
+  skip: !process.env.ANALYSIS_TEST_CHESSCTL, timeout:30000
+}, async t=>{
+  const {createBroadcastServer}=await import("../src/server/http.js");
+  const {promisify}=await import("node:util");
+  const {execFile}=await import("node:child_process");
+  const {dir,port,config,call}=await worker(t,"local");
+  const cap=(await call("/v1/capabilities")).data;
+  const app=createBroadcastServer({dbPath:join(dir,"director.db"),publicDir:dir,autoSelectGame:false,
+    localRehearsal:{version:1,coordinatorId:"prod",workerId:cap.workerId,journalId:cap.journalId,
+      analysisProfileId:cap.analysisProfileId,endpoints:["https://127.0.0.1:"+await port()],
+      ca:config.ca,key:join(dir,"director.key"),cert:join(dir,"director.crt")}});
+  app.server.listen(0,"127.0.0.1"); await once(app.server,"listening");
+  t.after(()=>app.close());
+  const base="http://127.0.0.1:"+(app.server.address() as AddressInfo).port;
+  const env={...process.env,CHESS_DIRECTOR_BASE_URL:base,HOME:dir};
+  const cli=async (...args:string[])=>JSON.parse((await promisify(execFile)("python3",[
+    process.env.ANALYSIS_TEST_CHESSCTL!,"analysis",...args],{env})).stdout);
+  assert.equal((await cli("owner")).owner,"legacy");
+  assert.equal((await cli("transfer","native","--expected-revision","0")).revision,2);
+  await assert.rejects(cli("transfer","legacy","--expected-revision","0"));
+  assert.equal((await (await fetch(base+"/api/operator/analysis")).json()).localExecutionOwner,"native");
+  // Exercise rollback with a real warm process, not merely a released lease or an empty service.
+  const identity={protocolVersion:1,coordinatorId:"prod",journalId:cap.journalId,incarnationId:"rehearsal-demand-owner"};
+  const lease=(await call("/v1/leases","POST",identity)).data;
+  const guard={...identity,leaseId:lease.leaseId,fence:lease.fence};
+  assert.equal((await call("/v1/slots/local/arm","POST",{...guard,workerBootId:cap.workerBootId,
+    expectedDemandSetRevision:lease.revision})).status,200);
+  const history={variant:"standard",history:"full",startFen:DEFAULT_POSITION,movesUci:["e2e4"]} as const;
+  const {fen,positionKey}=position(history);
+  assert.equal((await call("/v1/slots/local/demands","PUT",{...guard,commandId:"live",expectedDemandSetRevision:lease.revision,
+    desired:{state:"running",workerBootId:cap.workerBootId,demandSetRevision:String(BigInt(lease.revision)+1n),
+      schedulingPolicy:"v1",resourceProfileId:cap.analysisProfileId,demands:[
+        {id:"alternatives",gameIdentity:"round",selectionEpoch:1,authorityRootId:1,mainlineRevision:1,
+          purpose:"live-alternatives",priority:"live-alternatives",multiPv:2,position:{...history,fen,positionKey},budget:{kind:"infinite"}}]}})).status,200);
+  let phase;
+  for(let i=0;i<100;i++){phase=(await call("/v1/status")).data.actual.phase;if(phase==="searching")break;await sleep(25);}
+  assert.equal(phase,"searching");
+  await assert.rejects(cli("transfer","legacy","--expected-revision","2")); // the active lease prevents rollback
+  assert.deepEqual(await cli("owner"),{state:"confirmed",owner:"none",target:"legacy",revision:3,rehearsalConfigured:true});
+  assert.equal((await call("/v1/leases/"+lease.leaseId,"DELETE",guard)).status,200);
+  assert.equal((await cli("transfer","legacy","--expected-revision","3")).owner,"legacy");
+  const after=(await call("/v1/status")).data;
+  assert.equal(after.localParked,true); assert.equal(after.actual.phase,"off"); assert.equal(after.owner,undefined);
 });

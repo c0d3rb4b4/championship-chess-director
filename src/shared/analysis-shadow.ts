@@ -11,6 +11,6 @@ export interface ShadowReport {
   enabled: boolean;
   revision: number;
   publication: "shadow";
-  localExecutionOwner: "legacy";
+  localExecutionOwner: "legacy" | "native" | "none";
   deep: ShadowStatus;
 }

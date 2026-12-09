@@ -129,6 +129,7 @@ for (const point of ["reserved", "computing"] as const) {
       const db = new JournalDb(process.argv[1], "broadcast", "first");
       const identity = {coordinatorId:"owner", incarnationId:"one", journalId:db.journalId};
       const guard = db.mutate({op:"acquire",identity},5).status.lease;
+      db.mutate({op:"arm",guard,expectedRevision:"0"},5);
       db.mutate({op:"demands",guard,commandId:"set",expectedRevision:"0",revision:"1",desired:{state:"running",demands:[{jobId:"job"}]}},6);
       db.dispatch({dispatchId:"D",jobId:"job",multiPv:2,finite:true,fence:guard.fence,demandSetRevision:"1",demandIds:["batch"]},7);
       if (process.argv[2] === "computing") {
@@ -153,11 +154,13 @@ for (const point of ["reserved", "computing"] as const) {
       assert.equal(gap?.event.dispatchId, "D");
       const identity={coordinatorId:"owner", incarnationId:"two", journalId:db.journalId};
       const guard=db.mutate({op:"acquire",identity},1).status.lease!;
-      const reconciled=db.mutate({op:"demands",guard,commandId:"again",expectedRevision:"1",revision:"2",
-        desired:{state:"running",demands:[{jobId:"job"}]}},2);
-      assert.equal(reconciled.recovered?.job.done, "incomplete");
-      assert.throws(()=>db.dispatch({dispatchId:"new",jobId:"job",multiPv:2,finite:true,fence:guard.fence,
-        demandSetRevision:"2",demandIds:["batch"]},3),/JOB_FINISHED/);
+      assert.equal(db.control.status().localOrphanUnverified,true);
+      assert.throws(()=>db.mutate({op:"demands",guard,commandId:"again",expectedRevision:"1",revision:"2",
+        desired:{state:"running",demands:[{jobId:"job"}]}},2),/LOCAL_ORPHAN_UNVERIFIED/);
+      assert.throws(()=>db.mutate({op:"arm",guard,expectedRevision:"1"},2),/LOCAL_ORPHAN_UNVERIFIED/);
+      assert.throws(()=>db.mutate({op:"park",guard,expectedRevision:"1"},2),/LOCAL_ORPHAN_UNVERIFIED/);
+      assert.equal(db.local.load(["job"]).job.done,"incomplete");
+
     } finally { db.close(); }
   });
 }

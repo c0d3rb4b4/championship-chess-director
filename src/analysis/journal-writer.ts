@@ -13,7 +13,7 @@ port.on("message", request => {
       case "dispatch": db.dispatch(request.dispatch, performance.now()); result = { ...db.bounds(), storage: db.storage() }; break;
       case "control": result = db.control.status(); break;
       case "mutate": result = { ...db.mutate(request.mutation, performance.now()), bounds: { ...db.bounds(), storage: db.storage() } }; break;
-      case "close": db.close(); break;
+      case "close": db.close(request.clean); break;
       default: throw Error("Unknown journal operation");
     }
     port.postMessage({ id: request.id, result });

@@ -13,6 +13,7 @@ function linePositions(fen: string, moves: string[]): string[] {
 
 /** A quick pass gives every visible move a score before any one deep search can monopolise the worker. */
 export class VariationScores {
+  constructor(private readonly pool = legacyStockfish) {}
   private scope?: string;
   private worker?: ChildProcess;
   private ready = false;
@@ -72,7 +73,7 @@ export class VariationScores {
     }
     if (!fen) return;
     if (!this.worker) {
-      const worker = legacyStockfish.launch();
+      const worker = this.pool.launch();
       if (!worker) return;
       this.worker = worker;
       const failed = () => {

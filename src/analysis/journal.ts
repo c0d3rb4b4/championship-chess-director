@@ -104,14 +104,14 @@ export class WorkerJournal {
   control() { return this.rpc<ControlStatus>({ op: "control" }); }
   async mutate(mutation: Mutation) {
     try {
-      if (mutation.op === "demands") await this.drain();
+      if (mutation.op === "demands" || mutation.op === "park") await this.drain();
       const reply = await this.rpc<ControlReply & { bounds: Committed }>({ op: "mutate", mutation });
       this.commit(reply.bounds);
       return reply;
     }
     catch (error) {
       if (!["HISTORY_GAP", "LEASE_BUSY", "STALE_FENCE", "INVALID_ACK", "COMMAND_CONFLICT", "REVISION_CONFLICT",
-          "Invalid counter", "Journal busy"].includes((error as Error).message)) this.fail(error as Error);
+          "LOCAL_ORPHAN_UNVERIFIED", "ALLOCATION_BUSY", "ALLOCATION_PARKED", "Invalid counter", "Journal busy"].includes((error as Error).message)) this.fail(error as Error);
       throw error;
     }
   }
@@ -124,9 +124,9 @@ export class WorkerJournal {
     if (this.closing) return Promise.reject(Error("Journal closed"));
     return this.rpc<Page>({ op: "page", journalId, after, limit });
   }
-  async close() {
+  async close(clean = true) {
     this.closing = true;
-    try { await this.drain(); await this.rpc({ op: "close" }); }
+    try { await this.drain(); await this.rpc({ op: "close", clean }); }
     finally { await this.worker.terminate(); }
   }
 }

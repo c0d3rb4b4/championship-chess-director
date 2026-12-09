@@ -129,10 +129,10 @@ export async function startWorkerService(config: WorkerConfig) {
     const identityStatus = { protocolVersion: 1, workerId: config.workerId, workerBootId: journal.bootId, journalId: journal.status.journalId };
     if (method === "GET") {
       if (path === "/v1/health") return json(res, 200, identityStatus);
-      if (path === "/v1/status") return json(res, 200, { ...identityStatus, ...publicLease(control), actual: actor.status, ...(local && {queue: local.status}),
+      if (path === "/v1/status") return json(res, 200, { ...identityStatus, ...publicLease(control), actual: actor.status, ...(local && {queue: local.status, localParked: control.localParked, localOrphanUnverified: control.localOrphanUnverified}),
         desired: control.desired, recording: journal.status, listeners: Object.fromEntries(bound), inhibited, desiredRevision: control.revision });
       if (path === "/v1/capabilities") return json(res, 200, { ...identityStatus, role: node.role, profile: node,
-        analysisProfileId: profileId(node, 1, { kind: "infinite" }), queue: !!local, ...(local && {schedulingPolicy: "v1", maxDemands: 64}), discovered: actor.capabilities });
+        analysisProfileId: profileId(node, 1, { kind: "infinite" }), queue: !!local, ...(local && {allocationBarrier: 1, schedulingPolicy: "v1", maxDemands: 64}), discovered: actor.capabilities });
       if (path === "/v1/history" || path === "/v1/events") {
         const generation = id(url.searchParams.get("journalId")), after = counter(url.searchParams.get("after") ?? "0");
         if (path.endsWith("/events")) return events(res, generation, after);
@@ -156,6 +156,15 @@ export async function startWorkerService(config: WorkerConfig) {
       if (g.leaseId !== lease[1]) throw Error("STALE_FENCE");
       await apply({ op: lease[2] ? "renew" : "release", guard: g });
       if (!lease[2] && !closing) actor.request("paused");
+    } else if (local && method === "POST" && ["/v1/slots/local/park", "/v1/slots/local/arm"].includes(path)) {
+      const b = object(data, [...guardFields, "workerBootId", "expectedDemandSetRevision"]);
+      const g = guard(b, coordinator);
+      if (b.workerBootId !== journal.bootId) throw Error("STALE_BOOT");
+      const park = path.endsWith("/park");
+      const revision = counter(b.expectedDemandSetRevision as string);
+      if (park && !local.allocationReleased) throw Error("ALLOCATION_BUSY");
+      const {status} = await apply({op: park ? "park" : "arm", guard: g, expectedRevision: revision});
+      return json(res, 200, {...identityStatus, fence: status.fence, revision: status.revision, localParked: status.localParked});
     } else if (method === "POST" && path === "/v1/acks") {
       const b = object(data, [...guardFields, "through"]);
       await apply({ op: "ack", guard: guard(b, coordinator), through: counter(b.through as string) });
@@ -198,7 +207,7 @@ export async function startWorkerService(config: WorkerConfig) {
         if (res.headersSent) { res.end("event: gap\ndata: {}\n\n"); return; }
         const code = e.message;
         const status = code === "FORBIDDEN" ? 403 : code === "NOT_FOUND" ? 404 : code === "BODY_TOO_LARGE" ? 413 :
-          ["REVISION_CONFLICT", "COMMAND_CONFLICT", "LEASE_BUSY", "STALE_FENCE", "HISTORY_GAP", "INVALID_ACK"].includes(code) ? 409 :
+          ["REVISION_CONFLICT", "COMMAND_CONFLICT", "LEASE_BUSY", "STALE_FENCE", "HISTORY_GAP", "INVALID_ACK", "ALLOCATION_BUSY", "ALLOCATION_PARKED", "STALE_BOOT", "LOCAL_ORPHAN_UNVERIFIED"].includes(code) ? 409 :
           ["BUSY", "Journal busy", "RECORDING_FAILED"].includes(code) ? 503 : 400;
         json(res, status, { error: /^[A-Z_]+$/.test(code) ? code : "INVALID_REQUEST" });
       });
@@ -220,6 +229,10 @@ export async function startWorkerService(config: WorkerConfig) {
     clearInterval(timer);
     for (const res of readers) res.end();
     for (const l of listeners) { l.stop(); l.server.close(); }
-    try { if (local) await local.close(); else await actor.close(); } finally { await journal.close(); }
+    let clean = false;
+    try {
+      if (local) await local.close(); else await actor.close();
+      clean = true;
+    } finally { await journal.close(clean); }
   } };
 }

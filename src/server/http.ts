@@ -7,6 +7,8 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Broadcast, CommandError, type BroadcastOptions } from "./broadcast.js";
 import { readMusicFolder, serveMusicTrack } from "./music-folder.js";
+import { transferLocal } from "./local-transfer.js";
+import type { LocalConnection } from "../analysis/director/worker-client.js";
 import { MusicRelay } from "./music-relay.js";
 import { Store } from "./store.js";
 import type { Command } from "../shared/types.js";
@@ -19,6 +21,7 @@ const commands: Command[] = [
 ];
 export function createBroadcastServer(options: {
   dbPath: string;
+  localRehearsal?: LocalConnection;
   publicDir: string;
   musicDir?: string;
   dockerGateway?: string;
@@ -32,6 +35,8 @@ export function createBroadcastServer(options: {
     });
   }
   const store = new Store(options.dbPath);
+  const shutdown = new AbortController();
+  let transfer: ReturnType<typeof transferLocal> | undefined;
   const clients = new Set<ServerResponse>();
   const music = new MusicRelay(frame => writeToViewers(`event: music\ndata: ${JSON.stringify(frame)}\n\n`));
   let output: Broadcast;
@@ -105,6 +110,10 @@ export function createBroadcastServer(options: {
         else json(res, 404, { error: "Track not found" });
         return;
       }
+      if (req.method === "GET" && path === "/api/operator/analysis/local-owner") {
+        const {owner,target,revision} = store.localExecution();
+        json(res,200,{version:1,owner,target,revision,rehearsalConfigured:!!options.localRehearsal}); return;
+      }
       if (req.method === "GET" && path === "/api/operator/analysis") {
         json(res, 200, output.shadowReport());
         return;
@@ -129,7 +138,7 @@ export function createBroadcastServer(options: {
         res.on("close", () => clients.delete(res));
         return;
       }
-      if (req.method === "POST" && (path === "/api/operator/command" || path === "/api/operator/music" || path === "/api/operator/analysis/doctor")) {
+      if (req.method === "POST" && (path === "/api/operator/command" || path === "/api/operator/music" || path === "/api/operator/analysis/doctor" || path === "/api/operator/analysis/local-owner")) {
         const origin = req.headers.origin;
         if (
           (origin && origin !== `http://${req.headers.host}`) ||
@@ -155,6 +164,27 @@ export function createBroadcastServer(options: {
         } catch {
           json(res, 400, { error: "Invalid JSON command" });
           return;
+        }
+        if (path === "/api/operator/analysis/local-owner") {
+          if (!options.localRehearsal) {json(res,409,{error:"NO_LOCAL_REHEARSAL_INSTALLATION"}); return;}
+          const b = parsed as {target?: unknown; expectedRevision?: number} | null;
+          if (!b || Object.keys(b).some(k => !["target","expectedRevision"].includes(k)) ||
+              !Number.isSafeInteger(b.expectedRevision) || b.expectedRevision! < 0 ||
+              (b.target !== "native" && b.target !== "none" && b.target !== "legacy")) {
+            json(res,400,{error:"INVALID_TRANSFER"}); return;
+          }
+          if (transfer) {json(res,409,{error:"LOCAL_TRANSFER_BUSY"}); return;}
+          try {
+            transfer = transferLocal(store,output.legacy,options.localRehearsal,b.expectedRevision!,b.target,
+              AbortSignal.any([shutdown.signal,AbortSignal.timeout(18000)]));
+            const {owner,target,revision} = await transfer;
+            json(res,200,{version:1,owner,target,revision}); return;
+          } catch (e) {
+            const message = e instanceof Error ? e.message : "";
+            json(res,409,{error:["STALE_LOCAL_TRANSFER","STALE_LOCAL_ALLOCATION","LOCAL_ORPHAN_UNVERIFIED","LOCAL_WORKER_IDENTITY","LEASE_BUSY",
+              "STALE_FENCE","ALLOCATION_BUSY","RECORDING_FAILED"].includes(message) ? message : "LOCAL_TRANSFER_UNCONFIRMED"});
+            return;
+          } finally { transfer = undefined; }
         }
         if (path === "/api/operator/analysis/doctor") {
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.keys(parsed).length) {
@@ -264,6 +294,8 @@ export function createBroadcastServer(options: {
       return output.current;
     },
     close: async () => {
+      shutdown.abort();
+      await transfer?.catch(()=>{});
       clearInterval(interval);
       output.stop();
       for (const client of clients) client.end();

@@ -50,9 +50,9 @@ export async function cloudStockfish(fen: string, request: typeof fetch, signal:
     candidates: rows.filter(row => row !== undefined) };
 }
 
-export function localStockfish(game: Game, signal: AbortSignal, settings = defaultStockfish): Promise<LiveAnalysis | undefined> {
+export function localStockfish(game: Game, signal: AbortSignal, settings = defaultStockfish, pool = legacyStockfish): Promise<LiveAnalysis | undefined> {
   if (signal.aborted) return Promise.resolve(undefined);
-  const admitted = legacyStockfish.launch();
+  const admitted = pool.launch();
   if (!admitted) return Promise.resolve(undefined);
   const worker = admitted;
   return new Promise(resolveJob => {

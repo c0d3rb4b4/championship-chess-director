@@ -13,6 +13,8 @@ import {
   type MusicTuning, type MusicVisualization, type ProgrammeTheme, type PulsePalette, type PulsePhaseAnchor,
 } from "../shared/themes.js";
 
+export type ExecutionOwner = "legacy" | "native" | "none";
+
 export interface Selection {
   mode: "real" | "demo";
   gameId: string | null;
@@ -60,13 +62,25 @@ export class Store {
     }
     return statement;
   }
-  constructor(path: string) {
+  constructor(readonly path: string) {
     this.db = new DatabaseSync(path);
     try {
       this.db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL");
       this.transaction(() => {
         const version = this.statement("PRAGMA user_version").get()!.user_version;
-        if (version === 3) return;
+        if (version === 4) return;
+        const migrateOwner = () => this.db.exec(`
+          CREATE TABLE local_execution (
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL,
+            owner TEXT NOT NULL CHECK(owner IN ('legacy','native','none')),
+            worker TEXT, journal TEXT, boot TEXT,
+            target TEXT CHECK(target IN ('legacy','native','none')),
+            CHECK(target IS NULL OR owner='none')
+          );
+          INSERT INTO local_execution VALUES (1,0,'legacy',NULL,NULL,NULL,NULL);
+          PRAGMA user_version=4;
+        `);
+        if (version === 3) { migrateOwner(); return; }
         if (version === 0) {
           // Version zero is either a fresh install or the original rehearsal-only database.
           this.db.exec(`
@@ -107,6 +121,7 @@ export class Store {
           CREATE INDEX schedule_game ON schedule_updates(game, id);
           PRAGMA user_version = 3;
         `);
+        migrateOwner();
       });
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS recap_rounds (
@@ -400,6 +415,25 @@ export class Store {
 
   saveProfile(profile: LiveDirector["state"]["profile"]) {
     this.statement("INSERT OR REPLACE INTO cadence_profile VALUES (1,?)").run(JSON.stringify(profile));
+  }
+
+  localExecution() {
+    const row = this.statement("SELECT revision,owner,target,worker,journal,boot FROM local_execution WHERE singleton=1").get()!;
+    return {revision: Number(row.revision), owner: row.owner as ExecutionOwner, worker: row.worker as string | null, journal: row.journal as string | null, boot: row.boot as string | null, target: row.target as ExecutionOwner | null};
+  }
+  beginLocalTransfer(revision: number, target: ExecutionOwner, worker: string, journal: string) {
+    if (!this.statement("UPDATE local_execution SET owner='none',target=?,worker=?,journal=?,revision=revision+1 WHERE singleton=1 AND revision=? AND (worker IS NULL OR (worker=? AND journal=?))")
+        .run(target, worker, journal, revision, worker, journal).changes) throw Error("STALE_LOCAL_TRANSFER");
+    return this.localExecution();
+  }
+  bindLocalBoot(revision: number, boot: string) {
+    if (!this.statement("UPDATE local_execution SET boot=? WHERE singleton=1 AND revision=? AND target IS NOT NULL")
+        .run(boot, revision).changes) throw Error("LOCAL_BOOT_UNVERIFIED");
+  }
+  finishLocalTransfer(revision: number, target: ExecutionOwner) {
+    if (!this.statement("UPDATE local_execution SET owner=target,target=NULL,revision=revision+1 WHERE singleton=1 AND revision=? AND target=?")
+        .run(revision, target).changes) throw Error("STALE_LOCAL_TRANSFER");
+    return this.localExecution();
   }
 
   shadowEnabled() { return this.statement("SELECT shadow FROM analysis_settings WHERE id=1").get()?.shadow === 1; }
