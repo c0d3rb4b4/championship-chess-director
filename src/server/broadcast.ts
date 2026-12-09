@@ -572,7 +572,7 @@ export class Broadcast {
   }
 
   setStockfish(id: string, epoch: number, value: unknown) {
-    if (!isStockfishSettings(value)) throw new CommandError(400, "Use depth 6-32 and 1-60 seconds per position");
+    if (!isStockfishSettings(value)) throw new CommandError(400, "Use depth 6–32 and 1–60 seconds per position");
     const settings = { depth: value.depth, seconds: value.seconds };
     const request = JSON.stringify({ command: "set-stockfish", value: settings });
     const prior = this.store.directionCommand(id);
