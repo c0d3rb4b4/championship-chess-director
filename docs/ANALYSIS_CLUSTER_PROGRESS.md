@@ -1,12 +1,12 @@
 # Native Stockfish implementation progress
 
-**Updated 9 December 2026.** The director can record the deep worker in shadow, transfer the local allocation in an off-air rehearsal, and feed one native queue from shared programme needs. Legacy remains the installation default. Native demand admission is separately opt-in. Native results are not published to either programme orientation. Neither PR has merged and neither Mac has been deployed or commissioned.
+**Updated 9 December 2026.** The director can record both worker journals in one shadow archive, transfer the local allocation in an off-air rehearsal, and feed one native queue from shared programme needs. Legacy remains the installation default. Native demand admission is separately opt-in. Native results are not published to either programme orientation. Neither PR has merged and neither Mac has been deployed or commissioned.
 
 ## Continuation point
 
 | Repository | Baseline, branch and tested implementation |
 | --- | --- |
-| Director | Main `0b8cfc03a620ffb00e81e0bfad5439fd6efaedab`. Continue [draft PR #49](https://github.com/c0d3rb4b4/championship-chess-director/pull/49), `feat/native-analysis-worker`. Resumed `7f52c2d`. Tested through `74c4d453f16a83f7e44a4e95868796736e217d57` (Git tree `04058e32ba8f94389bcf22e8238d1b68f01a0bd1`). |
+| Director | Main `0b8cfc03a620ffb00e81e0bfad5439fd6efaedab`. Continue [draft PR #49](https://github.com/c0d3rb4b4/championship-chess-director/pull/49), `feat/native-analysis-worker`. Resumed `ff0fb2e`. Verified `5684fd24c34cc54785b1704729d18cb2a013d4e0` (Git tree `78d53d25f70b10b0120ce5ea70505a2e1b003f94`). |
 | Streamer | Main `9624f537397fec7cf6ccf89af0c788bd2db0f9e6`. Continue [draft PR #11](https://github.com/c0d3rb4b4/chess-stream/pull/11), `feat/analysis-shadow-diagnostics`. Resumed `e53dbd2`. Tested `f2bff3644fcdffb220880375eea65ec8a85f0fc3` (tree `2573d50bdebb9249ace883b0f3af5c29f77f1bc7`). [Streamer progress](https://github.com/c0d3rb4b4/chess-stream/blob/feat/analysis-shadow-diagnostics/docs/ANALYSIS_CLUSTER_PROGRESS.md). |
 
 Merge the director API first. An older director reports diagnostics unsupported. Recheck both PR heads, reviews and checks before continuing. No unresolved review threads were found in either PR. Progress-only commits may follow the tested code revisions.
@@ -26,7 +26,7 @@ The [design](ANALYSIS_CLUSTER_DESIGN.md) governs implementation. This branch cor
 | C1 — deep worker control | Implemented mTLS, certificate role mapping, bounded requests, explicit listeners, leases, fences, idempotent deep assignments, TTL/grace, desired/actual status and fenced ACKs. | Ephemeral TLS identities over loopback, competing/stale owners, rebind without restart, reboot, changed boot/fence and persisted revision tested. |
 | C2 — worker journal and replay | Implemented dedicated SQLite writer, WAL/FULL, stable generation and decimal sequence, bounded history, SSE tail, ACK watermark, exclusive journal lock, storage/backlog inhibition and interrupted-search/gap records. | Killed a writer process after commit and before ACK. Recovered the same event identity and recorded gaps. Tested cursor ordering across 9→10, missing sequence, quota failure, and a commit after SSE attachment. |
 | C3 — local API and remaining recovery | Local mTLS demands endpoint implemented for the fixed installation profile. Fenced path reconciliation implemented for the deep role. Retention/archive, restore-generation tooling and multiple approved runtime resource profiles remain. | Both worker roles exercised with native Stockfish over loopback. Physical path tests pending. |
-| D1 — director ingest and projection | **Partial.** Validated raw-root shadow coordinator, separate durable analysis DB/cursor, first receipt, operator diagnostics and persisted shadow controls implemented. Transactional projection outbox, provider selection and on-air root/delay/HOLD projection pending. | Two-route TLS reattachment retained search/generation. Fresh authority, corrections, duplicate receipt, gap resnapshot, pressure and operator-control tests passed. No live publication was enabled. |
+| D1 — director ingest and projection | **Partial.** Validated raw-root shadow coordinator, one durable analysis writer for both worker journals, independent contiguous cursors, revision-specific local dispatch membership, first receipt, operator diagnostics and persisted shadow controls implemented. Transactional projection outbox, provider selection and on-air root/delay/HOLD projection pending. | Two-route TLS reattachment retained search/generation. Fresh authority, corrections, duplicate receipt, gap resnapshot, pressure and operator-control tests passed. No live publication was enabled. |
 | E1 / F1 — management and telemetry | **Partial.** Streamer status, runtime doctor, owner inspection, revisioned rehearsal transfer and read-only Broadcast Control panel implemented. Installation, maintenance, release inventory and streaming telemetry pending. | Actual CLI → director → mTLS worker test, stalled probe during an emergency stop, browser regression and desktop/mobile captures passed. Host commissioning remains outstanding. |
 | G1 — commissioning | Pending separately authorized physical work. | No physical validation, deployment, performance result or ownership transfer on either Mac. |
 
@@ -62,7 +62,7 @@ Linux x86-64, Node 24.22.3, streamer `9f1623a`. Final Node verification covers t
 
 [Current director checks](https://github.com/c0d3rb4b4/championship-chess-director/pull/49/checks) · [Current streamer checks](https://github.com/c0d3rb4b4/chess-stream/pull/11/checks). Mocked or loopback evidence does not establish Mac performance, real network topology or deployment readiness.
 
-## Latest implementation and verification
+## Previous ownership implementation and verification
 
 - `src/server/local-transfer.ts`, `legacy-stockfish.ts`, `store.ts`, `scripts/variation-scores.cjs` and the worker control/journal code persist transfer intent, drain both allocation types and leave the owner at none on ambiguous release. State and lock files belong to the same installation. Worker boot checks and a new lease fence protect re-entry.
 - `src/server/broadcast.ts`, `game-feed.ts`, `local-analysis.ts` and `src/analysis/director/local-{needs,thread}.ts` build the local demand set independently of viewer reads. The worker thread reconstructs full histories, checks scene frames, limits prefetch and renews its lease. The worker records observations even though the director does not publish them. No change to stream lifecycle or scoring datasets.
@@ -72,11 +72,31 @@ Linux x86-64, Node 24.22.3, streamer `9f1623a`. Final Node verification covers t
 - `PLAYWRIGHT_BROWSERS_PATH=/workspace/scratch/e11566ce96ef/test-browsers npm run test:e2e` and `npm run test:endurance`: 60 browser tests passed (4.8 minutes). The accelerated eight-hour run restarted once, reported zero worst scheduling drift and reproduced its digest. The native Linux probe at the ownership implementation used the previously pinned binary and returned 20 legal PV lines, nine coherent sets and 20,021 nodes. No new UI was introduced. No physical path, ARM64 transcript, on-air performance or production service was tested.
 - On the streamer, `python3 -m unittest discover -v` passed 24, `node --test tests/programme-audio.test.cjs` passed four, and `NODE_PATH=$PWD/../director/node_modules PLAYWRIGHT_BROWSERS_PATH=/workspace/scratch/e11566ce96ef/test-browsers node --test tests/control-browser.test.cjs` passed. Python compilation and shell syntax checks passed. Hosted macOS audio/dashboard and ARM container preview passed on the streamer implementation.
 
+## Central recording verification, 9 December 2026
+
+Continued the existing draft with no review threads. `src/analysis/director/local-recorder.ts` tails local replay/SSE on the existing shadow archive thread. The local demand coordinator alone sends fenced ACKs. The recorder checks the configured identity, profile, boot, recording health and contiguous cursor. An idle/parked worker can be ingested without taking a lease. Operator diagnostics expose a separate local recording state. `archive.localLineage` looks up dispatch origin and subscriptions at an explicit revision. The production defaults, broadcast feed, engine budgets and streamer interface remain unchanged. See [configuration and limits](ANALYSIS_LOCAL_QUEUE.md). This run adds indexes compatible with archive schema 1. No design change.
+
+Verified published implementation `5684fd2` (identical tree to the tested local commit). Linux x86-64, Node 24.22.3, companion CLI from streamer `d754f29`.
+
+```sh
+export ANALYSIS_TEST_CHESSCTL="$PWD/../chess-stream/chessctl"
+export ANALYSIS_TEST_STOCKFISH=/workspace/scratch/e11566ce96ef/engine/root/usr/games/stockfish
+export ANALYSIS_TEST_ENGINE_NAME='Stockfish 15.1'
+npm ci
+npm run check && npm run build && npm run build:analysis-worker
+node --import tsx --test tests/native-*.test.ts tests/game-feed.test.ts tests/director.test.ts
+node dist/analysis-worker.mjs probe "$ANALYSIS_TEST_STOCKFISH" "$(sha256sum "$ANALYSIS_TEST_STOCKFISH" | cut -d' ' -f1)" 'Stockfish 15.1'
+```
+
+Both builds and typecheck passed. All 48 focused tests passed with zero skipped. The simultaneous TLS workers produced two independent archive cursors. Tests inspected the committed rows, checked ACK against the durable watermark, recovered original dispatch membership after detachment, and blocked a receiver restored behind its ACK. The Linux probe recorded 20 legal PV lines, nine coherent sets and 20,021 nodes. These numbers are fixture verification only.
+
+Full local `npm test` was stopped by automatic approval review on an unexpected connection to `dock2.csslab.ca`, including an attempt with a Node loopback guard. No full local pass is claimed for this revision. See [hosted CI](https://github.com/c0d3rb4b4/championship-chess-director/pull/49/checks). No local browser or endurance rerun this time. No UI changed. No physical commissioning, deployment or on-air cutover took place.
+
 ## Decisions and next actions
 
 Section 8 now distinguishes releasing a lease from releasing the native allocation. A paused engine can still hold its hash. The local worker therefore advertises a boot- and revision-fenced park/arm handshake. Worker journal schema 3 and broadcast DB schema 4 reject incompatible readers. Stage upgrades off air using consistent backups. A previously armed worker that exits uncleanly cannot certify that an old native process has exited. The durable orphan latch blocks execution and rollback until a trusted repair procedure exists. Do not reset it by deleting state. Initial upgrades must reap any legacy children launched by older binaries.
 
-1. **D1/B3 result delivery is next.** Start in `src/analysis/director/archive.ts`, `local-thread.ts` and `src/server/store.ts`. Share a central analysis writer between local and deep streams. Consume the local journal via authenticated SSE/replay, commit each event with first receipt/cursor before ACK, and reconstruct dispatch/subscription binding across revisions. The local demand thread currently sends no ACKs. Test receiver rollback, duplicates, gaps and detached subscribers with both workers active.
+1. **D1/B3 projection is next.** Both streams reach the central archive. Start in `src/analysis/director/archive.ts` and `src/server/store.ts`. Use the exact event, segment profile, full-history key and revision-specific membership to enqueue a projection bound to the released authority. In the broadcast database transact the deduplication key with the accepted feed event. Record superseded items and test crash between broadcaster commit and outbox ACK. Historical membership can include expired demands and is never sufficient authorization for a current programme read.
 2. **Connect immediate reads.** Use exact eligible cached results for each candidate, frozen frame and replay ply, retain the existing archive-first replay lookup, and implement native live fallback selection. Preserve provider, position, profile, bounds and history identity. A queue switch must preserve an eligible result. Exercise game end, transposition, HOLD and a corrected suffix at nonzero delay before enabling audience output.
 3. **D1 publication.** Add transactional outbox and broadcaster deduplication. Apply first receipt, session delay/HOLD/refill, exact released binding and correction validity before projection. Label actual providers and keep deep/MultiPV sibling scores, published Lichess grades, Sesse history and complete-coverage only-move validation separate. Test crashes in either database and both programme orientations before enabling a publication choice.
 4. **C3/E1/F1.** Complete ACK-aware retention/export and restore-generation repair, node-level inhibit, process identity/orphan validation, versioned release inventory and independent launchd maintenance. Keep ordinary streaming commands unchanged. Implement structured capture metrics before any automatic protection.
@@ -91,3 +111,4 @@ Section 8 now distinguishes releasing a lease from releasing the native allocati
 | 9 Dec 2026 | `0677381` → `159c1ef` | Reconciled both mains, draft and reviews. Implemented and verified durable local demand control and crash accounting. |
 | 9 Dec 2026 | `10c69c2` → `b8a2fc9`, streamer `9f1623a` | Implemented deep shadow recording/diagnostics and dependent streamer PR #11. Verified identity-preserving failover, corrected roots, restore gaps, real CLI/engine and browser controls. |
 | 9 Dec 2026 | `7f52c2d` → `74c4d453f16a83f7e44a4e95868796736e217d57`, streamer `f2bff36` | Added persisted/reversible ownership, process-lifetime guards, typed CLI and shadow demand admission from programme state. Both existing draft PRs continued. Next is durable local result ingest and delay-safe projection. |
+| 9 Dec 2026 | `ff0fb2e` → `5684fd2`, streamer CLI `d754f29` | Recorded both worker journals centrally, verified leased local ACKs and revision-specific dispatch membership. Next is the projection outbox and broadcaster deduplication. |
