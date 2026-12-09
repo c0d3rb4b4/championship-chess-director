@@ -24,3 +24,7 @@ await copyFile("src/client/index.html", "dist/public/index.html");
 await copyFile("src/client/music-clock.js", "dist/public/music-clock.js");
 await cp("node_modules/flag-icons/flags/4x3", "dist/public/flags", { recursive: true });
 await copyFile("node_modules/flag-icons/LICENSE", "dist/public/flags/LICENSE");
+await build({
+  entryPoints: ["src/analysis/director/shadow-thread.ts"], outfile: "dist/shadow-thread.mjs",
+  bundle: true, platform: "node", target: "node22", format: "esm", packages: "external", sourcemap: true,
+});

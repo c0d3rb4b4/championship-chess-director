@@ -68,7 +68,7 @@ async function worker(t: import("node:test").TestContext, role: "local" | "deep"
     for await (const chunk of res) content += chunk;
     return { status: res.statusCode, data: JSON.parse(content) };
   }
-  return {open, call, config, async reboot() { await service.close(); service = await start(config); }};
+  return {open, call, port, dir, config, async reboot() { await service.close(); service = await start(config); }};
 }
 
 test("deep worker authenticates every route, rebinds clocks, tails committed rows and reboots fenced and idle", { timeout: 30000 }, async t => {
@@ -201,4 +201,97 @@ test("local demand CAS, immutable origins, priority rebind, idle, cache recovery
   assert.equal(events.filter((r: any) => r.event.kind === "start").length, 1);
   const observation = events.find((r: any) => r.eventSeq === view.sample.eventSeq);
   assert.equal(observation.event.demandSetRevision, "1"); assert.equal(observation.event.dispatchId, live.queue.dispatch.dispatchId);
+});
+
+test("director shadow receives and ACKs durable events, adopts the same search over a second TLS path and fences corrections", {timeout:30000}, async t=>{
+  const {createServer,connect} = await import("node:net");
+  const {ShadowAnalysis}=await import("../src/server/shadow-analysis.js");
+  const {DatabaseSync}=await import("node:sqlite");
+  const {dir,port,config,call}=await worker(t,"deep");
+  const cap=(await call("/v1/capabilities")).data;
+  const endpoint="https://127.0.0.1:"+await port();
+  const sockets=new Set<import("node:net").Socket>();
+  const relay=createServer(async input=>{
+    const output=connect(await port(),"127.0.0.1");
+    for (const s of [input,output]) {sockets.add(s);s.on("close",()=>sockets.delete(s)); s.on("error",()=>{input.destroy();output.destroy();});}
+    input.on("close",()=>output.destroy()); output.on("close",()=>input.destroy()); input.pipe(output).pipe(input);
+  });
+  relay.listen(0,"127.0.0.1"); await once(relay,"listening");
+  const drop=()=>{if(relay.listening)relay.close();for(const s of sockets)s.destroy();};
+  const file=join(dir,"shadow.json"), archive=join(dir,"analysis.sqlite");
+  const install={version:1,coordinatorId:"prod",workerId:"compute",journalId:cap.journalId,analysisProfileId:cap.analysisProfileId,
+    ca:config.ca,cert:join(dir,"director.crt"),key:join(dir,"director.key"),archive,
+    endpoints:["https://127.0.0.1:"+(relay.address() as AddressInfo).port,endpoint]};
+  await build({entryPoints:["src/analysis/director/shadow-thread.ts"],bundle:true,platform:"node",format:"esm",
+    outfile:join(dir,"shadow-thread.mjs"),logLevel:"silent"});
+  writeFileSync(file,JSON.stringify(install));
+  const shadow=new ShadowAnalysis(file,pathToFileURL(join(dir,"shadow-thread.mjs")));
+  async function until(pred:(s:any)=>boolean){
+    for(let i=0;i<200;i++){const s=(await call("/v1/status")).data;if(pred(s))return s;await sleep(25);}
+    assert.fail("Shadow did not converge: "+JSON.stringify(shadow.status));
+  }
+  const afterE4=position({startFen:DEFAULT_POSITION,history:"full",variant:"standard",movesUci:["e2e4"]});
+  const raw={identity:"bound game",epoch:3,revision:1,root:10,moves:["e4"],fen:afterE4.fen,startFen:DEFAULT_POSITION,eligible:5000,delayMs:3000};
+  try {
+    const diagnostics=await shadow.doctor() as {routes:Array<{state:string;workerBootId:string}>};
+    assert.deepEqual(diagnostics.routes.map(r=>r.state),["verified","verified"]);
+    assert.equal(diagnostics.routes[0].workerBootId,diagnostics.routes[1].workerBootId);
+    assert.equal((await call("/v1/status")).data.fence,"1");
+    shadow.enable(true);
+    await until(s=>s.owner==="prod" && shadow.status.state==="awaiting-authority");
+    assert.equal((await call("/v1/status")).data.actual.phase,"off");
+    shadow.set(raw);
+    const a=await until(s=>s.actual.progress?.depth>0 && BigInt(s.acknowledged)>0n);
+    const search=a.actual.segment.searchId;
+    shadow.set({...raw,root:11});
+    await until(s=>s.desired.authorityRootId===11);
+    drop();
+    const b=await until(s=>shadow.status.path===1 && shadow.status.state==="recording" && BigInt(s.revision)>2n);
+    assert.equal(b.actual.segment.searchId,search);
+    assert.equal(b.workerBootId,a.workerBootId);
+    assert.equal(b.actual.segment.engineGeneration,a.actual.segment.engineGeneration);
+    const corrected=position({...afterE4,movesUci:["d2d4"]});
+    shadow.set({...raw,root:12,revision:2,fen:corrected.fen,moves:["d4"]});
+    const c=await until(s=>s.actual.segment?.positionKey===corrected.positionKey);
+    assert.notEqual(c.actual.segment.searchId,search);
+    shadow.set("idle"); await until(s=>s.actual.phase==="off");
+    await shadow.close();
+    const db=new DatabaseSync(archive,{readOnly:true});
+    try {
+      assert.ok(Number(db.prepare("SELECT count(*) n FROM observations WHERE search=?").get(search)!.n)>0);
+      assert.equal(db.prepare("SELECT count(*) n FROM bindings").get()!.n,3);
+      assert.equal(db.prepare("SELECT count(*) n FROM gaps").get()!.n,0);
+    } finally {db.close();}
+    writeFileSync(file,JSON.stringify({...install,workerId:"different",endpoints:[endpoint]}));
+    shadow.enable(true);
+    await until(()=>shadow.status.reason==="WORKER_IDENTITY");
+    assert.equal((await call("/v1/status")).data.owner,undefined);
+  } finally {await shadow.close();drop();}
+});
+
+test("streamer CLI doctor uses the actual director API and authenticates to an idle worker", {
+  skip: !process.env.ANALYSIS_TEST_CHESSCTL, timeout:30000
+}, async t=>{
+  const {createBroadcastServer}=await import("../src/server/http.js");
+  const {ShadowAnalysis}=await import("../src/server/shadow-analysis.js");
+  const {promisify}=await import("node:util");
+  const {execFile}=await import("node:child_process");
+  const {dir,port,config,call}=await worker(t,"deep");
+  const cap=(await call("/v1/capabilities")).data;
+  await build({entryPoints:["src/analysis/director/shadow-thread.ts"],bundle:true,platform:"node",format:"esm",outfile:join(dir,"shadow-thread.mjs")});
+  const file=join(dir,"client.json");
+  writeFileSync(file,JSON.stringify({version:1,coordinatorId:"prod",workerId:"compute",journalId:cap.journalId,
+    analysisProfileId:cap.analysisProfileId,ca:config.ca,cert:join(dir,"director.crt"),key:join(dir,"director.key"),
+    archive:join(dir,"archive.sqlite"),endpoints:["https://127.0.0.1:"+await port()]}));
+  const app=createBroadcastServer({dbPath:":memory:",publicDir:dir,autoSelectGame:false,
+    shadow:new ShadowAnalysis(file,pathToFileURL(join(dir,"shadow-thread.mjs")))});
+  try {
+    app.server.listen(0,"127.0.0.1");await once(app.server,"listening");
+    const env={...process.env,CHESS_DIRECTOR_BASE_URL:"http://127.0.0.1:"+(app.server.address() as AddressInfo).port};
+    const result=await promisify(execFile)("python3",[process.env.ANALYSIS_TEST_CHESSCTL!,"analysis","doctor"],{env});
+    const data=JSON.parse(result.stdout);
+    assert.equal(data.verified,true);assert.deepEqual(data.workerChecks,[{route:"preferred",state:"verified"}]);
+    assert.equal(data.director.state,"disabled");assert.equal((await call("/v1/status")).data.actual.phase,"off");
+    assert.equal((await call("/v1/status")).data.owner,undefined);
+  } finally {await app.close();}
 });

@@ -941,3 +941,16 @@ p {
   .comparison-panel:has(.maia-comparison) .paired-engine .wdl-bar { flex-basis: 100%; height: 6px; }
   .programme:has(.maia-comparison):has(.local-score, .critical-ticker:not([hidden])) .lead-continuation { display: none; }
 }
+
+.shadow-panel header { display: grid; gap: .35rem; }
+.shadow-eyebrow { color: var(--quiet); font-size: .72rem; font-weight: 700; letter-spacing: .11em; }
+.shadow-panel p { font-size: .88rem; line-height: 1.45; color: var(--quiet); }
+.shadow-panel dl { display: grid; grid-template-columns: minmax(6.2em,.85fr) minmax(0,1.3fr); gap: .55rem 1rem; margin: 1rem 0; }
+.shadow-panel dt { color: var(--quiet); }
+.shadow-panel dd { margin: 0; overflow-wrap: anywhere; }
+.inspector .shadow-panel { padding: 1rem; background: #1c2024; border: 1px solid #394147; border-radius: .6rem; }
+.inspector .shadow-panel h2 { font-size: 1.08rem; }
+.shadow-panel .shadow-eyebrow { color: #9bc6bd; }
+.shadow-panel dl { grid-template-columns: auto minmax(0,1fr); font-size: .85rem; line-height: 1.45; }
+.shadow-panel dd { text-align: right; }
+.shadow-panel dt, .shadow-panel dd { border-bottom: 1px solid #343b40; padding-bottom: .42rem; }

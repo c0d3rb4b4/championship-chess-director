@@ -1,0 +1,110 @@
+import { Worker } from "node:worker_threads";
+import type { ShadowStatus } from "../shared/analysis-shadow.js";
+import type { RawTarget } from "../analysis/director/shadow.js";
+
+// One coordinator per director, independent of HTTP subscribers. Neither TLS nor analysis SQLite runs on the programme tick.
+export class ShadowAnalysis {
+  private worker?: Worker;
+  private target?: RawTarget;
+  private stopping?: Promise<void>;
+  private checking?: Promise<object>;
+  private lastCheck?: { at: number; report: object };
+  private enabled = false;
+  status: ShadowStatus = { state: "disabled" };
+  constructor(
+    private readonly path: string,
+    private readonly url = new URL("./shadow-thread.mjs", import.meta.url),
+  ) {}
+  set(target: RawTarget) {
+    this.target = target;
+    this.worker?.postMessage({ op: "set", target });
+  }
+  enable(enabled: boolean) {
+    this.enabled = enabled;
+    if (!enabled) {
+      void this.drain();
+      return;
+    }
+    if (this.stopping || this.worker) return;
+    this.status = { state: "connecting" };
+    try {
+      const w = new Worker(this.url, { workerData: { path: this.path } });
+      this.worker = w;
+      w.on("message", (state) => {
+        if (this.worker === w) this.status = state;
+      });
+      w.on("error", () => {
+        if (this.worker === w) this.status = { state: "blocked", reason: "COORDINATOR_FAILED" };
+      });
+      w.on("exit", () => {
+        if (this.worker === w) {
+          this.worker = undefined;
+          this.status = { state: "blocked", reason: "COORDINATOR_EXITED" };
+        }
+      });
+      if (this.target !== undefined) w.postMessage({ op: "set", target: this.target });
+    } catch {
+      this.status = { state: "blocked", reason: "COORDINATOR_FAILED" };
+    }
+  }
+  private drain() {
+    if (this.stopping) return this.stopping;
+    const w = this.worker;
+    if (!w) {
+      this.status = { state: "disabled" };
+      return Promise.resolve();
+    }
+    this.worker = undefined;
+    this.status = { state: "disabled" };
+    this.stopping = new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        void w.terminate();
+      }, 2200);
+      w.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      w.postMessage({ op: "close" });
+    }).finally(() => {
+      this.stopping = undefined;
+      if (this.enabled) this.enable(true);
+    });
+    return this.stopping;
+  }
+  doctor(): Promise<object> {
+    if (this.lastCheck && performance.now() - this.lastCheck.at < 5000) return Promise.resolve(this.lastCheck.report);
+    if (this.checking) return this.checking;
+    this.checking = new Promise<object>((resolve) => {
+      const fallback = { version: 1, runtime: "director", routes: [], error: "CHECK_UNAVAILABLE" };
+      const w = new Worker(this.url, { workerData: { path: this.path, op: "doctor" } });
+      const timer = setTimeout(() => {
+        void w.terminate();
+        resolve(fallback);
+      }, 6500);
+      w.once("message", (report) => {
+        clearTimeout(timer);
+        resolve(report);
+      });
+      w.once("error", () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      });
+      w.once("exit", () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      });
+    })
+      .then((report) => {
+        this.lastCheck = { at: performance.now(), report };
+        return report;
+      })
+      .finally(() => {
+        this.checking = undefined;
+      });
+    return this.checking;
+  }
+  close() {
+    this.enabled = false;
+    return this.drain();
+  }
+}

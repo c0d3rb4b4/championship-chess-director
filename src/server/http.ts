@@ -105,6 +105,10 @@ export function createBroadcastServer(options: {
         else json(res, 404, { error: "Track not found" });
         return;
       }
+      if (req.method === "GET" && path === "/api/operator/analysis") {
+        json(res, 200, output.shadowReport());
+        return;
+      }
       if (req.method === "GET" && path === "/api/operator") {
         json(res, 200, output.operator());
         return;
@@ -125,7 +129,7 @@ export function createBroadcastServer(options: {
         res.on("close", () => clients.delete(res));
         return;
       }
-      if (req.method === "POST" && (path === "/api/operator/command" || path === "/api/operator/music")) {
+      if (req.method === "POST" && (path === "/api/operator/command" || path === "/api/operator/music" || path === "/api/operator/analysis/doctor")) {
         const origin = req.headers.origin;
         if (
           (origin && origin !== `http://${req.headers.host}`) ||
@@ -151,6 +155,13 @@ export function createBroadcastServer(options: {
         } catch {
           json(res, 400, { error: "Invalid JSON command" });
           return;
+        }
+        if (path === "/api/operator/analysis/doctor") {
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.keys(parsed).length) {
+            json(res,400,{error:"This diagnostic accepts no parameters"}); return;
+          }
+          if (!options.shadow) {json(res,409,{error:"NO_INSTALLATION"}); return;}
+          json(res,200,await options.shadow.doctor()); return;
         }
         if (path === "/api/operator/music") {
           music.receive(parsed, musicAvailable());
@@ -181,6 +192,8 @@ export function createBroadcastServer(options: {
         let duplicate: boolean;
         if (command === "select-game" || command === "enter-demo" || command === "clear-selection") {
           duplicate = output.select(id, command, selectionEpoch!, input.gameId);
+        } else if (command === "set-analysis-shadow") {
+          duplicate = output.setShadow(id, selectionEpoch!, input.value, input.revision);
         } else if (command === "set-stockfish") {
           duplicate = output.setStockfish(id, selectionEpoch!, input.value);
         } else if (command === "set-theme" || command === "set-visualization" || command === "set-music-tuning" || command === "set-pulse-palette") {
@@ -260,6 +273,7 @@ export function createBroadcastServer(options: {
         // Stop accepting connections before closing the remaining sockets on shutdown.
         server.closeAllConnections();
       });
+      await options.shadow?.close();
       store.close();
     },
   };

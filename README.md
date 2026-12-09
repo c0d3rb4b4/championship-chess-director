@@ -191,3 +191,5 @@ During a variation, the heading pairs the line provider with a White-perspective
 The SF bar at the left of the actual board shows Stockfish’s current White-perspective evaluation. White fills from the bottom and Black from the top, with five pawns filling either half from equality. The bar follows the actual board through spotlight motion. A striped bar and dash indicate that the programme is waiting for an evaluation of the released position.
 
 Finished-game boards and the previous-game replay on the waiting screen also carry the SF bar. The server analyses the released archive with the configured local Stockfish limits, starting with the displayed position, and reuses the per-position scores on subsequent replay loops. The demo includes a recorded Stockfish response for its final position after 10…exd4.
+
+For the isolated compute-worker trial, see [deep-worker shadow recording](docs/ANALYSIS_REMOTE_SHADOW.md). It describes the optional container mount, persisted operator switch, runtime diagnostics and separate analysis archive.

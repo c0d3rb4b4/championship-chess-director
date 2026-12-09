@@ -334,6 +334,7 @@ export interface RealProgramme extends ProgrammeAppearance {
 export type BroadcastSnapshot = RealProgramme | (ProgrammeSnapshot & ProgrammeAppearance & { selectionEpoch?: number; streamId?: string });
 
 export interface SelectionControls {
+  analysisShadow?: import("./analysis-shadow.js").ShadowReport;
   stockfish?: StockfishSettings;
   selectionEpoch: number;
   catalogue: Catalogue;

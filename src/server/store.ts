@@ -123,6 +123,8 @@ export class Store {
         CREATE TABLE IF NOT EXISTS recap_matches (
           scope TEXT PRIMARY KEY, version TEXT NOT NULL, payload TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS analysis_settings (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL CHECK(version=1),
+          shadow INTEGER NOT NULL CHECK(shadow IN (0,1)), revision INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS local_stockfish (id INTEGER PRIMARY KEY CHECK(id=1), depth INTEGER NOT NULL, seconds INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS cadence_profile (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS programme_theme (id INTEGER PRIMARY KEY CHECK(id=1), theme TEXT NOT NULL);
@@ -398,6 +400,12 @@ export class Store {
 
   saveProfile(profile: LiveDirector["state"]["profile"]) {
     this.statement("INSERT OR REPLACE INTO cadence_profile VALUES (1,?)").run(JSON.stringify(profile));
+  }
+
+  shadowEnabled() { return this.statement("SELECT shadow FROM analysis_settings WHERE id=1").get()?.shadow === 1; }
+  shadowRevision() { return Number(this.statement("SELECT revision FROM analysis_settings WHERE id=1").get()?.revision ?? 0); }
+  saveShadowEnabled(enabled: boolean) {
+    this.statement("INSERT OR REPLACE INTO analysis_settings VALUES(1,1,?,?)").run(Number(enabled),this.shadowRevision()+1);
   }
 
   stockfish(): StockfishSettings {

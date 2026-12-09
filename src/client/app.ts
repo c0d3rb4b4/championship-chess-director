@@ -1,3 +1,4 @@
+import { bindShadow, showShadow, shadowPanel } from "./analysis-shadow.js";
 import { maiaComparison, syncBoardPredictions } from "./predictions.js";
 import { createClientId } from "./client-id.js";
 import { isPortrait } from "./orientation.js";
@@ -391,6 +392,7 @@ function operatorShell(): void {
             <button id="clear-selection" disabled hidden>Clear selection</button>
           </div>
         </section>
+        ${shadowPanel}
         ${programmeThemeControls()}
         <section><h2>On programme</h2>
           <dl class="data-rows">
@@ -449,6 +451,8 @@ function operatorShell(): void {
     } catch (error) { setCommandStatus(error instanceof Error ? error.message : "Settings update failed"); }
     finally { await operatorDetails(); pending = false; renderSelector(); }
   });
+  bindShadow(app, () => connected && controls?.analysisShadow && controls.selectionEpoch === latest?.selectionEpoch ?
+    {report:controls.analysisShadow,epoch:controls.selectionEpoch} : undefined, operatorDetails, setCommandStatus);
   bindDirection(app, () => latest?.mode === "REAL" ? latest : undefined, () => controls, setCommandStatus, operatorDetails);
   const showAudioStatus = (status: AudioInputStatus) => updateProgrammeAudio(app, status, {
     share: input.supports("share"), input: input.supports("input"),
@@ -545,6 +549,7 @@ function renderSelector(): void {
     latest.selectionEpoch === controls.selectionEpoch);
   updateDirection(app, controls, latest?.mode === "REAL" ? latest : undefined, ready);
   app.querySelector<HTMLButtonElement>("#local-engine button")!.disabled = !ready;
+  showShadow(app, controls?.analysisShadow, ready);
   select.disabled = !controls;
   const take = app.querySelector<HTMLButtonElement>("#take-game")!;
   take.disabled = !ready || !choice;
@@ -917,7 +922,7 @@ async function resnapshot(): Promise<void> {
 }
 if (operator) {
   operatorShell();
-  setInterval(() => { if (connected && latest?.mode === "REAL") void operatorDetails(); }, 3000);
+  setInterval(() => { if (connected && (latest?.mode === "REAL" || controls?.analysisShadow?.configured)) void operatorDetails(); }, 3000);
 }
 resizeProgramme();
 addEventListener("resize", resizeProgramme);

@@ -1,0 +1,68 @@
+import { expect, test } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+
+for (const width of [360, 1440])
+  test(`shadow analysis control at ${width}px @review-captures`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    let enabled = true,
+      revision = 4;
+    await page.route("**/api/operator", async (route) => {
+      const r = await route.fetch();
+      const d = await r.json();
+      await route.fulfill({
+        response: r,
+        json: {
+          ...d,
+          analysisShadow: {
+            version: 1,
+            configured: true,
+            enabled,
+            revision,
+            publication: "shadow",
+            localExecutionOwner: "legacy",
+            deep: enabled
+              ? {
+                  state: "recording",
+                  path: 1,
+                  cursor: "1874",
+                  engine: {
+                    phase: "searching",
+                    depth: 23,
+                    threads: 2,
+                    hashMiB: 256,
+                    nodes: "41200",
+                    sampledAt: Date.now(),
+                  },
+                }
+              : { state: "disabled" },
+          },
+        },
+      });
+    });
+    await page.route("**/api/operator/command", async (route) => {
+      const d = route.request().postDataJSON();
+      expect(d.command).toBe("set-analysis-shadow");
+      expect(d.value).toBe(false);
+      expect(d.revision).toBe(4);
+      enabled = false;
+      revision++;
+      await route.fulfill({ json: { duplicate: false } });
+    });
+    await page.goto("/operator");
+    const panel = page.getByRole("region", { name: "Compute Mac analysis" });
+    await expect(panel).toContainText("Connected · alternate route");
+    await expect(panel).toContainText("Searching · depth 23");
+    await expect(panel).toContainText("1874");
+    const box = await panel.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
+    await mkdir("test-results/analysis-shadow", { recursive: true });
+    await panel.screenshot({ path: `test-results/analysis-shadow/operator-${width}.png` });
+    await testInfo.attach("shadow-panel", {
+      path: `test-results/analysis-shadow/operator-${width}.png`,
+      contentType: "image/png",
+    });
+    await panel.getByRole("button", { name: "Disable shadow analysis" }).click();
+    await expect(panel.getByRole("button", { name: "Enable shadow analysis" })).toBeEnabled();
+  });

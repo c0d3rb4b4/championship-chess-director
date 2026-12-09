@@ -131,3 +131,34 @@ test("HTTP command → shared programme interruption, idempotency, protection an
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+test("shadow commands are installation-gated, revisioned, persistent and never enter programme snapshots",async()=>{
+  const {ShadowAnalysis}=await import("../src/server/shadow-analysis.js");
+  class Spy extends ShadowAnalysis { requests:boolean[]=[]; override enable(value:boolean){this.requests.push(value);} }
+  const spy=new Spy("/unused");
+  const temp=await mkdtemp(join(tmpdir(),"shadow-control-")), dbPath=join(temp,"broadcast");
+  const launch=async(shadow?:Spy)=>{
+    const app=createBroadcastServer({dbPath,publicDir:resolve("dist/public"),startInDemo:true,shadow,autoSelectGame:false});
+    await new Promise<void>(r=>app.server.listen(0,"127.0.0.1",r));
+    const addr=app.server.address();assert(addr && typeof addr!=="string");
+    return {app,base:"http://127.0.0.1:"+addr.port};
+  };
+  let {app,base}=await launch(spy);
+  const cmd=(id:string,value:boolean,revision:number)=>fetch(base+"/api/operator/command",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({command:"set-analysis-shadow",id,value,revision,selectionEpoch:1})});
+  try{
+    assert.deepEqual(spy.requests,[false]);
+    assert.equal((await cmd("shadow",true,0)).status,200);
+    assert.equal((await (await cmd("shadow",true,0)).json()).duplicate,true);
+    assert.equal((await cmd("old",false,0)).status,409);
+    assert.deepEqual(spy.requests,[false,true]);
+    const report=await (await fetch(base+"/api/operator/analysis")).json();
+    assert.equal(report.revision,1); assert.equal(report.enabled,true);
+    assert.equal(report.localExecutionOwner,"legacy"); assert.equal(report.publication,"shadow");
+    assert.ok(!(await (await fetch(base+"/api/programme")).text()).includes("analysisShadow"));
+    await app.close();({app,base}=await launch(spy));assert.equal(spy.requests.at(-1),true);
+    assert.equal((await cmd("off",false,1)).status,200);assert.equal(spy.requests.at(-1),false);
+    await app.close();({app,base}=await launch());
+    assert.equal((await cmd("unconfigured",true,2)).status,409);
+  }finally{await app.close();await rm(temp,{recursive:true,force:true});}
+});

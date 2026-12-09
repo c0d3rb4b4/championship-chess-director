@@ -1,3 +1,5 @@
+import type { ShadowReport } from "../shared/analysis-shadow.js";
+import type { ShadowAnalysis } from "./shadow-analysis.js";
 import { MaiaFeed } from "./providers/maia.js";
 import { isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
 import { VariationScores } from "./variation-scores.js";
@@ -18,6 +20,7 @@ import { fetchStartupRounds, startupGame } from "./startup-selection.js";
 export type SelectionCommand = "select-game" | "enter-demo" | "clear-selection";
 export type AppearanceCommand = "set-theme" | "set-visualization" | "set-music-tuning" | "set-pulse-palette";
 export interface BroadcastOptions extends FeedOptions {
+  shadow?: ShadowAnalysis;
   now?: () => number;
   cataloguePath?: string;
   startInDemo?: boolean;
@@ -112,6 +115,7 @@ export class Broadcast {
       store.selectGame(randomUUID(), this.selection.epoch, "real", null);
       this.selection = store.loadSelection();
     }
+    this.options.shadow?.enable(store.shadowEnabled());
     this.activate();
     if (!options.startInDemo && options.autoSelectGame !== false) void this.selectOnStartup().catch(error => {
       this.startupWarning = "Automatic game selection failed. " + String(error);
@@ -195,6 +199,7 @@ export class Broadcast {
     this.live = undefined;
     this.directionKey = "";
     this.controlWarning = null;
+    if (!this.game?.binding || this.selection.mode === "demo") this.options.shadow?.set("idle");
     if (this.selection.mode === "demo") {
       this.director = new Director(this.store.load());
       this.baseMs = this.director.checkpoint().elapsedMs;
@@ -223,7 +228,8 @@ export class Broadcast {
       const prior = this.store.latestIdentity(this.selection.epoch);
       if (prior && prior !== key && compatibleIdentity(prior, key)) this.store.adoptIdentity(this.selection.epoch, prior, key);
       this.maia = new MaiaFeed(game.binding.chapterId, this.options.request ?? fetch, () => this.wallNow());
-      this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority, externalSesseHistory: true, stockfishSettings: () => this.stockfish });
+      this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority, externalSesseHistory: true, stockfishSettings: () => this.stockfish,
+        ...(this.options.shadow && {onValidatedRoot: target=>this.options.shadow!.set(target)}) });
       // G1 saved a verified summary without a move journal. Preserve its timestamped slate
       // at zero delay until the first full authority read can supply the actual board.
       if (!this.feed.delay) {
@@ -423,6 +429,7 @@ export class Broadcast {
 
   operator(): BroadcastOperator {
     const controls: SelectionControls = {
+      ...(this.options.shadow && {analysisShadow:this.shadowReport()}),
       stockfish: this.stockfish, catalogue: this.catalogue, selectionEpoch: this.selection.epoch,
       authorityStatus: this.feed?.status ?? (this.game ? "pending-binding" : "idle"),
       ...(this.feed && { feedHealth: { delayMs: this.feed.delay, lastRead: this.feed.lastRead, ...this.feed.sources } }),
@@ -448,6 +455,27 @@ export class Broadcast {
     this.selection = this.store.loadSelection();
     this.activate();
     this.publish();
+    return false;
+  }
+
+  shadowReport(): ShadowReport {
+    return {version:1,configured:!!this.options.shadow,enabled:this.store.shadowEnabled(),revision:this.store.shadowRevision(),
+      publication:"shadow",localExecutionOwner:"legacy",deep:this.options.shadow?.status ?? {state:"disabled"}};
+  }
+  setShadow(id: string, epoch: number, enabled: unknown, revision?: number) {
+    if (!this.options.shadow) throw new CommandError(409, "No shadow worker configured");
+    if (typeof enabled !== "boolean") throw new CommandError(400, "Shadow state must be boolean");
+    const request = JSON.stringify({command:"set-analysis-shadow",value:enabled,revision});
+    const prior = this.store.directionCommand(id);
+    if (prior?.epoch === epoch && prior.request === request) return true;
+    if (this.store.getCommand(id) || epoch !== this.selection.epoch) throw new CommandError(409, "Command or selection changed");
+    this.store.withTransaction(()=>{
+      if (revision !== this.store.shadowRevision()) throw new CommandError(409,"Analysis settings changed. Refresh and try again.");
+      this.store.queueControl(id,epoch,request,this.wallNow(),null);
+      this.store.saveShadowEnabled(enabled);
+      this.store.finishControl(id,"applied");
+    });
+    this.options.shadow.enable(enabled);
     return false;
   }
 

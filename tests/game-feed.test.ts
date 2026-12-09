@@ -170,3 +170,25 @@ test("late-join score history respects delay, survives restart and drops the cor
     assert.deepEqual(feed.facts!.samples.map(point => point.wdl), [[10,75,15], [11,75,14], undefined]);
   } finally { feed.stop(); store.close(); }
 });
+
+test("shadow receives freshly validated raw roots during delay, keeps identical polls silent and pauses on interruption", async()=>{
+  const store=new Store(":memory:");
+  let now=100, moves="1. e4", online=true;
+  const targets: import("../src/analysis/director/shadow.js").RawTarget[]=[];
+  const start=()=>new GameFeed(store,7,"bound",game,{wallNow:()=>now,delayMs:60000,pollMs:15000,
+    request:async()=>online?new Response(pgn(moves,"*")):new Response(null,{status:503}),
+    openSocket:()=>Object.assign(new EventTarget(),{send(){},close(){}}),onValidatedRoot:t=>targets.push(t)});
+  let feed=start();
+  try {
+    await setImmediate(); feed.tick(); const first=targets[0];
+    assert.ok(typeof first==="object"); assert.equal(first.epoch,7); assert.deepEqual(first.moves,["e4"]);
+    assert.equal(feed.released.position,undefined); assert.equal(first.eligible,60100);
+    now+=15000;feed.tick();await setImmediate();assert.equal(targets.length,1);
+    moves="1. d4";now+=15000;feed.tick();await setImmediate();
+    const next=targets.at(-1);assert.ok(typeof next==="object");assert.equal(next.revision,2);
+    feed.stop();targets.length=0;online=false;feed=start();
+    assert.equal(targets.length,0);await setImmediate();assert.deepEqual(targets,["paused"]);
+    online=true;now+=30000;feed.tick();await setImmediate();
+    assert.ok(typeof targets.at(-1)==="object"); assert.equal(feed.released.position?.moves[0],"e4");
+  }finally{feed.stop();store.close();}
+});

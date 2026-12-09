@@ -1,0 +1,10 @@
+# Optional runtime wiring only. Shadow analysis remains disabled until enabled in /operator.
+services:
+  director:
+    environment:
+      ANALYSIS_SHADOW_CONFIG: /run/analysis/installation.json
+    volumes:
+      - type: bind
+        source: ${ANALYSIS_CLIENT_DIR:?Set an absolute path to the provisioned director client directory}
+        target: /run/analysis
+        read_only: true
