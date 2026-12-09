@@ -311,7 +311,7 @@ configure an existing absolute archive directory owned by that service account.
 ```
 
 The worker defaults to a seven-day window and the central recorder to 30 days.
-Optional `days` extends the corresponding window. One cycle scans at most 128
+Optional `days` sets the window. The worker accepts a minimum of seven days and the central recorder a minimum of one day. One cycle scans at most 128
 rows and writes at most 2 MiB. Worker retirement covers only an old contiguous
 prefix within the acknowledged cursor. Pinned result rows remain in the spool.
 Central retirement removes inline raw UCI info text after verifying the page

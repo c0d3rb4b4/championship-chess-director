@@ -1,3 +1,4 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isIP } from "node:net";
@@ -43,7 +44,7 @@ export async function startWorkerService(config: WorkerConfig) {
   const node = installation(config.node);
   if (config.maintenanceState !== undefined && maintenanceMode(config.maintenanceState, config.workerId) === "inhibited")
     throw Error("MAINTENANCE_INHIBITED");
-  const retention = rawRetention(config.rawRetention, 7);
+  const retention = rawRetention(config.rawRetention, 7, 7);
   if (node.role === "local" && config.localQueueEnabled !== true) throw Error("Local execution disabled by installation");
   integer(config.port, 0, 65535, "port");
   if (!Array.isArray(config.addresses) || !config.addresses.length || config.addresses.length > 8 ||
@@ -83,6 +84,27 @@ export async function startWorkerService(config: WorkerConfig) {
     if (event.kind === "end") activeOrigin = undefined;
   });
   const actor = engine;
+  let awake: ChildProcess | undefined;
+  let awakeRetryAt = 0;
+  function keepAwake(computing: boolean) {
+    if (process.platform !== "darwin" || !config.maintenanceState) return;
+    if (!computing) {
+      const previous = awake;
+      awake = undefined;
+      previous?.kill();
+    } else if (!awake && performance.now() >= awakeRetryAt) {
+      const assertion = spawn("/usr/bin/caffeinate", ["-i", "-w", String(process.pid)], {stdio: "ignore"});
+      awake = assertion;
+      const ended = () => {
+        if (awake === assertion) {
+          awake = undefined;
+          awakeRetryAt = performance.now() + 15_000;
+        }
+      };
+      assertion.once("error", ended);
+      assertion.once("exit", ended);
+    }
+  }
   let maintenanceInhibited = false;
   let maintenancePaused = !!config.maintenanceState && maintenanceMode(config.maintenanceState, config.workerId) === "paused";
   if (maintenancePaused) local?.setMaintenancePaused(true);
@@ -106,6 +128,7 @@ export async function startWorkerService(config: WorkerConfig) {
       actor.request(resumeDeep);
       resumeDeep = undefined;
     }
+    keepAwake(!maintenanceInhibited && !maintenancePaused && actor.status.phase === "searching");
     if (!local && !maintenanceInhibited && control.graceEndsAt !== undefined && performance.now() >= control.graceEndsAt) actor.request("paused");
   }, 100);
   timer.unref();
@@ -269,6 +292,7 @@ export async function startWorkerService(config: WorkerConfig) {
     if (closing) return;
     closing = true;
     clearInterval(timer);
+    keepAwake(false);
     for (const res of readers) res.end();
     for (const l of listeners) { l.stop(); l.server.close(); }
     let clean = false;

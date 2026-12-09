@@ -12,7 +12,7 @@ export interface RawRetention {
   minimumFreeMiB: number;
 }
 
-export function rawRetention(value: unknown, minimumDays: number): RawRetention | undefined {
+export function rawRetention(value: unknown, defaultDays: number, minimumDays = 1): RawRetention | undefined {
   if (value === undefined) return;
   const input = object(value, ["enabled", "directory", "days", "intervalMs", "minimumFreeMiB"]);
   if (input.enabled !== true || typeof input.directory !== "string" || !isAbsolute(input.directory))
@@ -20,7 +20,7 @@ export function rawRetention(value: unknown, minimumDays: number): RawRetention 
   if (["days", "intervalMs", "minimumFreeMiB"].some(key => input[key] !== undefined && typeof input[key] !== "number"))
     throw Error("Invalid raw retention settings");
   return { enabled: true, directory: input.directory,
-    days: integer(Number(input.days ?? minimumDays), minimumDays, 3650, "raw retention days"),
+    days: integer(Number(input.days ?? defaultDays), minimumDays, 3650, "raw retention days"),
     intervalMs: integer(Number(input.intervalMs ?? 60_000), 1000, 86_400_000, "retention interval"),
     minimumFreeMiB: integer(Number(input.minimumFreeMiB ?? 64), 8, 1024 * 1024, "retention free space") };
 }

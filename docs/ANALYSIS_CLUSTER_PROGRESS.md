@@ -31,6 +31,22 @@ npm run test:endurance
 git diff --check
 ```
 
+Verification of published implementation `e6224b34903f289694df3625d1ab6111ef069a50`
+(tree `7b7e7444d390b3661732365769ba7f10c951d35b`) and compatible streamer
+`9d6bf2ba979ac67ba7e84aa991cafa17147d5e0f`: 199 Node tests passed, all 64
+Chromium tests passed, and the accelerated eight-hour run repeated with the same
+digest, one restart and zero measured schedule drift. The real Linux Stockfish
+probe recorded 20 legal PV lines, nine coherent sets, 20,021 nodes and a 22-line
+transcript. Linux type checking and both builds passed. The streamer passed 31
+Python tests, four programme-audio tests and the desktop/mobile Chromium fixture.
+
+The follow-up verifies live managed pause, same-engine resume with a new search
+ID, deliberate inhibit releasing memory, and readiness bound to the live journal.
+All 31 focused Node tests passed with external Fetch and WebSocket blocked and
+real loopback mTLS enabled. Managed Darwin workers acquire an idle-sleep assertion
+only during computation. The assertion's behavior on the installed Macs belongs
+to the physical rehearsal.
+
 The engine and Chromium paths refer to the pre-existing Linux Stockfish 15.1
 and Playwright Chromium fixtures. Use the PR's checks for hosted verification.
 Actual production network, release approval, host credentials and service modes
@@ -41,6 +57,7 @@ records the remaining checks in rollout order.
 | Date | Starting revisions | Outcome |
 | --- | --- | --- |
 | 9 Dec 2026 | Director `c420f59`, streamer `48bc14a` | Verified starting drafts, implemented scheduled retirement, native live policy, version-one host management and commissioning paths. Published on the existing draft branches. |
+| 9 Dec 2026 | Director `e6224b3`, streamer `9d6bf2b` | Recorded paired verification and added the live maintenance gate regression, managed Darwin search sleep assertion and a WebSocket guard for offline test runs. |
 
 ## Previous continuation — normalized central history export, 9 December 2026
 

@@ -4,7 +4,7 @@ import {digest} from "../src/analysis/contracts.js";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, copyFileSync, chmodSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, renameSync, rmSync, copyFileSync, chmodSync } from "node:fs";
 import { request } from "node:https";
 import type { IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -33,7 +33,7 @@ function credentials(dir: string) {
   }
 }
 
-async function worker(t: import("node:test").TestContext, role: "local" | "deep") {
+async function worker(t: import("node:test").TestContext, role: "local" | "deep", managed = false) {
   const dir = mkdtempSync(join(tmpdir(), "native-worker-tls-"));
   credentials(dir);
   await build({ entryPoints: ["src/analysis/service.ts", "src/analysis/journal-writer.ts"], bundle: true, platform: "node",
@@ -51,6 +51,19 @@ async function worker(t: import("node:test").TestContext, role: "local" | "deep"
     cert: join(dir, "worker.crt"), key: join(dir, "worker.key"), ca: join(dir, "ca.crt"), principals: [
       { role: "coordinator", sha256: fingerprint("director"), coordinatorId: "prod" },
       { role: "diagnostic", sha256: fingerprint("diagnostic") }] };
+  const maintenance = (mode: "running" | "paused" | "inhibited") => {
+    const path = config.maintenanceState!;
+    const temporary = path + ".tmp";
+    writeFileSync(temporary, JSON.stringify({version: 1, workerId: config.workerId, generation: "d".repeat(32),
+      enabled: mode !== "inhibited", paused: mode === "paused"}), {mode: 0o600});
+    renameSync(temporary, path);
+  };
+  if (managed) {
+    config.maintenanceState = join(dir, "maintenance.json");
+    config.maintenanceReady = join(dir, "ready.json");
+    config.maintenanceRelease = "fixture";
+    maintenance("paused");
+  }
   let service = await start(config);
   t.after(async () => { try { await service.close(); } finally { rmSync(dir,{recursive:true,force:true}); } });
   async function port() {
@@ -71,8 +84,47 @@ async function worker(t: import("node:test").TestContext, role: "local" | "deep"
     for await (const chunk of res) content += chunk;
     return { status: res.statusCode, data: JSON.parse(content) };
   }
-  return {open, call, port, dir, config, async reboot(whileStopped?: () => void) { await service.close(); whileStopped?.(); service = await start(config); }};
+  return {open, call, port, dir, config, maintenance, async reboot(whileStopped?: () => void) { await service.close(); whileStopped?.(); service = await start(config); }};
 }
+
+test("managed pause persists, retains the started engine and resumes only the fenced assignment", {timeout: 20_000}, async t => {
+  const {call, config, maintenance} = await worker(t, "deep", true);
+  const { journalId, analysisProfileId, workerBootId } = (await call("/v1/capabilities")).data;
+  const readiness = JSON.parse(readFileSync(config.maintenanceReady!, "utf8"));
+  assert.deepEqual([readiness.protocol, readiness.workerBootId, readiness.journalId], [1, workerBootId, journalId]);
+  const who = {protocolVersion: 1, journalId, coordinatorId: "prod", incarnationId: "fixture"};
+  const lease = (await call("/v1/leases", "POST", who)).data;
+  const guard = {...who, leaseId: lease.leaseId, fence: lease.fence};
+  const history = {variant: "standard", history: "full", startFen: DEFAULT_POSITION, movesUci: ["e2e4"]} as const;
+  const {fen, positionKey} = position(history);
+  const desired = {role: "deep", state: "running", revision: "1", gameIdentity: "fixture", selectionEpoch: 1,
+    mainlineRevision: 1, authorityRootId: 1, position: {...history, fen, positionKey},
+    analysisProfileId, options: {threads: 1, hashMiB: 16, multiPv: 1}, limit: {kind: "infinite"}};
+  const route = "/v1/slots/deep/assignment";
+  assert.equal((await call(route, "PUT", {...guard, expectedRevision: "0", commandId: "assigned", desired})).status, 200);
+  const status = async () => (await call("/v1/status")).data;
+  assert.equal((await status()).maintenancePaused, true);
+  assert.equal((await status()).actual.phase, "off");
+  const until = async (predicate: (state: Awaited<ReturnType<typeof status>>) => boolean) => {
+    for (let i = 0; i < 120; i++) {
+      const value = await status();
+      if (predicate(value)) return value;
+      await sleep(25);
+    }
+    throw Error("Worker state did not converge");
+  };
+  maintenance("running");
+  const running = await until(s => s.actual.phase === "searching");
+  maintenance("paused");
+  await until(s => s.maintenancePaused && s.actual.phase === "idle");
+  maintenance("running");
+  const resumed = await until(s => s.actual.phase === "searching" && s.actual.segment.searchId !== running.actual.segment.searchId);
+  assert.equal(resumed.actual.segment.engineGeneration, running.actual.segment.engineGeneration);
+  maintenance("inhibited");
+  await until(s => s.maintenanceInhibited && s.actual.phase === "off");
+  assert.equal((await call(route, "PUT", {...guard, expectedRevision: "1", commandId: "inhibited",
+    desired: {...desired, revision: "2"}})).status, 503);
+});
 
 test("deep worker authenticates every route, rebinds clocks, tails committed rows and reboots fenced and idle", { timeout: 30000 }, async t => {
   const {call, open, reboot: restart} = await worker(t, "deep");

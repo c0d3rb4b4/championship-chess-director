@@ -7,3 +7,16 @@ globalThis.fetch = (input, ...args) => {
     return Promise.reject(new Error("Offline provider fixture"));
   return original(input, ...args);
 };
+
+// The Leela transport uses WebSocket separately from fetch. Block it before
+// opening a connection so an incompletely configured fixture stays offline.
+if (globalThis.WebSocket) {
+  const WebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = class OfflineWebSocket extends WebSocket {
+    constructor(input, protocols) {
+      const url = new URL(input);
+      if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) throw new Error("Offline provider fixture");
+      super(input, protocols);
+    }
+  };
+}
