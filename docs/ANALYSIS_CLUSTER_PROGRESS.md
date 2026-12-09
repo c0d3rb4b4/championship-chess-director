@@ -7,7 +7,7 @@
 | Repository | Baseline, branch and tested implementation |
 | --- | --- |
 | Director | Main `0b8cfc03a620ffb00e81e0bfad5439fd6efaedab`. Continue [draft PR #49](https://github.com/c0d3rb4b4/championship-chess-director/pull/49), `feat/native-analysis-worker`. Latest continuation resumed `26334a621aaf6e818d4d9d1e032c3a8052b3d768`; see the database-restore verification at the end of this record. |
-| Streamer | Main `9624f537397fec7cf6ccf89af0c788bd2db0f9e6`. Continue [draft PR #11](https://github.com/c0d3rb4b4/chess-stream/pull/11), `feat/analysis-shadow-diagnostics`. Companion CLI tested unchanged at `0eaa2c055068527d44f97fd41e5c25244ee198d5`. [Streamer progress](https://github.com/c0d3rb4b4/chess-stream/blob/feat/analysis-shadow-diagnostics/docs/ANALYSIS_CLUSTER_PROGRESS.md). |
+| Streamer | Main `9624f537397fec7cf6ccf89af0c788bd2db0f9e6`. Continue [draft PR #11](https://github.com/c0d3rb4b4/chess-stream/pull/11), `feat/analysis-shadow-diagnostics`. Companion CLI tested unchanged at `0eaa2c055068527d44f97fd41e5c25244ee198d5`; documentation synchronized at `48bc14a80bf8510232b9e633c3516539c7f4aa89`. [Streamer progress](https://github.com/c0d3rb4b4/chess-stream/blob/feat/analysis-shadow-diagnostics/docs/ANALYSIS_CLUSTER_PROGRESS.md). |
 
 Merge the director API first. An older director reports diagnostics unsupported. Recheck both PR heads, reviews and checks before continuing. No unresolved review threads were found in either PR. Progress-only commits may follow the tested code revisions.
 
@@ -264,7 +264,7 @@ Implemented a bounded startup receipt handshake, immutable delivery evidence and
 
 | ID | Implementation | Verification |
 | --- | --- | --- |
-| D1.4 — paired director database restore | Implemented bounded startup sweep, immutable delivery ledger, restored-receipt retry, reverse audit and explicit gaps. Audience publication remains disabled. | Six recovery tests passed on Windows x64 / Node 24.15.0, with real SQLite and stopped-database snapshot/restore; scripted thread bridge. Hosted Linux full Node tests passed on the initial recovery commit; checks for the exact final source are tracked below. |
+| D1.4 — paired director database restore | Implemented bounded startup sweep, immutable delivery ledger, restored-receipt retry, reverse audit and explicit gaps. Audience publication remains disabled. | Six recovery tests passed on Windows x64 / Node 24.15.0, with real SQLite and stopped-database snapshot/restore; scripted thread bridge. Hosted Linux full Node tests, typecheck and worker build passed on exact implementation `cd9bfae9` and progress head `69b7f422`; browser checks remained in progress. |
 | C3.2 — generation/evidence repair | Planned. Worker rollback behind its ACK still fails closed; no automated generation repair or missing-evidence import exists. | No repair or physical restore rehearsal claimed. |
 
 `src/analysis/director/projection-recovery.ts` owns the 32-summary handshake. `archive.ts` retains every dispatched deep/local envelope before sending and audits surviving older outboxes lazily. `shadow-thread.ts` waits for reconciliation, then drains recovered entries only under configured source profiles. `store.ts` verifies broadcaster receipts and accepted feed fingerprints. `shadow-analysis.ts` routes the handshake and keeps recovery failures visible despite healthy recording heartbeats. `broadcast.ts` attaches the real store callback. No wire/service/streamer contract or design change. Director-first merge order and streamer #11 at `0eaa2c0` remain unchanged.
@@ -311,3 +311,6 @@ Hosted Linux `npm test`, typecheck and worker build passed on `0b239398` ([verif
 | Date | Revisions | Outcome |
 | --- | --- | --- |
 | 9 Dec 2026 | `26334a62` → `cd9bfae9`; tested local `bf44aca` | Added bounded paired-database projection recovery, immutable delivery evidence and six failure/restore tests. Continued director #49; synchronized streamer #11 handover only. 153 applicable Node tests, both builds/typecheck and accelerated endurance passed. |
+
+
+Final publication inspection: director `69b7f422329fbaec88f89e4b7d05bfdbda14e976` and streamer documentation commit `48bc14a80bf8510232b9e633c3516539c7f4aa89` are on the existing draft branches. Hosted typecheck, worker build and full `npm test` passed on both exact director implementation `cd9bfae9` and progress head `69b7f422`. Their browser workflows were still running, with no reported failure, at this inspection. Streamer documentation-only checks were queued/running. This final note changes no implementation. Both PR descriptions identify remaining publication/maintenance/commissioning scope and the director-first merge order. Local worktree is committed; no Mac or live service was touched.
