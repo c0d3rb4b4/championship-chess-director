@@ -1,6 +1,84 @@
 # Native Stockfish implementation progress
 
-## Current continuation: central raw archive, 9 December 2026
+## Current continuation — audited worker generation repair, 9 December 2026
+
+Resumed director `1be34d21ddea3a5332bb9872cf3fb783562a5699` on
+`feat/native-analysis-worker`, [draft #49](https://github.com/c0d3rb4b4/championship-chess-director/pull/49).
+Director main remains `0b8cfc03`. The [streamer progress](https://github.com/c0d3rb4b4/chess-stream/blob/feat/analysis-shadow-diagnostics/docs/ANALYSIS_CLUSTER_PROGRESS.md)
+and [draft #11](https://github.com/c0d3rb4b4/chess-stream/pull/11) remain at
+`48bc14a80bf8510232b9e633c3516539c7f4aa89`, branch `feat/analysis-shadow-diagnostics`.
+Both streamer workflows passed on that revision. Merge director first. No review feedback
+was present in the PR discussions. The streamer code and operator/CLI interface are unchanged.
+Neither PR is merged or deployed.
+
+| ID | Implementation | Verification |
+| --- | --- | --- |
+| C3.2a — worker generation repair | Implemented for a worker backup behind the director's committed cursor. Offline repair verifies the exact standalone backup digest, preserves the old file, and publishes a clean replacement with a new journal ID and provenance at sequence one. | SQLite and bundled CLI fixtures verify repeat repair, invalid provenance, lock exclusion, stale ACKs, and finite-budget refusal. |
+| C3.2b — director adoption | Implemented explicit offline authorization and authenticated genesis matching. The old generation and its committed history are preserved. The gap, adopted genesis and new cursor commit together. | SQLite injected transaction failure and loopback mTLS passed. Before authorization the deep director acquired no lease. After authorization it acknowledged the new generation. |
+| C3.2c — paired backup evidence import | Pending. Existing projection recovery remains fail-closed when immutable evidence is absent. | Pending. |
+| C3.1b.2 / D1 / E1 / F1 / G1 | Normalized-history export, scheduled retention, live native provider selection, installation/service maintenance, streaming telemetry and physical commissioning remain open. | No physical verification or live actions this run. |
+
+`src/analysis/journal-repair.ts` creates the standalone replacement under the
+stopped-worker lock. `src/analysis/director/archive.ts` authorizes and adopts
+the successor under the central archive lock. Both recorders check the new
+generation over mTLS. The local demand controller waits for the recorder to
+commit its genesis on the current boot before leasing it. Ordinary worker
+journals retain schema 4. Repaired journals use schema 5 to prevent older workers
+from bypassing the finite-budget restriction. A repaired journal is a cold start.
+Automatic demand remains eligible under existing gates. Finite budgets cannot
+be recovered from a missing interval and are refused on the repaired journal.
+[Commands and rollback procedure](ANALYSIS_JOURNAL_MAINTENANCE.md#repair-a-worker-restored-behind-its-acknowledged-cursor).
+
+### Verification
+
+Tested Linux x64 / Node 24.22.3 implementation `a565b810ae8b98f9866affb02206fdf9799a2e48`,
+tree `b0edee75cd071715398582f2208a56ae7f22d32f`. Published as
+`5fedecd150edbfc90585e67ce1595e678b8b136f` with the identical tree. HTTPS Git
+lacked push credentials. The connected API advances the existing feature branch
+with an expected-head check. External provider fetches were
+stubbed offline. SQLite, HTTP/TLS, Stockfish and the companion CLI were real.
+
+```sh
+npm ci
+npm run check
+npm run build
+npm run build:analysis-worker
+engine=/workspace/scratch/e11566ce96ef/engine/root/usr/games/stockfish
+NODE_OPTIONS=--require=./tests/support/offline-fetch.cjs ANALYSIS_TEST_STOCKFISH="$engine" ANALYSIS_TEST_ENGINE_NAME='Stockfish 15.1' ANALYSIS_TEST_CHESSCTL="$PWD/../chess-stream/chessctl" ANALYSIS_TEST_ARCHIVE_CLI="$PWD/dist/analysis-archive.mjs" ANALYSIS_TEST_WORKER_CLI="$PWD/dist/analysis-worker.mjs" npm test
+node dist/analysis-worker.mjs probe "$engine" "$(sha256sum "$engine" | cut -d' ' -f1)" 'Stockfish 15.1'
+NODE_OPTIONS=--require=./tests/support/offline-fetch.cjs PLAYWRIGHT_BROWSERS_PATH=/workspace/scratch/e11566ce96ef/test-browsers npm run test:e2e -- tests/browser/native-auxiliary.spec.ts
+npm run test:endurance
+git diff HEAD^ --check
+```
+
+Dependency install, typecheck, both builds and whitespace check passed. All **190 Node
+tests** passed with zero skips. The three focused wide/portrait/preview browser checks
+passed. Linux Stockfish 15.1 produced 20 legal PV lines, nine coherent sets and 20,021
+nodes in the native probe. Two accelerated eight-hour runs matched their digest,
+with one restart and zero measured drift. The full browser suite and screenshots are left to
+[hosted checks](https://github.com/c0d3rb4b4/championship-chess-director/pull/49/checks).
+No Mac service, filesystem power-cut or real broadcast load tests were run.
+
+### Next concrete task
+
+Start C3.2c in `src/analysis/director/projection-recovery.ts` and `archive.ts`.
+Use a stopped, consistent paired backup fixture to export and authorize missing
+immutable projection delivery evidence. Verify original fingerprints, identities,
+receipt and eligibility timestamps, and disposition. Exercise tampered and partial
+imports, interrupted commit, repeat import, and HOLD and corrected-root cases.
+Never synthesize unknown evidence or move the committed cursor to make an import
+fit. Normalized-history export and the companion's independent installation and
+orphan management can proceed without the physical Macs. Production TLS/container
+paths, actual launchd modes, and both Macs' dual-output and audio qualification
+require separate authorization.
+
+### Run log
+
+| Date | Revisions | Outcome |
+| --- | --- | --- |
+| 9 Dec 2026 | `1be34d2` → tested `a565b81` | Continued director #49 with C3.2a/b worker repair and director adoption. All 190 Node tests, three focused browser checks and the real Linux engine probe passed. Streamer #11 unchanged. |
+
+## Previous continuation: central raw archive, 9 December 2026
 
 Resumed director `0707b0ef1e80054cd3002a72d8f7e307de91743d` on
 `feat/native-analysis-worker`, [draft #49](https://github.com/c0d3rb4b4/championship-chess-director/pull/49).
@@ -193,7 +271,7 @@ may still be queued/running; recheck the exact head's PR checks before continuin
 
 | Repository | Baseline, branch and tested implementation |
 | --- | --- |
-| Director | Main `0b8cfc03a620ffb00e81e0bfad5439fd6efaedab`. Continue [draft PR #49](https://github.com/c0d3rb4b4/championship-chess-director/pull/49), `feat/native-analysis-worker`. Latest continuation resumed `0707b0ef1e80054cd3002a72d8f7e307de91743d`. See the central raw archive continuation above. |
+| Director | Main `0b8cfc03a620ffb00e81e0bfad5439fd6efaedab`. Continue [draft PR #49](https://github.com/c0d3rb4b4/championship-chess-director/pull/49), `feat/native-analysis-worker`. Latest continuation resumed `1be34d2`. See the audited worker generation repair above. |
 | Streamer | Main `9624f537397fec7cf6ccf89af0c788bd2db0f9e6`. Continue [draft PR #11](https://github.com/c0d3rb4b4/chess-stream/pull/11), `feat/analysis-shadow-diagnostics`. Companion CLI tested unchanged at `0eaa2c055068527d44f97fd41e5c25244ee198d5`; documentation synchronized at `48bc14a80bf8510232b9e633c3516539c7f4aa89`. [Streamer progress](https://github.com/c0d3rb4b4/chess-stream/blob/feat/analysis-shadow-diagnostics/docs/ANALYSIS_CLUSTER_PROGRESS.md). |
 
 Merge the director API first. An older director reports diagnostics unsupported. Recheck both PR heads, reviews and checks before continuing. No unresolved review threads were found in either PR. Progress-only commits may follow the tested code revisions.
@@ -212,8 +290,8 @@ The [design](ANALYSIS_CLUSTER_DESIGN.md) governs implementation. This branch cor
 | B3 — ownership and callers | Persisted owner/intent, guarded WASM children, fenced native park/arm, CLI reversal and shared live/candidate/variation/replay demand admission implemented. The archive lookup and delivery to the shadow broadcast journal are implemented. Released scalar reads support operator inspection and gated auxiliary rehearsal. Live audience source selection remains pending. | Linux TLS and real engine, competing lease, director SIGKILL between receipt and final commit, child surviving its original pool, corrected raw root ahead of delayed release, duplicate inputs and cold rebind verified. No production cutover. |
 | C1 — deep worker control | Implemented mTLS, certificate role mapping, bounded requests, explicit listeners, leases, fences, idempotent deep assignments, TTL/grace, desired/actual status and fenced ACKs. | Ephemeral TLS identities over loopback, competing/stale owners, rebind without restart, reboot, changed boot/fence and persisted revision tested. |
 | C2 — worker journal and replay | Implemented dedicated SQLite writer, WAL/FULL, stable generation and decimal sequence, bounded history, SSE tail, ACK watermark, exclusive journal lock, storage/backlog inhibition and interrupted-search/gap records. | Killed a writer process after commit and before ACK. Recovered the same event identity and recorded gaps. Tested cursor ordering across 9→10, missing sequence, quota failure, and a commit after SSE attachment. |
-| C3 - local API and remaining recovery | Local mTLS demands endpoint and deep fenced path reconciliation implemented. C3.1a stopped-worker export/retirement/compaction and C3.1b.1 stopped-director raw archive maintenance are implemented. Automatic retention, normalized-history export, restore-generation tooling and multiple approved runtime resource profiles remain. | Worker and central SQLite/CLI suites pass locally, including paired restore and native loopback integration. Physical path tests pending. |
-| D1 — director ingest and projection | **Partial.** Validated raw-root shadow coordinator, one durable analysis writer for both worker journals, independent contiguous cursors, revision-specific local dispatch membership, first receipt, operator diagnostics and persisted shadow controls implemented. Deep shadow outbox, atomic broadcast receipts and indexed retained-score reads implemented. Local demand-bound reads and offline index backfill are implemented and verified in Linux. Local outbox delivery, per-scene validation and atomic broadcast receipts are now implemented in shadow. Indexed candidate, variation and replay reads now feed off-air operator inspection. Released coherent-set reads now feed operator diagnostics. Bounded two-way broadcaster/archive restore reconciliation is implemented in shadow; Auxiliary projection is separately gated for rehearsal. Worker generation repair, explicit evidence import and live audience provider selection remain. | Two-route TLS reattachment retained search/generation. Fresh authority, corrections, duplicate receipt, gap resnapshot, pressure and operator-control tests passed. Deep delivery tested against a real Linux worker, crash boundaries and the real director release/HOLD/refill path. Production publication stays disabled. |
+| C3 - local API and remaining recovery | Local mTLS demands endpoint and deep fenced path reconciliation implemented. C3.1a stopped-worker export/retirement/compaction and C3.1b.1 stopped-director raw archive maintenance are implemented. C3.2a/b audited worker journal repair and director adoption are implemented. Automatic retention, normalized-history export, projection-evidence import and multiple approved runtime resource profiles remain. | Worker and central SQLite/CLI suites pass locally, including paired restore and native loopback integration. Physical path tests pending. |
+| D1 — director ingest and projection | **Partial.** Validated raw-root shadow coordinator, one durable analysis writer for both worker journals, independent contiguous cursors, revision-specific local dispatch membership, first receipt, operator diagnostics and persisted shadow controls implemented. Deep shadow outbox, atomic broadcast receipts and indexed retained-score reads implemented. Local demand-bound reads and offline index backfill are implemented and verified in Linux. Local outbox delivery, per-scene validation and atomic broadcast receipts are now implemented in shadow. Indexed candidate, variation and replay reads now feed off-air operator inspection. Released coherent-set reads now feed operator diagnostics. Bounded two-way broadcaster/archive restore reconciliation is implemented in shadow; Auxiliary projection is separately gated for rehearsal. Worker generation repair is verified in Linux. Explicit projection-evidence import and live audience provider selection remain. | Two-route TLS reattachment retained search/generation. Fresh authority, corrections, duplicate receipt, gap resnapshot, pressure and operator-control tests passed. Deep delivery tested against a real Linux worker, crash boundaries and the real director release/HOLD/refill path. Production publication stays disabled. |
 | E1 / F1 — management and telemetry | **Partial.** Streamer status, runtime doctor, owner inspection, revisioned rehearsal transfer and read-only Broadcast Control panel implemented. Installation, maintenance, release inventory and streaming telemetry pending. | Actual CLI → director → mTLS worker test, stalled probe during an emergency stop, browser regression and desktop/mobile captures passed. Host commissioning remains outstanding. |
 | G1 — commissioning | Pending separately authorized physical work. | No physical validation, deployment, performance result or ownership transfer on either Mac. |
 
