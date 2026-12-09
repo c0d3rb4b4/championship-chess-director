@@ -162,6 +162,7 @@ The real selector, continuous delayed feed, finished-game rundown, and pre-game 
 - [Phased development plan and next implementation tasks](docs/PHASED_PLAN.md)
 - [Game-day implementation plan and repeatable prompt](docs/GAME_DAY_PLAN.md) for choosing real championship games, countdowns, replays and post-game statistics.
 - [Technical design](docs/DESIGN.md)
+- [Two-Mac native analysis design](docs/ANALYSIS_CLUSTER_DESIGN.md) for continuous deep search, the shared local priority runner, recording and operational integration (planned).
 - [Product requirements](docs/Live_Chess_Broadcast_UI_PRD.docx)
 
 ## Where to make a change
