@@ -22,6 +22,7 @@ export interface Segment {
   positionKey: string; analysisProfileId: string; multiPv: number;
 }
 export type EngineEvent =
+  | { kind: "capabilities"; engineGeneration: string; engineName: string; options: Record<string, string> }
   | { kind: "start"; segment: Segment }
   | { kind: "line"; segment: Segment; raw: string; info?: Info; coherentObservedSet?: ObservedSet; diagnostic?: string }
   | { kind: "end"; segment: Segment; reason: "stopped" | "bestmove" | "interrupted" }
@@ -46,6 +47,7 @@ export class NativeEngine {
   private appliedMultiPv = 0;
   private game?: string;
   private active?: { key: string; segment: Segment; search: Search; sets: CandidateSets };
+  private progress?: { lastEmissionMs: number; depth?: number; maxReportedDepth?: number; nodes?: string };
   private finished?: string;
   private failures = 0;
   private closing = false;
@@ -57,7 +59,8 @@ export class NativeEngine {
     this.node = installation(node);
   }
 
-  get status() { return { phase: this.phase, engineGeneration: this.generation, segment: this.active?.segment }; }
+  get status() { return { phase: this.phase, engineGeneration: this.generation, segment: this.active?.segment, progress: this.progress }; }
+  get capabilities() { return { name: this.engineName, options: Object.fromEntries(this.options) }; }
 
   request(desired: Desired) {
     if (this.closing) throw Error("Engine closed");
@@ -113,6 +116,7 @@ export class NativeEngine {
     const segment = { engineGeneration: this.generation, searchId: randomUUID(), jobId: desired.jobId,
       binding: desired.binding, analysisProfileId: profile, positionKey: root.positionKey, multiPv: desired.multiPv };
     this.finished = undefined;
+    this.progress = { lastEmissionMs: performance.now() };
     this.active = { key: key!, search: desired, segment, sets: new CandidateSets(Math.min(desired.multiPv,
       root.legalMoves.length), supportedBatchBuilds.has(this.node.binarySha256)) };
     this.phase = "searching";
@@ -192,13 +196,17 @@ export class NativeEngine {
   private line(raw: string) {
     if (this.phase === "uci") {
       const option = /^option name (.+?) type (.+)$/.exec(raw);
-      if (option) this.options.set(option[1], option[2]);
+      if (option) {
+        if (this.options.size >= 128 || raw.length > 1024) throw Error("Oversized UCI capability list");
+        this.options.set(option[1], option[2]);
+      }
       if (raw.startsWith("id name ")) this.engineName = raw.slice(8);
       if (raw === "uciok") {
         if (this.engineName !== this.node.engineName) throw Error("Unexpected engine identity");
         this.spin("Threads", this.node.threads);
         this.spin("Hash", this.node.hashMiB);
         this.spin("Skill Level", 20);
+        if (this.options.has("SyzygyProbeLimit")) this.spin("SyzygyProbeLimit", 0);
         for (const [name, setting] of [["UCI_LimitStrength", false], ["UCI_Chess960", false],
             ["Use NNUE", true], ["UCI_ShowWDL", true]] as const) {
           if (this.options.has(name)) {
@@ -206,6 +214,8 @@ export class NativeEngine {
             this.send("setoption name " + name + " value " + setting);
           }
         }
+        this.emit({ kind: "capabilities", engineGeneration: this.generation, engineName: this.engineName,
+          options: Object.fromEntries(this.options) });
         this.ready();
       }
       return;
@@ -224,6 +234,13 @@ export class NativeEngine {
       try {
         info = parseInfo(raw, active.search.position);
         coherentObservedSet = active.sets.accept(info);
+        const progress = this.progress!;
+        progress.lastEmissionMs = performance.now();
+        if (info.nodes !== undefined) progress.nodes = info.nodes;
+        if (info.depth !== undefined) {
+          progress.depth = info.depth;
+          progress.maxReportedDepth = Math.max(progress.maxReportedDepth ?? 0, info.depth);
+        }
       } catch (error) {
         active.sets.reset();
         diagnostic = (error as Error).message;
@@ -242,6 +259,7 @@ export class NativeEngine {
   private end(reason: "bestmove" | "stopped" | "interrupted") {
     const segment = this.active?.segment;
     this.active = undefined;
+    this.progress = undefined;
     if (segment) this.emit({ kind: "end", segment, reason });
   }
 

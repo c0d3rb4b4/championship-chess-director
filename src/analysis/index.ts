@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { startDeepService } from "./service.js";
 import { DEFAULT_POSITION } from "chess.js";
 import { approvedEngine, type EngineEvent } from "./engine.js";
 import { installation, integer, position } from "./contracts.js";
@@ -6,6 +8,13 @@ import { LocalSlot } from "./local-slot.js";
 // Explicit local acceptance probe for a pinned native binary. Never starts from the director
 // or streamer, never listens on a socket, and always has a finite workload.
 async function main(args: string[]) {
+  if (args[0] === "serve" && args.length === 2) {
+    const service = await startDeepService(JSON.parse(await readFile(args[1], "utf8")));
+    const stop = () => { void service.close().catch(error => { console.error(error.message); process.exitCode = 1; }); };
+    process.once("SIGTERM", stop);
+    process.once("SIGINT", stop);
+    return;
+  }
   if (args.length !== 4 || args[0] !== "probe")
     throw Error('Usage: node dist/analysis-worker.mjs probe /absolute/stockfish SHA256 "Stockfish VERSION"');
   const [, path, binarySha256, engineName] = args;

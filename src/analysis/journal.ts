@@ -1,0 +1,117 @@
+import { randomUUID } from "node:crypto";
+import { Worker } from "node:worker_threads";
+import type { ControlReply, ControlStatus, Mutation } from "./control.js";
+import type { Bounds, Page, Recorded } from "./journal-db.js";
+
+interface Reply { resolve: (value: unknown) => void; reject: (error: Error) => void }
+
+// Only committed rows have a sequence. Batch writes and paged reads never run SQLite on the engine thread.
+export class WorkerJournal {
+  readonly bootId = randomUUID();
+  private worker: Worker;
+  private rpcId = 0;
+  private replies = new Map<number, Reply>();
+  private queue: Recorded[] = [];
+  private drops = 0;
+  private timer?: NodeJS.Timeout;
+  private writing?: Promise<void>;
+  private closing = false;
+  private failed?: Error;
+  private pressured = false;
+  private committed!: Bounds;
+  private ready: Promise<void>;
+
+  private constructor(path: string, workerId: string, private readonly halt: (reason: string) => void, writer: URL) {
+    this.worker = new Worker(writer, { workerData: { path, workerId, bootId: this.bootId } });
+    this.ready = new Promise<Bounds>((resolve, reject) => this.replies.set(0, { resolve: v => resolve(v as Bounds), reject }))
+      .then(bounds => { this.committed = bounds; });
+    this.worker.on("message", ({ id, result, error }) => {
+      const reply = this.replies.get(id);
+      this.replies.delete(id);
+      if (error) reply?.reject(Error(error)); else reply?.resolve(result);
+    });
+    this.worker.on("error", e => this.fail(e instanceof Error ? e : Error(String(e))));
+    this.worker.on("exit", () => { if (!this.closing || this.replies.size) this.fail(Error("Journal writer exited")); });
+  }
+
+  static async open(path: string, workerId: string, halt: (reason: string) => void,
+      writer = new URL("./journal-writer.mjs", import.meta.url)) {
+    const journal = new WorkerJournal(path, workerId, halt, writer);
+    try { await journal.ready; return journal; }
+    catch (error) { await journal.worker.terminate(); throw error; }
+  }
+
+  get status() { return { ...this.committed, bootId: this.bootId, recording: this.failed ? "failed" :
+    this.pressured ? "inhibited" : "ready", error: this.failed?.message }; }
+
+  private fail(error: Error) {
+    if (this.failed) return;
+    this.failed = error;
+    clearTimeout(this.timer);
+    for (const reply of this.replies.values()) reply.reject(error);
+    this.replies.clear();
+    this.halt(error.message);
+  }
+  private rpc<T>(request: object): Promise<T> {
+    if (this.failed) return Promise.reject(this.failed);
+    if (this.replies.size > 64) return Promise.reject(Error("Journal busy"));
+    return new Promise<T>((resolve, reject) => {
+      const id = ++this.rpcId;
+      this.replies.set(id, { resolve: value => resolve(value as T), reject });
+      this.worker.postMessage({ id, ...request });
+    });
+  }
+  record(event: { kind: string; segment?: { searchId: string } } & Record<string, unknown>) {
+    if (this.failed || this.closing) return;
+    if (this.queue.length >= 512) this.drops++;
+    else this.queue.push({ ...event, bootId: this.bootId, utcMs: Date.now(), monotonicMs: performance.now() });
+    if (this.queue.length >= 384 && !this.pressured) {
+      this.pressured = true;
+      this.halt("Journal backlog at high-water mark");
+    }
+    if (this.queue.length >= 128) this.flush();
+    else if (!this.timer && !this.writing) this.timer = setTimeout(() => this.flush(), 100);
+  }
+
+  private flush() {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    if (this.writing || !this.queue.length || this.failed) return;
+    const batch = this.queue.splice(0, 128);
+    // Insert the gap before any subsequently admitted rows, after every preceding accepted row.
+    if (this.drops) {
+      this.queue.push({ kind: "recording-gap", reason: "writer-overflow", dropped: this.drops,
+        utcMs: Date.now(), bootId: this.bootId });
+      this.drops = 0;
+    }
+    this.writing = this.rpc<Bounds>({ op: "write", batch }).then(bounds => { this.committed = bounds; },
+      error => this.fail(error)).finally(() => { this.writing = undefined; this.flush(); });
+  }
+  control() { return this.rpc<ControlStatus>({ op: "control" }); }
+  async mutate(mutation: Mutation) {
+    try {
+      const reply = await this.rpc<ControlReply & { bounds: Bounds }>({ op: "mutate", mutation });
+      this.committed = reply.bounds;
+      return reply;
+    }
+    catch (error) {
+      if (!["HISTORY_GAP", "LEASE_BUSY", "STALE_FENCE", "INVALID_ACK", "COMMAND_CONFLICT", "REVISION_CONFLICT",
+          "Invalid counter", "Journal busy"].includes((error as Error).message)) this.fail(error as Error);
+      throw error;
+    }
+  }
+  async drain() {
+    this.flush();
+    while (this.writing) await this.writing;
+    if (this.failed) throw this.failed;
+  }
+  page(journalId: string, after: string, limit = 128) {
+    if (this.closing) return Promise.reject(Error("Journal closed"));
+    return this.rpc<Page>({ op: "page", journalId, after, limit });
+  }
+  async close() {
+    this.closing = true;
+    try { await this.drain(); await this.rpc({ op: "close" }); }
+    finally { await this.worker.terminate(); }
+  }
+}

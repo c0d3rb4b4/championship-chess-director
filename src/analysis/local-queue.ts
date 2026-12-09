@@ -126,7 +126,7 @@ export class LocalQueue {
   }
 
   observe(event: EngineEvent, now: number) {
-    if (event.kind === "fault") return;
+    if (event.kind === "fault" || event.kind === "capabilities") return;
     if (event.kind === "start") {
       const job = this.jobs.get(event.segment.jobId);
       if (!job) throw Error("Dispatched work has no demand");

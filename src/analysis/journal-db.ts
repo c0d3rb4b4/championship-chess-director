@@ -1,0 +1,108 @@
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { LeaseControl, type Mutation } from "./control.js";
+import { counter, integer } from "./contracts.js";
+
+// Lives on the worker's dedicated writer thread. All cursor arithmetic stays in SQLite or bigint.
+export class JournalDb {
+  private readonly lock: DatabaseSync;
+  private readonly db!: DatabaseSync;
+  readonly journalId: string;
+  readonly control: LeaseControl;
+  constructor(path: string, readonly workerId: string, readonly bootId: string) {
+    this.lock = new DatabaseSync(path + ".lock");
+    try {
+      this.lock.exec("BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS owner (id INTEGER)");
+      this.db = new DatabaseSync(path);
+      this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+      const version = this.db.prepare("PRAGMA user_version").get()!.user_version;
+      if (version !== 0 && version !== 1) throw Error("Unsupported journal schema");
+      this.db.exec(`
+        BEGIN IMMEDIATE;
+        CREATE TABLE IF NOT EXISTS identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), worker TEXT NOT NULL, journal TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS active_searches (search TEXT PRIMARY KEY, segment TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS session (singleton INTEGER PRIMARY KEY CHECK(singleton=1), boot TEXT NOT NULL);
+        PRAGMA user_version=1;
+      `);
+      this.db.prepare("INSERT OR IGNORE INTO identity VALUES (1, ?, ?)").run(workerId, randomUUID());
+      const row = this.db.prepare("SELECT worker, journal FROM identity").get()!;
+      if (row.worker !== workerId) throw Error("Journal belongs to another worker");
+      this.journalId = String(row.journal);
+      this.control = new LeaseControl(this.db, this.journalId);
+      const previous = this.db.prepare("SELECT boot FROM session").get();
+      if (previous) this.append({ kind: "recording-gap", reason: "unclean-worker-exit", previousBootId: previous.boot,
+        recoveredByBootId: bootId, utcMs: Date.now() });
+      this.db.prepare("INSERT OR REPLACE INTO session VALUES (1, ?)").run(bootId);
+      for (const active of this.db.prepare("SELECT segment FROM active_searches").all()) {
+        this.append({ kind: "recording-gap", reason: "unclean-search-end", segment: JSON.parse(String(active.segment)),
+          recoveredByBootId: bootId, utcMs: Date.now() });
+      }
+      this.db.exec("DELETE FROM active_searches; COMMIT");
+    } catch (e) {
+      this.db!?.close();
+      this.lock.close();
+      throw e;
+    }
+  }
+
+  private append(payload: object) {
+    this.db.prepare("INSERT INTO events(payload) VALUES (?)").run(JSON.stringify(payload));
+  }
+
+  write(batch: Recorded[]) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const start = this.db.prepare("INSERT INTO active_searches VALUES (?, ?)");
+      const end = this.db.prepare("DELETE FROM active_searches WHERE search=?");
+      for (const event of batch) {
+        if (event.kind === "start" && event.segment) start.run(event.segment.searchId, JSON.stringify(event.segment));
+        if (event.kind === "end" && event.segment) end.run(event.segment.searchId);
+        this.append(event);
+      }
+      this.db.exec("COMMIT");
+    } catch (e) { this.db.exec("ROLLBACK"); throw e; }
+    return this.bounds();
+  }
+
+  mutate(request: Mutation, now: number) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = this.control.apply(request, now, this.bounds().last);
+      if (!result.duplicate && (request.op === "assign" || request.op === "acquire" || request.op === "release"))
+        this.append({ kind: request.op, bootId: this.bootId, utcMs: Date.now(), fence: result.status.fence,
+          ...(request.op === "assign" && { revision: request.revision, desired: request.desired }) });
+      this.db.exec("COMMIT");
+      return result;
+    } catch (e) { this.db.exec("ROLLBACK"); throw e; }
+  }
+
+  bounds() {
+    const row = this.db.prepare("SELECT CAST(MIN(seq) AS TEXT) AS first, CAST(MAX(seq) AS TEXT) AS last FROM events").get()!;
+    return { workerId: this.workerId, journalId: this.journalId, first: String(row.first ?? "0"), last: String(row.last ?? "0") };
+  }
+  page(journalId: string, after: string, limit: number) {
+    counter(after);
+    integer(limit, 1, 1000, "page size");
+    const bounds = this.bounds(), cursor = BigInt(after);
+    if (journalId !== this.journalId || cursor > BigInt(bounds.last) || cursor + 1n < BigInt(bounds.first))
+      throw Error("HISTORY_GAP");
+    const entries: Array<{ eventSeq: string; event: Recorded }> = [];
+    let bytes = 0;
+    for (const row of this.db.prepare("SELECT CAST(seq AS TEXT) AS seq, payload FROM events WHERE events.seq > ? ORDER BY events.seq LIMIT ?").iterate(cursor, limit)) {
+      if (BigInt(String(row.seq)) !== cursor + BigInt(entries.length) + 1n) throw Error("HISTORY_GAP");
+      const entry = { eventSeq: String(row.seq), event: JSON.parse(String(row.payload)) };
+      bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
+      if (bytes > 2 * 1024 * 1024 - 1024) break;
+      entries.push(entry);
+    }
+    return { ...bounds, entries };
+  }
+  close() {
+    try { this.db.exec("DELETE FROM session"); } finally { this.db.close(); this.lock.close(); }
+  }
+}
+
+export interface Recorded { kind: string; segment?: { searchId: string }; bootId?: string; utcMs: number; [key: string]: unknown }
+export type Bounds = ReturnType<JournalDb["bounds"]>;
+export type Page = ReturnType<JournalDb["page"]>;
