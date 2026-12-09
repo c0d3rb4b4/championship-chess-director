@@ -213,3 +213,44 @@ automatic, visible and live alternatives demands can be re-admitted through
 their normal gates. Recovering finite accounts and importing projection
 evidence require separate reconciliation. A central backup that has itself
 lost an already acknowledged cursor still fails closed.
+
+## Repair missing projection evidence from a paired backup
+
+Use this procedure when the director reports `PROJECTION_EVIDENCE_MISSING`
+and the current broadcast database still has the matching receipt. Work off air
+with the director stopped. Keep copies of the current databases for rollback.
+Use a consistent **pair** of backup databases from the same deployment. Each
+must be a SQLite backup or a clean, checkpointed copy taken with the director
+stopped. Keep the pair fixed during export and record its provenance with the
+incident. Use a new output filename in a private directory.
+
+```sh
+umask 077
+node dist/analysis-archive.mjs export-evidence /backup/analysis.sqlite DEPLOYMENT /backup/broadcast.sqlite PROJECTION_ID > /private/evidence.json
+node dist/analysis-archive.mjs import-evidence /absolute/analysis.sqlite DEPLOYMENT /absolute/broadcast.sqlite /private/evidence.json APPROVED_SHA256 INCIDENT_ID
+```
+
+Export accepts up to 32 explicitly selected IDs per page. The output includes
+the exact envelopes, the receiver dispositions and a SHA-256 digest of the
+serialized page wrapped in a one-element JSON array. Record that digest from
+the trusted export after reviewing the IDs, timestamps and dispositions. Import
+requires it as a separate argument. Backups from the window after the broadcaster
+committed and before the archive settled are supported. The backup receiver
+determines the disposition when a matching delivery is still pending.
+
+Import also checks every **current** receipt independently. An accepted receipt
+must link to a matching original feed event, including source, root, game identity,
+first receipt and eligibility. It adds only missing immutable ledger rows. The page
+and its incident receipt commit together. Repeating the same page and incident is
+safe. The procedure preserves existing gaps, cursors and broadcast receipts. It
+never invents a receipt or a score. If either backup lacks matching evidence, the
+current receipt is absent, or any row disagrees, the page fails. Preserve the
+databases for investigation or restore a verified pair. Do not edit cursors or
+forge evidence to unblock startup.
+
+On the next director startup, confirm projection recovery completes and verify
+the repaired IDs. If the broadcast database is later restored again and loses
+an accepted receipt, the startup sweep can retry the original envelope only
+through the normal eligibility, HOLD, authority, ownership and scene checks.
+Superseded receipts stay superseded. The repair command does not run a worker,
+touch programme output or apply any changes to the broadcast database.

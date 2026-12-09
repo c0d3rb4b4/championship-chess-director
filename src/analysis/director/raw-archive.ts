@@ -1,12 +1,12 @@
+import type { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readSync, statSync,
   unlinkSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { counter, digest, integer } from "../contracts.js";
-import { lockShadowArchive } from "./archive-lock.js";
+import { withStoppedArchive } from "./archive-lock.js";
 
 const format = "stockfish-central-raw-v1";
 const day = 86_400_000;
@@ -26,23 +26,6 @@ function parseKey(value: unknown): Key {
     throw Error("Invalid observation cursor");
   counter(value[2]);
   return value as Key;
-}
-
-function stopped<T>(path: string, deployment: string, action: (db: DatabaseSync) => T): T {
-  if (!isAbsolute(path) || !lstatSync(path).isFile()) throw Error("Use an existing absolute director archive file");
-  const lock = lockShadowArchive(path);
-  let db: DatabaseSync | undefined;
-  try {
-    db = new DatabaseSync(path);
-    if (db.prepare("PRAGMA user_version").get()?.user_version !== 1 ||
-        !db.prepare("SELECT 1 FROM sqlite_schema WHERE name='shadow_owner' AND type='table'").get())
-      throw Error("Unsupported director archive");
-    if (db.prepare("SELECT deployment FROM shadow_owner WHERE singleton=1").get()?.deployment !== deployment)
-      throw Error("WRONG_DEPLOYMENT");
-    return action(db);
-  } finally {
-    try { db?.close(); } finally { lock.close(); }
-  }
 }
 
 function syncDirectory(path: string) {
@@ -102,7 +85,7 @@ export function exportCentralRaw(path: string, deployment: string, directory: st
   if (!isAbsolute(directory) || !lstatSync(directory).isDirectory()) throw Error("Use an existing absolute archive directory");
   const cutoffUtcMs = cutoff(days, now);
   const cursor = after === undefined ? ["", "", ""] : parseKey(JSON.parse(after));
-  return stopped(path, deployment, db => {
+  return withStoppedArchive(path, deployment, db => {
     const rows = db.prepare(`${select} WHERE (worker,journal,seq)>(?,?,?)
       ORDER BY worker,journal,seq LIMIT ?`).iterate(...cursor, pageSize);
     const page: Page = { format, deployment, cutoffUtcMs, entries: [] };
@@ -162,7 +145,7 @@ function hasInventory(db: DatabaseSync) {
 export function retireCentralRaw(path: string, deployment: string, archivePath: string, days = 30, now = Date.now()) {
   const { page, hash } = readPage(archivePath, deployment, true);
   integer(page.cutoffUtcMs, 0, cutoff(days, now), "archive cutoff");
-  return stopped(path, deployment, db => {
+  return withStoppedArchive(path, deployment, db => {
     syncDirectory(archivePath);
     db.exec("PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
     try {
@@ -200,7 +183,7 @@ export function retireCentralRaw(path: string, deployment: string, archivePath: 
 
 export function centralRawInventory(path: string, deployment: string, after = 0) {
   integer(after, 0, Number.MAX_SAFE_INTEGER, "inventory cursor");
-  return stopped(path, deployment, db => {
+  return withStoppedArchive(path, deployment, db => {
     if (!hasInventory(db))
       return { receipts: [] };
     const receipts = db.prepare(`SELECT id,sha256,archive_path AS archivePath,cutoff AS cutoffUtcMs,retired AS retiredUtcMs,entries
@@ -213,7 +196,7 @@ export function centralRawInventory(path: string, deployment: string, after = 0)
 // against the same receipt without changing either the receipt or its observations.
 export function verifyCentralRaw(path: string, deployment: string, id: number, copy?: string) {
   integer(id, 1, Number.MAX_SAFE_INTEGER, "archive receipt ID");
-  return stopped(path, deployment, db => {
+  return withStoppedArchive(path, deployment, db => {
     const receipt = hasInventory(db) &&
       db.prepare("SELECT sha256,archive_path,cutoff,entries FROM central_raw_archives WHERE id=?").get(id);
     if (!receipt) throw Error("Unknown central raw archive receipt");
@@ -231,7 +214,7 @@ export function verifyCentralRaw(path: string, deployment: string, id: number, c
 }
 
 export function compactCentralArchive(path: string, deployment: string) {
-  return stopped(path, deployment, db => {
+  return withStoppedArchive(path, deployment, db => {
     const checkpoint = () => {
       if (db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy !== 0) throw Error("Archive has active SQLite readers");
     };

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {mkdtempSync,rmSync,copyFileSync,writeFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
 import {pathToFileURL} from "node:url";
 import {setTimeout as sleep} from "node:timers/promises";
 import {tmpdir} from "node:os";
@@ -9,6 +10,7 @@ import {DatabaseSync} from "node:sqlite";
 import {DEFAULT_POSITION} from "chess.js";
 import {Store} from "../src/server/store.js";
 import {exportCentralRaw,retireCentralRaw} from "../src/analysis/director/raw-archive.js";
+import {exportProjectionEvidence, importProjectionEvidence} from "../src/analysis/director/evidence-repair.js";
 import {ShadowArchive} from "../src/analysis/director/archive.js";
 import {ProjectionRecovery,recoveryPageSize} from "../src/analysis/director/projection-recovery.js";
 import {validatedTarget} from "../src/analysis/director/shadow.js";
@@ -64,7 +66,12 @@ function fixture(t:import("node:test").TestContext) {
     return pages;
   }
   const inspect=(sql:string)=>{const db=new DatabaseSync(path);try{return db.prepare(sql).get();}finally{db.close();}};
-  return {get store(){return store;},get archive(){return archive;},path,ap,raw,stage,snapshot,restore,retireRaw,recover,inspect};
+  return {get store(){return store;},get archive(){return archive;},path,ap,raw,stage,snapshot,restore,retireRaw,recover,inspect,
+    offline<T>(action:()=>T) {
+      archive.close();store.close();
+      try { return action(); }
+      finally { store=new Store(path);archive=new ShadowArchive(ap,"deployment",10,{workerId:"w",journalId:"j",analysisProfileId:"p"}); }
+    }};
 }
 
 test("broadcast restore replays settled evidence once with original delay, HOLD and correction gates",t=>{
@@ -152,6 +159,18 @@ test("restored local alternatives and child frames preserve envelopes and rechec
   for(const item of [deep,alt,scene]){
     assert.equal(f.store.receiveRootProjection(item,110,true,true),"accepted");f.archive.settleProjection(item.id,"accepted");
   }
+  const backupBroadcast=f.path+".paired";
+  f.offline(()=>copyFileSync(f.path,backupBroadcast));
+  f.snapshot("archive");
+  f.offline(()=>{
+    const bundle=exportProjectionEvidence(f.ap+".backup","deployment",backupBroadcast,[alt.id,scene.id]);
+    const file=f.ap+".local-evidence";
+    writeFileSync(file,JSON.stringify(bundle));
+    const archive=new DatabaseSync(f.ap);
+    try { archive.prepare("DELETE FROM projection_delivery_evidence WHERE id IN (?,?)").run(alt.id,scene.id); }
+    finally { archive.close(); }
+    assert.equal(importProjectionEvidence(f.ap,"deployment",f.path,file,bundle.sha256,"LOCAL-1").imported,2);
+  });
   f.restore("broadcast");f.recover();
   const deliveries=recovered(f.archive,110);assert.equal(deliveries.length,3);
   for(const item of deliveries){assert.equal(f.store.receiveRootProjection(item,110,true,true),"accepted");f.archive.settleProjection(item.id,"accepted");}
@@ -192,4 +211,102 @@ test("director thread bridge routes recovery before delivery and keeps recovery 
   await sleep(50); // Script deliberately sends a healthy recording update after the failure.
   assert.equal(shadow.status.state,"blocked");assert.equal(shadow.status.reason,"PROJECTION_EVENT_MISSING");
   assert.deepEqual(calls,["reconcile","deliver"]);
+});
+
+test("paired evidence CLI repairs a missing ledger without resetting cursor, receipt, delay or release gates",t=>{
+  const f=fixture(t);
+  const item=f.stage();
+  f.snapshot("broadcast");
+  const olderBroadcast=f.path+".earlier";
+  copyFileSync(f.path+".backup",olderBroadcast);
+  assert.equal(f.store.receiveRootProjection(item,110,true),"accepted");
+  // The backup is from the lost-reply window. Its accepted broadcaster receipt
+  // is authoritative even though the sender's envelope has not settled yet.
+  f.snapshot("archive");f.snapshot("broadcast");
+  const entry=process.env.ANALYSIS_TEST_ARCHIVE_CLI;
+  const bundlePath=f.ap+".evidence.json";
+  const cursor=f.archive.cursor("w","j");
+  f.offline(()=>{
+    const result=entry ? JSON.parse(execFileSync(process.execPath,[entry,"export-evidence",f.ap+".backup",
+      "deployment",f.path+".backup",item.id],{encoding:"utf8"})) :
+      exportProjectionEvidence(f.ap+".backup","deployment",f.path+".backup",[item.id]);
+    assert.equal(result.page.entries[0].disposition,"accepted");
+    assert.deepEqual(JSON.parse(result.page.entries[0].payload),item);
+    writeFileSync(bundlePath,JSON.stringify(result));
+    const db=new DatabaseSync(f.ap);
+    try { db.exec("DELETE FROM projection_delivery_evidence; DELETE FROM analysis_projection_outbox"); }
+    finally { db.close(); }
+  });
+  assert.throws(()=>f.recover(),/PROJECTION_EVIDENCE_MISSING/);
+  f.offline(()=>{
+    const {sha256}=exportProjectionEvidence(f.ap+".backup","deployment",f.path+".backup",[item.id]);
+    const run=()=>entry ? JSON.parse(execFileSync(process.execPath,[entry,"import-evidence",f.ap,
+      "deployment",f.path,bundlePath,sha256,"INC-123"],{encoding:"utf8"})) :
+      importProjectionEvidence(f.ap,"deployment",f.path,bundlePath,sha256,"INC-123");
+    assert.equal(run().imported,1);
+    assert.equal(run().imported,0);
+    const db=new DatabaseSync(f.ap,{readOnly:true});
+    try {
+      assert.equal(db.prepare("SELECT incident FROM projection_evidence_repairs WHERE digest=?").get(sha256)?.incident,"INC-123");
+      assert.equal(db.prepare("SELECT count(*) n FROM gaps WHERE reason='PROJECTION_EVIDENCE_MISSING'").get()?.n,1);
+    } finally { db.close(); }
+  });
+  assert.equal(f.archive.cursor("w","j"),cursor);
+  f.recover();
+  assert.deepEqual(recovered(f.archive,110),[]);
+  assert.equal(f.inspect("SELECT count(*) n FROM deep_projection_receipts")?.n,1);
+  copyFileSync(olderBroadcast,f.path+".backup");
+  f.restore("broadcast");
+  f.recover();
+  assert.deepEqual(recovered(f.archive,109),[]);
+  assert.deepEqual(recovered(f.archive,110),[item]);
+  assert.equal(f.store.receiveRootProjection(item,110,false),undefined);
+  f.store.feedEvent(1,"game","authority",null,20,120,null,{interrupted:true,position:null});
+  assert.equal(f.store.receiveRootProjection(item,120,true),"superseded");
+});
+
+test("evidence repair rejects tampering, partial or conflicting receipts and rolls back a failed page",t=>{
+  const f=fixture(t), earlier=f.stage();
+  assert.equal(f.store.receiveRootProjection(earlier,110,true),"accepted");
+  f.archive.settleProjection(earlier.id,"accepted");
+  const later=f.stage(22,510);
+  const items=[earlier,later].sort((a,b)=>a.id<b.id?-1:1);
+  f.store.feedEvent(1,"game","authority",null,20,120,null,{interrupted:true,position:null});
+  assert.equal(f.store.receiveRootProjection(later,610,true),"superseded");
+  f.archive.settleProjection(later.id,"superseded");
+  f.snapshot("archive");f.snapshot("broadcast");
+  const bundle=exportProjectionEvidence(f.ap+".backup","deployment",f.path+".backup",items.map(item=>item.id));
+  const file=f.ap+".evidence.json";
+  const run=()=>importProjectionEvidence(f.ap,"deployment",f.path,file,bundle.sha256,"INC-124");
+  const tampered=structuredClone(bundle);
+  tampered.page.entries[0].payload=tampered.page.entries[0].payload.replace("firstReceipt","changedReceipt");
+  writeFileSync(file,JSON.stringify(tampered));
+  assert.throws(run,/Invalid evidence page or digest/);
+  writeFileSync(file,JSON.stringify(bundle));
+  assert.throws(run,/locked/);
+
+  f.offline(()=>{
+    const archive=new DatabaseSync(f.ap), broadcast=new DatabaseSync(f.path);
+    try {
+      archive.exec("DELETE FROM projection_delivery_evidence; DELETE FROM analysis_projection_outbox");
+      const noEvidence=()=>assert.equal(archive.prepare("SELECT count(*) n FROM projection_delivery_evidence").get()?.n,0);
+      const receipt=broadcast.prepare("SELECT * FROM deep_projection_receipts WHERE id=?").get(items[1].id)!;
+      broadcast.prepare("DELETE FROM deep_projection_receipts WHERE id=?").run(items[1].id);
+      assert.throws(run,/PROJECTION_RECEIPT_MISSING/);noEvidence();
+      broadcast.prepare("INSERT INTO deep_projection_receipts VALUES(?,?,?)").run(receipt.id,receipt.fingerprint,receipt.event_id);
+      broadcast.exec("UPDATE feed_events SET eligible_ms=eligible_ms+1 WHERE source='native-deep-shadow'");
+      assert.throws(run,/PROJECTION_EVENT_MISMATCH/);noEvidence();
+      broadcast.exec("UPDATE feed_events SET eligible_ms=eligible_ms-1 WHERE source='native-deep-shadow'");
+      archive.exec(`CREATE TRIGGER interrupted_import BEFORE INSERT ON projection_delivery_evidence
+        WHEN new.id='${items[1].id}' BEGIN SELECT RAISE(ABORT,'injected import interruption'); END;`);
+      assert.throws(run,/injected import interruption/);noEvidence();
+      assert.equal(archive.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='projection_evidence_repairs'").get()?.n,0);
+      archive.exec("DROP TRIGGER interrupted_import");
+      assert.equal(run().imported,2);
+      assert.equal(archive.prepare("SELECT disposition FROM projection_delivery_evidence WHERE id=?").get(later.id)?.disposition,"superseded");
+      assert.throws(()=>importProjectionEvidence(f.ap,"deployment",f.path,file,bundle.sha256,"OTHER"),/INCIDENT_CONFLICT/);
+    } finally { broadcast.close(); archive.close(); }
+  });
+  f.recover();
+  assert.deepEqual(recovered(f.archive,610),[]);
 });

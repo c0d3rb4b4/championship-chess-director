@@ -538,6 +538,8 @@ Projection IDs include source event/set identity and the publication binding. Th
 
 Preserve all meaningful score/PV changes in history, while coalescing ordinary programme projections to roughly two updates per second per source. Root changes and invalidations bypass that display throttle. A slow browser is disconnected/resnapshotted using the existing SSE behavior; it cannot backpressure engine output. Operator charts can downsample from recorded data without deleting it.
 
+If the archive is restored behind a surviving broadcast receipt and its envelope is absent, startup fails closed. Off-air repair may recover the exact envelope from a consistent paired backup, with an explicit incident and approved export digest. Both the backup receipt and the surviving current receipt must agree with the envelope and disposition. This inserts only missing ledger evidence. The startup sweep still owns replay and normal programme eligibility. See [paired evidence repair](ANALYSIS_JOURNAL_MAINTENANCE.md#repair-missing-projection-evidence-from-a-paired-backup).
+
 ### 11.5 Retention, saturation and truthful recording status
 
 Separate three retention classes:

@@ -1,11 +1,12 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
+import { exportProjectionEvidence, importProjectionEvidence } from "./evidence-repair.js";
 import { ShadowArchive } from "./archive.js";
 import { centralRawInventory, compactCentralArchive, exportCentralRaw, retireCentralRaw, verifyCentralRaw } from "./raw-archive.js";
 
 const [command, path, deployment, ...args] = process.argv.slice(2);
 const missing = () => {
-  throw Error("Expected export|retire|inventory|verify|compact|authorize-generation, archive path and deployment; see ANALYSIS_JOURNAL_MAINTENANCE.md");
+  throw Error("Expected export|retire|inventory|verify|compact|authorize-generation|export-evidence|import-evidence, archive path and deployment; see ANALYSIS_JOURNAL_MAINTENANCE.md");
 };
 try {
   if (!path || !deployment) missing();
@@ -35,6 +36,16 @@ try {
       const archive = new ShadowArchive(path, deployment);
       try { result = archive.authorizeGeneration(record); }
       finally { archive.close(); }
+      break;
+    }
+    case "export-evidence":
+      if (!target || args.length < 2) missing();
+      result = exportProjectionEvidence(path, deployment, target, args.slice(1));
+      break;
+    case "import-evidence": {
+      const [broadcast, file, sha256, incident] = args;
+      if (!broadcast || !file || !sha256 || !incident || args.length !== 4) missing();
+      result = importProjectionEvidence(path, deployment, broadcast, file, sha256, incident);
       break;
     }
     case "compact":
