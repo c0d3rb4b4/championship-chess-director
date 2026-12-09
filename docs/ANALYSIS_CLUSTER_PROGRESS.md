@@ -41,6 +41,59 @@ Physical commissioning still requires separately authorized access to both Macs,
 production TLS/container routes, ARM64 engine qualification, service/logout/reboot and
 dual-output/audio/load rehearsals. Both drafts remain unmerged and undeployed.
 
+### Spool archive verification and published revision
+
+Tested local implementation `045629d2ac5f95803d321520040beb777ceb47ff`, published as
+normal upstream child `80729f9668ef616846c1321eab50abef9d0685e7` of `ef8a54a2`.
+The seven published blobs match the tested local files. Local commits descend from a
+verification snapshot; the upstream commit preserves the actual shared history. This
+verification note is a documentation-only follow-up, not its own tested-code SHA.
+
+Windows x64, Node 24.15.0; exact locked dependencies already installed:
+
+```powershell
+npm.cmd run check
+npm.cmd run build
+npm.cmd run build:analysis-worker
+node --import tsx --test tests/native-retention.test.ts
+$env:NODE_OPTIONS='--require=./tests/support/offline-fetch.cjs'
+$testFiles=Get-ChildItem tests/*.test.ts | Where-Object Name -NotIn @('native-journal.test.ts','native-worker-service.test.ts','music-folder.test.ts') | ForEach-Object FullName
+node --import tsx --test @testFiles
+npm.cmd run test:endurance
+git diff --check
+```
+
+Typecheck, both builds and whitespace check passed. The final focused suite passed
+**11/11**; the final broader applicable suite passed **165/165**, zero failures/skips.
+Tests use real SQLite and execute all three bundled maintenance commands against a
+stopped fixture journal. They cover lock exclusion, wrong identities, unacknowledged
+rows, stale fences after reboot, export without retirement, duplicate retirement,
+altered manifests, age/page/byte limits, decimal ordering through 9–10, cursors beyond
+JavaScript's safe integer range, full-prefix retirement without identity reuse,
+cached depth-24 results and finite charges, schema-3 migration, failed-receipt transaction
+rollback, physical file compaction and director reconnect versus receiver rollback.
+Existing paired projection-recovery tests are included; the central delivery ledger
+is unchanged. These are deterministic development fixtures, not a power-cut rehearsal.
+
+The endurance command completed two accelerated eight-hour simulations with identical
+`b8fc76f33e764f6fb0351b655ccf2678dcee67461828af053cadaf2aac7fd212` digests, one restart
+per simulation and zero reported worst drift. An early byte-bound fixture exposed
+lexicographic sequence ordering; qualifying `ORDER BY events.seq` fixed it before the
+passing final runs. The Windows archive flush uses a writable descriptor as required
+by that platform. Neither issue remains unresolved.
+
+Not run locally: Unix executable/TLS/crash suites (`native-journal.test.ts` and
+`native-worker-service.test.ts`), the previously established sandbox-denied symlink
+fixture (`music-folder.test.ts`), browser captures (no UI change), sibling Python/CLI
+checks (no streamer runtime change), or a real-engine smoke (no approved native Windows
+binary). No physical Mac, ARM64, deployed TLS/container, power-loss, archive-size/load
+or streaming-performance validation is claimed. Hosted checks on `80729f96` were
+running at publication; final inspection is recorded separately if available.
+
+| Date | Revisions | Outcome |
+| --- | --- | --- |
+| 9 Dec 2026 | `ef8a54a2` → `80729f96`; local tested `045629d` | Implemented C3.1a stopped-worker spool export/retirement/compaction, eleven focused tests and schema-4 replay floor. 165 applicable tests and accelerated endurance passed. Continued #49; streamer unchanged. Next C3.1b central history export with delivery evidence preserved. |
+
 **Updated 9 December 2026.** Both worker journals and local projections are recorded in shadow. The operator can inspect retained deep scores, admitted candidate/variation/replay scores and now coherent live alternatives for the released board. Live-only read grants renew without restarting the unchanged search. Legacy ownership remains the installation default; native demand admission is separately opt-in. Auxiliary candidate, variation and replay scores can be published to both orientations and preview only during an explicitly enabled rehearsal. Live native provider promotion remains in shadow. Neither PR has merged and neither Mac has been deployed or commissioned.
 
 ## Continuation point
