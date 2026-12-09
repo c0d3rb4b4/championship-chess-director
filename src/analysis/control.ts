@@ -11,6 +11,7 @@ export type Mutation =
   | { op: "assign"; guard: Guard; commandId: string; expectedRevision: string; revision: string; desired: object };
 export interface ControlStatus {
   fence: string; revision: string; ack: string; confirmed: boolean;
+  desired?: { state: string; positionKey?: string; authorityRootId?: number };
   lease?: Guard & { expiresAt: number }; graceEndsAt?: number;
 }
 export interface ControlReply { status: ControlStatus; duplicate?: boolean }
@@ -32,9 +33,12 @@ export class LeaseControl {
   }
 
   status(): ControlStatus {
-    const row = this.db.prepare("SELECT CAST(fence AS TEXT) fence, CAST(revision AS TEXT) revision, CAST(ack AS TEXT) ack FROM control").get()!;
+    const row = this.db.prepare(`SELECT CAST(fence AS TEXT) fence, CAST(revision AS TEXT) revision, CAST(ack AS TEXT) ack,
+      json_extract(desired, '$.state') state, json_extract(desired, '$.position.positionKey') positionKey,
+      json_extract(desired, '$.authorityRootId') root FROM control`).get()!;
     return { fence: String(row.fence), revision: String(row.revision), ack: String(row.ack), lease: this.lease,
-      graceEndsAt: this.graceEndsAt, confirmed: this.confirmed };
+      graceEndsAt: this.graceEndsAt, confirmed: this.confirmed, desired: row.state ? { state: String(row.state),
+        ...(row.positionKey != null && { positionKey: String(row.positionKey) }), ...(row.root != null && { authorityRootId: Number(row.root) }) } : undefined };
   }
 
   apply(request: Mutation, now: number, high: string): ControlReply {

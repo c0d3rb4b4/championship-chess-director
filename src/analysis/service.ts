@@ -127,7 +127,7 @@ export async function startDeepService(config: WorkerConfig) {
     if (method === "GET") {
       if (path === "/v1/health") return json(res, 200, identityStatus);
       if (path === "/v1/status") return json(res, 200, { ...identityStatus, ...publicLease(control), actual: actor.status,
-        recording: journal.status, listeners: Object.fromEntries(bound), inhibited, desiredRevision: control.revision });
+        desired: control.desired, recording: journal.status, listeners: Object.fromEntries(bound), inhibited, desiredRevision: control.revision });
       if (path === "/v1/capabilities") return json(res, 200, { ...identityStatus, role: "deep", profile: node,
         analysisProfileId: profileId(node, 1, { kind: "infinite" }), queue: false, discovered: actor.capabilities });
       if (path === "/v1/history" || path === "/v1/events") {

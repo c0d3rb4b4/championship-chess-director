@@ -117,6 +117,7 @@ test("deep worker authenticates every route, rebinds clocks, tails committed row
   const status = (await call("/v1/status")).data;
   assert.equal(status.actual.segment.searchId, starts[0].event.segment.searchId);
   assert.equal(status.revision, "2");
+  assert.deepEqual(status.desired, { state: "running", positionKey, authorityRootId: 6 });
   assert.equal((await call(route, "PUT", { ...command, desired: { ...desired, authorityRootId: 9 } })).status, 409);
   const pause = { ...guard, expectedRevision: "2", commandId: "stop", desired: { role: "deep", state: "paused", revision: "3" } };
   assert.equal((await call(route, "PUT", pause)).status, 200);
@@ -127,6 +128,7 @@ test("deep worker authenticates every route, rebinds clocks, tails committed row
   service = await start(config);
   const reboot = (await call("/v1/status")).data;
   assert.equal(reboot.journalId, journalId); assert.notEqual(reboot.workerBootId, workerBootId);
+  assert.deepEqual(reboot.desired, { state: "paused" });
   assert.equal(reboot.actual.phase, "off"); assert.equal(reboot.acknowledged, before.last);
   assert.equal((await call("/v1/leases/" + lease.leaseId + "/renew", "POST", guard)).status, 409);
   const replay = (await call(historyUrl)).data;
