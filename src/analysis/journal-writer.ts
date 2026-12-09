@@ -3,7 +3,7 @@ import { JournalDb } from "./journal-db.js";
 
 const port = parentPort!;
 const db = new JournalDb(workerData.path, workerData.workerId, workerData.bootId, workerData.quotaMiB);
-port.postMessage({ id: 0, result: { ...db.bounds(), storage: db.storage() } });
+port.postMessage({ id: 0, result: { ...db.bounds(), storage: db.storage(), repaired: db.repaired } });
 port.on("message", request => {
   try {
     let result;

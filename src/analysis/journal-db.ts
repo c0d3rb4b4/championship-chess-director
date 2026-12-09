@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { LocalLedger, type Dispatch } from "./local-ledger.js";
 import { LeaseControl, type Mutation } from "./control.js";
 import { counter, integer } from "./contracts.js";
+import { repairMarker, type GenerationRepair } from "./generation-repair.js";
 import { retentionSchema } from "./journal-retention.js";
 
 // Lives on the worker's dedicated writer thread. All cursor arithmetic stays in SQLite or bigint.
@@ -11,10 +12,11 @@ export class JournalDb {
   private readonly lock: DatabaseSync;
   private readonly db!: DatabaseSync;
   readonly journalId: string;
+  readonly repaired: boolean;
   readonly local: LocalLedger;
   readonly control: LeaseControl;
   constructor(private readonly path: string, readonly workerId: string, readonly bootId: string,
-      private readonly quotaMiB = 8192) {
+      private readonly quotaMiB = 8192, repair?: GenerationRepair) {
     integer(quotaMiB, 1, 1024 * 1024, "journal quota MiB");
     this.lock = new DatabaseSync(path + ".lock");
     try {
@@ -24,7 +26,7 @@ export class JournalDb {
       const pageSize = Number(this.db.prepare("PRAGMA page_size").get()!.page_size);
       this.db.exec("PRAGMA max_page_count=" + Math.floor(quotaMiB * 1024 * 1024 / pageSize));
       const version = this.db.prepare("PRAGMA user_version").get()!.user_version;
-      if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4) throw Error("Unsupported journal schema");
+      if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) throw Error("Unsupported journal schema");
       this.db.exec(`
         BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), worker TEXT NOT NULL, journal TEXT NOT NULL);
@@ -32,8 +34,18 @@ export class JournalDb {
         CREATE TABLE IF NOT EXISTS active_searches (search TEXT PRIMARY KEY, segment TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS session (singleton INTEGER PRIMARY KEY CHECK(singleton=1), boot TEXT NOT NULL);
       `);
-      retentionSchema(this.db);
-      this.db.prepare("INSERT OR IGNORE INTO identity VALUES (1, ?, ?)").run(workerId, randomUUID());
+      retentionSchema(this.db, repair || version === 5 ? 5 : 4);
+      this.db.exec("CREATE TABLE IF NOT EXISTS generation_origin (singleton INTEGER PRIMARY KEY CHECK(singleton=1), payload TEXT NOT NULL)");
+      if (repair) {
+        if (version !== 0 || repair.workerId !== workerId) throw Error("Generation target must be a fresh journal");
+        this.db.prepare("INSERT INTO identity VALUES (1, ?, ?)").run(workerId, repair.journalId);
+        this.db.prepare("INSERT INTO generation_origin VALUES (1, ?)").run(JSON.stringify(repair));
+        this.append(repairMarker(repair));
+      } else {
+        this.db.prepare("INSERT OR IGNORE INTO identity VALUES (1, ?, ?)").run(workerId, randomUUID());
+      }
+      this.repaired = !!this.db.prepare("SELECT 1 FROM generation_origin").get();
+      if (this.repaired !== (!!repair || version === 5)) throw Error("Missing or unexpected journal generation provenance");
       const row = this.db.prepare("SELECT worker, journal FROM identity").get()!;
       if (row.worker !== workerId) throw Error("Journal belongs to another worker");
       this.journalId = String(row.journal);
@@ -86,6 +98,10 @@ export class JournalDb {
   }
 
   mutate(request: Mutation, now: number) {
+    if (this.repaired && request.op === "demands") {
+      const { demands } = request.desired as { demands: Array<{ budget: { kind: string } }> };
+      if (demands.some(demand => demand.budget.kind !== "infinite")) throw Error("FINITE_HISTORY_UNVERIFIED");
+    }
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = this.control.apply(request, now, this.bounds().last);

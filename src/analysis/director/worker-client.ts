@@ -3,7 +3,7 @@ import { createSecureContext } from "node:tls";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import type { IncomingMessage } from "node:http";
-import type { Incoming } from "./archive.js";
+import type { Incoming, ShadowArchive } from "./archive.js";
 import { id, object } from "../wire.js";
 
 export interface ShadowConfig {
@@ -151,6 +151,18 @@ export class WorkerClient {
     }
     throw Error("STREAM_CLOSED");
   }
+}
+
+// A configured generation change still needs the authorized genesis event.
+export async function reconcileRecording(client: Pick<WorkerClient, "json">, archive: ShadowArchive, config: LocalConnection,
+    status: { recording: {first:string;last:string}; acknowledged:string }, repaired: boolean, signal: AbortSignal) {
+  const {workerId, journalId} = config;
+  if (!archive.reconcile(workerId,journalId,status.recording,status.acknowledged,repaired)) return;
+  const page = await client.json("/v1/history?" + new URLSearchParams({journalId,after:"0",limit:"1"}),"GET",undefined,signal);
+  const first = page.entries?.[0];
+  if (page.workerId !== workerId || page.journalId !== journalId || page.first !== "1" ||
+      page.entries?.length !== 1 || first?.eventSeq !== "1") throw Error("HISTORY_GAP");
+  archive.ingest(workerId,journalId,[{entry:{workerId,journalId,eventSeq:first.eventSeq,event:first.event},receipt:Date.now()}]);
 }
 
 // Invoked explicitly by the operator. No lease, ACK, assignment, journal open or engine launch.

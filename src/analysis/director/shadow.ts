@@ -3,7 +3,7 @@ import { Chess, DEFAULT_POSITION } from "chess.js";
 import { installation, position, digest, counter, profileId } from "../contracts.js";
 import { id } from "../wire.js";
 import { ShadowArchive } from "./archive.js";
-import { WorkerClient, tlsOptions, type ShadowConfig } from "./worker-client.js";
+import { WorkerClient, reconcileRecording, tlsOptions, type ShadowConfig } from "./worker-client.js";
 
 export type RawTarget =
   | "paused"
@@ -136,7 +136,7 @@ export class ShadowCoordinator {
       throw Error("UNSUPPORTED_PROFILE");
     if (status.recording?.recording !== "ready") throw Error("RECORDING_FAILED");
     if (this.archive.pressured()) throw Error("ARCHIVE_PRESSURE");
-    this.archive.reconcile(c.workerId, c.journalId, status.recording, status.acknowledged);
+    await reconcileRecording(client,this.archive,c,status,cap.generationRepair === 1,signal);
     const identity = {
       protocolVersion: 1,
       coordinatorId: c.coordinatorId,

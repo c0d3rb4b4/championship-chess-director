@@ -56,6 +56,9 @@ async function tick(){
     if(cap.protocolVersion!==1 || cap.workerId!==config.workerId || cap.journalId!==config.journalId ||
         cap.role!=="local" || cap.allocationBarrier!==1 || cap.workerBootId!==o.boot ||
         cap.analysisProfileId!==config.analysisProfileId)throw Error("LOCAL_WORKER_IDENTITY");
+    if (cap.generationRepair === 1 && (recorded?.state !== "recording" || recorded.worker !== cap.workerId ||
+        recorded.journal !== cap.journalId || recorded.boot !== cap.workerBootId || !recorded.cursor || recorded.cursor === "0"))
+      return;
     const node=installation(cap.profile);
     profiles=[1,2].map(width=>profileId(node,width,{kind:"infinite"}));
     if(profiles[0]!==config.analysisProfileId)throw Error("LOCAL_WORKER_IDENTITY");

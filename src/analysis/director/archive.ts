@@ -1,5 +1,6 @@
 import { statSync, statfsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { generationRepair, repairMarker } from "../generation-repair.js";
 import { counter, digest, integer } from "../contracts.js";
 import { lockShadowArchive } from "./archive-lock.js";
 import { recoveryPageSize, type ProjectionEvidence } from "./projection-recovery.js";
@@ -84,6 +85,9 @@ export class ShadowArchive {
           payload TEXT NOT NULL, disposition TEXT CHECK(disposition IN ('accepted','superseded')));
         CREATE INDEX IF NOT EXISTS delivery_evidence_due ON projection_delivery_evidence(json_extract(payload,'$.eligibleAt'))
           WHERE disposition IS NULL;
+        CREATE TABLE IF NOT EXISTS journal_repairs(worker TEXT NOT NULL, journal TEXT NOT NULL, previous TEXT NOT NULL,
+          incident TEXT NOT NULL, payload TEXT NOT NULL, adopted INTEGER,
+          PRIMARY KEY(worker,journal), UNIQUE(worker,previous), UNIQUE(worker,incident));
         CREATE TABLE IF NOT EXISTS gaps(worker TEXT, journal TEXT, cursor TEXT, reason TEXT, observed INTEGER,
           details TEXT NOT NULL, PRIMARY KEY(worker,journal,cursor,reason));
         PRAGMA user_version=1;`);
@@ -108,8 +112,38 @@ export class ShadowArchive {
       .prepare("INSERT OR IGNORE INTO gaps VALUES(?,?,?,?,?,?)")
       .run(worker, journal, this.cursor(worker, journal), reason, Date.now(), JSON.stringify(details));
   }
-  reconcile(worker: string, journal: string, bounds: { first: string; last: string }, ack: string) {
+  authorizeGeneration(value: unknown) {
+    const r = generationRepair(value);
+    const payload = JSON.stringify(r);
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const existing = this.db.prepare("SELECT payload FROM journal_repairs WHERE worker=? AND journal=?").get(r.workerId,r.journalId);
+      if (existing) {
+        if (existing.payload !== payload) throw Error("GENERATION_REPAIR_CONFLICT");
+      } else {
+        const pending = this.db.prepare("SELECT 1 FROM journal_repairs WHERE worker=? AND adopted IS NULL").get(r.workerId);
+        if (pending || this.cursor(r.workerId,r.previousJournalId) !== r.expectedDirectorCursor ||
+            this.db.prepare("SELECT 1 FROM streams WHERE worker=? AND journal=?").get(r.workerId,r.journalId))
+          throw Error("GENERATION_REPAIR_CONFLICT");
+        this.db.prepare("INSERT INTO journal_repairs VALUES(?,?,?,?,?,NULL)")
+          .run(r.workerId,r.journalId,r.previousJournalId,r.incidentId,payload);
+      }
+      this.db.exec("COMMIT");
+      return { workerId:r.workerId, journalId:r.journalId, duplicate:!!existing };
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  reconcile(worker: string, journal: string, bounds: { first: string; last: string }, ack: string, repaired = false) {
     const cursor = BigInt(this.cursor(worker, journal));
+    const approval = this.db.prepare("SELECT adopted FROM journal_repairs WHERE worker=? AND journal=?").get(worker,journal);
+    const replaced = this.db.prepare("SELECT 1 FROM journal_repairs WHERE worker=? AND previous=?").get(worker,journal);
+    const other = this.db.prepare("SELECT 1 FROM streams WHERE worker=? AND journal<>? LIMIT 1").get(worker,journal);
+    if (replaced || (repaired !== !!approval) || (cursor === 0n && other && !approval)) {
+      this.gap(worker,journal,"unauthorized-journal-generation",{ ...bounds, ack });
+      throw Error("HISTORY_GAP");
+    }
     if (
       BigInt(counter(bounds.last)) < cursor ||
       BigInt(counter(ack)) > cursor ||
@@ -118,6 +152,7 @@ export class ShadowArchive {
       this.gap(worker, journal, "incompatible-cursor", { ...bounds, ack });
       throw Error("HISTORY_GAP");
     }
+    return approval?.adopted === null;
   }
   bind(binding: Binding, witness?:string) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -179,6 +214,7 @@ export class ShadowArchive {
           continue;
         }
         if (seq !== cursor + 1n) throw Error("HISTORY_GAP");
+        if (seq === 1n) this.adoptGeneration(worker,journal,entry.event,hash,receipt);
         const seg = entry.event.segment as Record<string, unknown> | undefined;
         const field = (k: string) => (typeof seg?.[k] === "string" ? (seg[k] as string) : null);
         this.db
@@ -214,6 +250,18 @@ export class ShadowArchive {
       throw e;
     }
     return cursor.toString();
+  }
+  private adoptGeneration(worker: string, journal: string, event: Incoming["event"], hash: string, receipt: number) {
+    const approval = this.db.prepare("SELECT previous,payload,adopted FROM journal_repairs WHERE worker=? AND journal=?")
+      .get(worker,journal);
+    if (!approval && event.reason !== "journal-generation-repair") return;
+    if (!approval || approval.adopted !== null) throw Error("HISTORY_GAP");
+    const r = generationRepair(JSON.parse(String(approval.payload)));
+    if (hash !== digest([repairMarker(r)]) || this.cursor(worker,r.previousJournalId) !== r.expectedDirectorCursor)
+      throw Error("HISTORY_GAP");
+    this.db.prepare("UPDATE journal_repairs SET adopted=? WHERE worker=? AND journal=?").run(receipt,worker,journal);
+    this.db.prepare("INSERT INTO gaps VALUES(?,?,?,?,?,?)")
+      .run(worker,r.previousJournalId,r.expectedDirectorCursor,"journal-generation-repair",receipt,JSON.stringify(r));
   }
   private indexLocal(entry:Incoming,receipt:number) {
     indexLocalLine(this.db,entry,receipt,()=>typeof entry.event.demandSetRevision==="string" &&

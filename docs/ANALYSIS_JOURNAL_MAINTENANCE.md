@@ -83,14 +83,15 @@ No CLI command restarts it or changes the director's ownership setting.
 ## Compatibility and remaining work
 
 Worker schema 4 adds the replay floor and archive receipts. Normal startup migrates
-schemas 1–3; offline maintenance accepts schemas 3–4. Old worker binaries reject schema 4.
+schemas 1–3. Offline maintenance accepts schemas 3–5. Schema 5 is used only for repaired
+journals, and requires a worker with the generation repair guard. Older binaries reject it.
 A code rollback needs a compatible backup and explicit generation reconciliation rather
 than attaching a restored acknowledged generation. HTTP protocol version remains 1.
 The director's immutable projection delivery ledger and both director databases are
 untouched by worker retirement.
 
 The central CLI below implements explicit offline raw windowing. Meaningful-history
-export, automatic online retention, archive import/restore repair, archive inventory
+export, automatic online retention, projection-evidence import, archive inventory
 alarms and real disk/power-loss measurements remain pending. Keep archive
 files and their backups: acknowledged worker deletion is not permission to delete the
 requested meaningful history from the director or its archives.
@@ -155,3 +156,60 @@ recorder inserts, replay comparisons and projections retain their existing contr
 Earlier readers may encounter observations with archived raw text. Existing raw
 exports cannot repair a restored worker generation or missing projection evidence.
 Host power-loss testing and automated online retention are still pending.
+
+## Repair a worker restored behind its acknowledged cursor
+
+Use this offline sequence when the director retains a committed worker cursor
+that is above the high-water sequence in the worker backup. Restore the backup
+as a separate, cleanly stopped and checkpointed file. Keep the source, old
+generation archives and director backups for the incident. Confirm the old
+installation is stopped and cannot automatically start on the old path. For a
+local runner, establish exclusive ownership through the existing parked/none
+handover. If the old process cannot certify release, physically reconcile its
+allocation before rearming it. Run maintenance only on the selected node.
+
+1. Read the decimal committed cursor for the old worker and journal from the
+   director archive's `streams(worker,journal,cursor)` row while the director is
+   stopped. Check this against the incident record and preserve the old cursor.
+   Verify the SHA-256 of the exact standalone backup file against its backup
+   inventory. The sidecar WAL must be absent or empty.
+2. Prepare a private incident request file. The cursor is a JSON string.
+
+   ```json
+   {
+     "workerId": "compute",
+     "previousJournalId": "OLD_JOURNAL_ID",
+     "expectedDirectorCursor": "1234",
+     "backupSha256": "64 lowercase hexadecimal characters from the backup inventory",
+     "incidentId": "restore-2026-12-09"
+   }
+   ```
+
+3. Create a new journal at an unused path. The command prints its provenance
+   receipt. Preserve that receipt with the backup and transfer it to the
+   director over the usual administrative path.
+
+   ```sh
+   node dist/analysis-worker.mjs archive repair-generation /absolute/backup.sqlite /absolute/replacement.sqlite /absolute/incident.json > /absolute/repair-receipt.json
+   node dist/analysis-archive.mjs authorize-generation /absolute/analysis.sqlite DEPLOYMENT /absolute/repair-receipt.json
+   ```
+
+4. Point the worker configuration at the replacement file and pin the receipt's
+   new journal ID in the director connection for that worker. Use matching
+   repaired-generation software on both components. Bring up the recorder
+   before rearming local execution. Over authenticated HTTPS the director
+   matches sequence one to the authorized receipt and commits the new cursor
+   with a gap record for the old stream. Check that the former cursor is
+   preserved, the new recorder proceeds, and the worker only acknowledges the
+   new generation. Authorization and worker receipt creation are idempotent
+   when repeated with the same stopped inputs.
+
+The old generation remains historical evidence. The new generation is a cold
+start with an empty result cache, new search and lease identities, and no
+restored desired state. The old ACK, command IDs and sequence numbers never
+carry over. Finite local work is refused on a repaired generation because the
+missing interval may contain spent resources or completed batches. Existing
+automatic, visible and live alternatives demands can be re-admitted through
+their normal gates. Recovering finite accounts and importing projection
+evidence require separate reconciliation. A central backup that has itself
+lost an already acknowledged cursor still fails closed.

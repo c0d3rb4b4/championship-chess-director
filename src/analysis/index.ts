@@ -4,11 +4,17 @@ import { DEFAULT_POSITION } from "chess.js";
 import { approvedEngine, type EngineEvent } from "./engine.js";
 import { installation, integer, position } from "./contracts.js";
 import { LocalSlot } from "./local-slot.js";
+import { repairWorkerGeneration } from "./journal-repair.js";
 import { compactJournal, exportJournalPage, retireJournalPage } from "./journal-retention.js";
 
 // Explicit local acceptance probe for a pinned native binary. Never starts from the director
 // or streamer, never listens on a socket, and always has a finite workload.
 async function main(args: string[]) {
+  if (args[0] === "archive" && args[1] === "repair-generation" && args.length === 5) {
+    const [, , source, target, request] = args;
+    console.log(JSON.stringify(repairWorkerGeneration(source, target, JSON.parse(await readFile(request, "utf8"))), null, 2));
+    return;
+  }
   if (args[0] === "archive" && args[1] === "compact" && args.length === 4) {
     console.log(JSON.stringify(compactJournal(args[2], args[3]), null, 2));
     return;
@@ -27,7 +33,7 @@ async function main(args: string[]) {
     return;
   }
   if (args.length !== 4 || args[0] !== "probe")
-    throw Error('Usage: analysis-worker.mjs serve CONFIG | probe BINARY SHA256 "Stockfish VERSION" | archive export|retire JOURNAL WORKER_ID ARCHIVE_DIRECTORY_OR_FILE | archive compact JOURNAL WORKER_ID');
+    throw Error('Usage: analysis-worker.mjs serve CONFIG | probe BINARY SHA256 "Stockfish VERSION" | archive export|retire JOURNAL WORKER_ID ARCHIVE_DIRECTORY_OR_FILE | archive compact JOURNAL WORKER_ID | archive repair-generation BACKUP NEW_JOURNAL REQUEST_JSON');
   const [, path, binarySha256, engineName] = args;
   const node = installation({ role: "local", threads: 1, hashMiB: 16, binarySha256, engineName });
   const launch = await approvedEngine(path, node);

@@ -15,6 +15,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { build } from "esbuild";
 import { DEFAULT_POSITION } from "chess.js";
 import { position } from "../src/analysis/contracts.js";
+import { ShadowArchive } from "../src/analysis/director/archive.js";
+import { ShadowCoordinator } from "../src/analysis/director/shadow.js";
+import { repairWorkerGeneration } from "../src/analysis/journal-repair.js";
 import type { startWorkerService, WorkerConfig } from "../src/analysis/service.js";
 
 function credentials(dir: string) {
@@ -68,7 +71,7 @@ async function worker(t: import("node:test").TestContext, role: "local" | "deep"
     for await (const chunk of res) content += chunk;
     return { status: res.statusCode, data: JSON.parse(content) };
   }
-  return {open, call, port, dir, config, async reboot() { await service.close(); service = await start(config); }};
+  return {open, call, port, dir, config, async reboot(whileStopped?: () => void) { await service.close(); whileStopped?.(); service = await start(config); }};
 }
 
 test("deep worker authenticates every route, rebinds clocks, tails committed rows and reboots fenced and idle", { timeout: 30000 }, async t => {
@@ -611,4 +614,54 @@ test("director demand thread sends one live job, coalesced children and independ
     await until(()=>shadow.localStatus?.reason==="HISTORY_GAP");
     assert.equal((await call("/v1/status")).data.owner,undefined);
   }finally{await shadow.close();await runner.close();store.close();}
+});
+
+test("deep coordinator checks repaired genesis over authenticated HTTPS before acquiring a lease", {timeout:30000}, async t => {
+  const {call,dir,config,port,reboot} = await worker(t,"deep");
+  const original = (await call("/v1/capabilities")).data;
+  const central = new ShadowArchive(join(dir,"repair-archive.sqlite"),"prod");
+  try {
+    const journalId = original.journalId, workerId = config.workerId;
+    const synthetic = ["1","2"].map(eventSeq=>({entry:{workerId,journalId,eventSeq,event:{kind:"fixture"}},receipt:Number(eventSeq)}));
+    central.ingest(workerId,journalId,synthetic);
+    let repair!: ReturnType<typeof repairWorkerGeneration>;
+    await reboot(()=>{
+      const backupSha256 = createHash("sha256").update(readFileSync(config.journal)).digest("hex");
+      const target = join(dir,"replacement.sqlite");
+      repair = repairWorkerGeneration(config.journal,target,{workerId,previousJournalId:journalId,backupSha256,
+        expectedDirectorCursor:"2",incidentId:"loopback-rehearsal"});
+      config.journal = target;
+    });
+    const c = {version:1 as const,coordinatorId:"prod",workerId,journalId:repair.journalId,analysisProfileId:original.analysisProfileId,
+      endpoints:["https://127.0.0.1:"+await port()],archive:join(dir,"repair-archive.sqlite"),
+      key:join(dir,"director.key"),cert:join(dir,"director.crt"),ca:config.ca};
+    let notifyBlocked!: (reason: string | undefined) => void;
+    const blocked = new Promise<string | undefined>(resolve=>{notifyBlocked=resolve;});
+    const before = new ShadowCoordinator(c,central,status=>{
+      if(status.state==="blocked") notifyBlocked(status.reason);
+    });
+    const timeout = AbortSignal.timeout(5000);
+    try {
+      await Promise.race([blocked,new Promise<never>((_,reject)=>{
+        timeout.addEventListener("abort",()=>reject(Error("Generation was not rejected")),{once:true});
+      })]).then(reason=>assert.equal(reason,"HISTORY_GAP"));
+      assert.equal((await call("/v1/status")).data.owner,undefined);
+      assert.equal(central.cursor(workerId,repair.journalId),"0");
+    } finally { await before.close(); }
+    central.authorizeGeneration(repair);
+    const coordinator = new ShadowCoordinator(c,central,()=>{});
+    try {
+      let status;
+      for(let i=0;i<200;i++) {
+        status = (await call("/v1/status")).data;
+        if(status.acknowledged!=="0") break;
+        await sleep(20);
+      }
+      assert.equal(status?.owner,"prod");
+      assert.ok(BigInt(status!.acknowledged)>=1n);
+      assert.equal(central.cursor(workerId,journalId),"2");
+      assert.ok(BigInt(central.cursor(workerId,repair.journalId))>=1n);
+      assert.equal((await call("/v1/history?journalId="+journalId+"&after=0")).status,409);
+    } finally { await coordinator.close(); }
+  } finally { central.close(); }
 });

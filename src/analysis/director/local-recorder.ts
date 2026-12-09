@@ -4,7 +4,7 @@ import { installation, profileId } from "../contracts.js";
 import { id } from "../wire.js";
 import type { DeepSource } from "./projection.js";
 import type { Binding, ShadowArchive } from "./archive.js";
-import { tlsOptions, WorkerClient, type LocalConnection } from "./worker-client.js";
+import { tlsOptions, reconcileRecording, WorkerClient, type LocalConnection } from "./worker-client.js";
 
 export interface LocalRecording {
   state: "connecting" | "recording" | "blocked" | "backoff";
@@ -40,7 +40,6 @@ export async function recordLocal(config: LocalConnection, archive: ShadowArchiv
       const boot = id(cap.workerBootId);
       if (status.recording?.recording !== "ready") throw Error("RECORDING_FAILED");
       const node=installation(cap.profile);
-      projection?.source({worker,journal,profile:profileId(node,2,{kind:"infinite"})});
       function stage(s:typeof status) {
         const b=projection?.binding();
         if (s.confirmed!==true || s.owner!==config.coordinatorId || s.localParked!==false ||
@@ -51,7 +50,8 @@ export async function recordLocal(config: LocalConnection, archive: ShadowArchiv
         if(b) archive.stageAlternatives({node,worker,journal,boot,fence:s.fence,revision:s.revision,authority:b,
           purpose:"live-alternatives",demandId:demandId(b,"alternatives"),positionKey:b.positionKey,workerNow:s.workerMonotonicMs,receivedThrough:Date.now()},b);
       }
-      archive.reconcile(worker, journal, status.recording, status.acknowledged);
+      await reconcileRecording(client,archive,config,status,cap.generationRepair === 1,signal);
+      projection?.source({worker,journal,profile:profileId(node,2,{kind:"infinite"})});
       let cursor = archive.cursor(worker, journal);
       const publish = () => { timer = undefined; report({ ...base, state: "recording", boot, cursor }); };
       publish();

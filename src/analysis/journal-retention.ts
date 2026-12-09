@@ -27,36 +27,36 @@ function syncArchive(path: string) {
 
 // Schema 4 preserves a logical high-water cursor even after every replay row is retired.
 // Pinned local result rows can remain physically present below the replay floor.
-export function retentionSchema(db: DatabaseSync) {
+export function retentionSchema(db: DatabaseSync, version: 4 | 5 = 4) {
   db.exec(`CREATE TABLE IF NOT EXISTS spool_retention (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1), retired INTEGER NOT NULL);
     INSERT OR IGNORE INTO spool_retention VALUES(1,0);
     CREATE TABLE IF NOT EXISTS spool_archives (
       through INTEGER PRIMARY KEY, after INTEGER NOT NULL, sha256 TEXT NOT NULL,
       archive_path TEXT NOT NULL, retired_utc_ms INTEGER NOT NULL);
-    PRAGMA user_version=4;`);
+    PRAGMA user_version=${version};`);
 }
 
 // Local-console maintenance only: share the worker's exclusive SQLite lock, never
 // take its lease or start a UCI process. Refuse an unclean shutdown rather than repair it.
-function stopped<T>(path: string, workerId: string, work: (db: DatabaseSync, journalId: string) => T, compact = false): T {
+export function stopped<T>(path: string, workerId: string, work: (db: DatabaseSync, journalId: string) => T, compact = false, readOnly = false): T {
   if (!isAbsolute(path)) throw Error("Use an absolute journal path");
   if (!lstatSync(path).isFile()) throw Error("Journal must be a regular file");
   const lock = new DatabaseSync(path + ".lock");
   let db: DatabaseSync | undefined;
   try {
     lock.exec("BEGIN EXCLUSIVE");
-    db = new DatabaseSync(path);
-    db.exec("PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
+    db = new DatabaseSync(path, { readOnly });
+    db.exec(readOnly ? "BEGIN" : "PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
     const version = db.prepare("PRAGMA user_version").get()!.user_version;
-    if (version !== 3 && version !== 4) throw Error("Unsupported journal schema");
+    if (version !== 3 && version !== 4 && version !== 5) throw Error("Unsupported journal schema");
     const identity = db.prepare("SELECT worker,journal FROM identity WHERE singleton=1").get();
     if (!identity || identity.worker !== workerId) throw Error("Journal belongs to another worker");
     if (db.prepare("SELECT 1 FROM session").get() || db.prepare("SELECT 1 FROM active_searches").get() ||
         db.prepare("SELECT 1 FROM local_dispatch").get() ||
         db.prepare("SELECT 1 FROM local_allocation WHERE parked=0 OR orphan=1").get())
       throw Error("Stop and park the worker cleanly before archive maintenance");
-    retentionSchema(db);
+    if (!readOnly) retentionSchema(db, version === 5 ? 5 : 4);
     const result = work(db, String(identity.journal));
     db.exec("COMMIT");
     if (compact) db.exec("PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE)");

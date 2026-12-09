@@ -132,7 +132,7 @@ export async function startWorkerService(config: WorkerConfig) {
       if (path === "/v1/status") return json(res, 200, { ...identityStatus, ...publicLease(control), actual: actor.status, ...(local && {queue: local.status, localParked: control.localParked, localOrphanUnverified: control.localOrphanUnverified}),
         desired: control.desired, recording: journal.status, listeners: Object.fromEntries(bound), inhibited, desiredRevision: control.revision });
       if (path === "/v1/capabilities") return json(res, 200, { ...identityStatus, role: node.role, profile: node,
-        analysisProfileId: profileId(node, 1, { kind: "infinite" }), queue: !!local, ...(local && {allocationBarrier: 1, schedulingPolicy: "v1", maxDemands: 64}), discovered: actor.capabilities });
+        analysisProfileId: profileId(node, 1, { kind: "infinite" }), queue: !!local, ...(journal.repaired && {generationRepair: 1}), ...(local && {allocationBarrier: 1, schedulingPolicy: "v1", maxDemands: 64}), discovered: actor.capabilities });
       if (path === "/v1/history" || path === "/v1/events") {
         const generation = id(url.searchParams.get("journalId")), after = counter(url.searchParams.get("after") ?? "0");
         if (path.endsWith("/events")) return events(res, generation, after);

@@ -10,6 +10,8 @@ interface Reply { resolve: (value: unknown) => void; reject: (error: Error) => v
 // Only committed rows have a sequence. Batch writes and paged reads never run SQLite on the engine thread.
 export class WorkerJournal {
   readonly bootId = randomUUID();
+  private restoredGeneration = false;
+  get repaired() { return this.restoredGeneration; }
   private worker: Worker;
   private rpcId = 0;
   private replies = new Map<number, Reply>();
@@ -25,8 +27,9 @@ export class WorkerJournal {
 
   private constructor(path: string, workerId: string, private readonly halt: (reason: string) => void, writer: URL, quotaMiB: number) {
     this.worker = new Worker(writer, { workerData: { path, workerId, bootId: this.bootId, quotaMiB } });
-    this.ready = new Promise<Committed>((resolve, reject) => this.replies.set(0, { resolve: v => resolve(v as Committed), reject }))
-      .then(bounds => this.commit(bounds));
+    this.ready = new Promise<Committed & { repaired: boolean }>((resolve, reject) =>
+      this.replies.set(0, { resolve: v => resolve(v as Committed & { repaired: boolean }), reject }))
+      .then(({ repaired, ...bounds }) => { this.restoredGeneration = repaired; this.commit(bounds); });
     this.worker.on("message", ({ id, result, error }) => {
       const reply = this.replies.get(id);
       this.replies.delete(id);
@@ -111,7 +114,7 @@ export class WorkerJournal {
     }
     catch (error) {
       if (!["HISTORY_GAP", "LEASE_BUSY", "STALE_FENCE", "INVALID_ACK", "COMMAND_CONFLICT", "REVISION_CONFLICT",
-          "LOCAL_ORPHAN_UNVERIFIED", "ALLOCATION_BUSY", "ALLOCATION_PARKED", "Invalid counter", "Journal busy"].includes((error as Error).message)) this.fail(error as Error);
+          "LOCAL_ORPHAN_UNVERIFIED", "FINITE_HISTORY_UNVERIFIED", "ALLOCATION_BUSY", "ALLOCATION_PARKED", "Invalid counter", "Journal busy"].includes((error as Error).message)) this.fail(error as Error);
       throw error;
     }
   }
