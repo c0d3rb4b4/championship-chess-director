@@ -125,3 +125,45 @@ test("operator reads only the released shadow root through HOLD, raw correction 
     await app.tick(3000);assert.equal((await app.snapshot()).state,"buffering");assert.equal(await report(),undefined);
   } finally {await app.close();}
 });
+
+test("local scene receipts require current child membership, released archive history, delay and exclusive ownership",async t=>{
+  const {sceneProjectionId,scalarTargets,sceneScope}=await import("../src/analysis/director/scene-projection.js");
+  const dir=mkdtempSync(join(tmpdir(),"scene-receipt-")), path=join(dir,"broadcast");
+  let store=new Store(path);t.after(()=>{store.close();rmSync(dir,{recursive:true,force:true});});
+  store.selectGame("take",0,"real","selected");store.sessionDelay(1,100);
+  const owner=store.beginLocalTransfer(0,"native","w","j");store.bindLocalBoot(owner.revision,"boot");store.finishLocalTransfer(owner.revision,"native");
+  const board=new Chess();board.move("e4");
+  const p={startFen:DEFAULT_POSITION,moves:["e4"],actual:{fen:board.fen()},revision:1,summary:{result:"1-0"}};
+  const anchor=store.feedEvent(0,"previous","archive",null,5,5,null,{position:p,interrupted:false} as any);
+  const root={identity:"previous",epoch:1,revision:1,root:anchor,eligible:105,delayMs:100,startFen:DEFAULT_POSITION,moves:p.moves,fen:p.actual.fen};
+  const needs={live:"idle" as const,replay:{archive:true as const,root,scene:"previous",ply:0,fen:DEFAULT_POSITION}};
+  const [target]=scalarTargets(needs), scope=sceneScope(needs,true)!;
+  assert.notEqual(scope,sceneScope({...needs,replay:{...needs.replay,ply:1,fen:p.actual.fen}},true));
+  const row={depth:12,rank:1,whiteScore:{unit:"cp",value:5,bound:"exact"} as const,pv:["e2e4"]};
+  const make=(seq:string)=>{
+    const item={id:"",kind:"local-scene-score" as const,worker:"w",journal:"j",boot:"boot",seq,profile:"p",dispatch:"d",job:"job",
+      fence:"1",revision:"4",originRevision:"2",originDemands:["initial"],demand:target.d.id,purpose:"replay",scene:target.d.sceneId!,
+      scope,archive:true,frame:0,binding:target.binding,witness:target.witness,generation:"g",search:"s",firstReceipt:10,eligibleAt:110,row};
+    item.id=sceneProjectionId(item);return item;
+  };
+  const sample=make("1");
+  assert.equal(store.receiveRootProjection(sample,109,true,true),undefined);
+  assert.equal(store.receiveRootProjection(sample,110,false,true),undefined);
+  assert.equal(store.receiveRootProjection(make("2"),110,true,false),"superseded");
+  const inspect=new DatabaseSync(path);
+  try {
+    inspect.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON deep_projection_receipts BEGIN SELECT RAISE(ABORT,'failure'); END");
+    assert.throws(()=>store.receiveRootProjection(sample,110,true,true),/failure/);
+    assert.equal(inspect.prepare("SELECT count(*) AS n FROM feed_events WHERE source='native-local-scene-shadow'").get()?.n,0);
+    inspect.exec("DROP TRIGGER fail_receipt");
+    assert.equal(store.receiveRootProjection(sample,110,true,true),"accepted");
+    store.close();store=new Store(path);
+    assert.equal(store.receiveRootProjection(sample,110,true,true),"accepted");
+    assert.equal(inspect.prepare("SELECT count(*) AS n FROM feed_events WHERE source='native-local-scene-shadow'").get()?.n,1);
+    store.feedEvent(0,"previous","archive",null,20,20,null,{position:{...p,revision:2},interrupted:false} as any);
+    assert.equal(store.receiveRootProjection(make("3"),120,true,true),"superseded");
+    store.beginLocalTransfer(store.localExecution().revision,"legacy","w","j");
+    assert.equal(store.receiveRootProjection(make("4"),119,true,true),"superseded");
+    assert.deepEqual(store.analysisAt(anchor,1000),{});
+  } finally {inspect.close();}
+});

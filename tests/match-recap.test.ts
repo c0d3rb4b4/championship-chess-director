@@ -70,7 +70,8 @@ test("match accuracy excludes games without published Lichess analysis", () => {
 test("archived rounds respect the delay, correct a released result and leave unbound rounds blank", () => {
   const store = new Store(":memory:");
   const match = new MatchHistory(store, 5000,
-    [first, { ...second, binding: null }, third, fourth].map(game => ({ game, identity: game.id })), fourth);
+    [first, { ...second, binding: null }, third, fourth].map(game => ({ game, identity: game.id })), fourth, Date.now,
+    {request: async () => new Response(null, {status:503})});
   const add = (game: typeof first, result: NonNullable<GameSummary["result"]>, at: number) =>
     store.feedEvent(1, game.id, "archive", null, at, at, null, { position: final(game, result, 0), interrupted: false });
   const at = (now: number) => match.at(now).snapshot;

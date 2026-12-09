@@ -42,7 +42,7 @@ export function alternativesId(item: Omit<LocalAlternativesProjection,"id">) {
   return digest([item.kind,item.worker,item.journal,item.seq,item.profile,b.gameIdentity,b.selectionEpoch,
     b.mainlineRevision,b.authorityRootId,b.positionKey,item.demand,item.revision,item.boot,item.fence]);
 }
-export type ShadowProjection = DeepProjection | LocalAlternativesProjection;
+export type ShadowProjection = DeepProjection | LocalAlternativesProjection | import("./scene-projection.js").SceneProjection;
 export function isAlternatives(item:ShadowProjection):item is LocalAlternativesProjection {
   return "kind" in item && item.kind==="local-live-alternatives";
 }

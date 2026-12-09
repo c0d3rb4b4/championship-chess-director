@@ -1,3 +1,4 @@
+import {sceneProjectionId,type SceneProjection} from "../analysis/director/scene-projection.js";
 import {digest} from "../analysis/contracts.js";
 import {alternativesId,isAlternatives,type ShadowProjection,projectionId,type DeepProjection,type DeepSource,type Disposition} from "../analysis/director/projection.js";
 import { defaultStockfish, isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
@@ -265,7 +266,9 @@ export class Store {
   receiveDeepProjection(item:DeepProjection, now:number, released:boolean): Disposition | undefined {
     return this.receiveRootProjection(item,now,released);
   }
-  receiveRootProjection(item:ShadowProjection, now:number, released:boolean): Disposition | undefined {
+  receiveRootProjection(item:ShadowProjection, now:number, released:boolean, currentScene=false): Disposition | undefined {
+    if ("kind" in item && item.kind==="local-scene-score")
+      return this.receiveScene(item,now,released,currentScene);
     const b=item.binding;
     const local=isAlternatives(item);
     if ((local ? alternativesId(item) : projectionId(item.worker,item.journal,item.seq,b,item.profile))!==item.id) throw Error("INVALID_PROJECTION");
@@ -299,6 +302,37 @@ export class Store {
       }
       this.statement("INSERT INTO deep_projection_receipts VALUES(?,?,?)").run(item.id,fingerprint,eventId);
       return eventId===null ? "superseded" : "accepted";
+    });
+  }
+
+  private receiveScene(item:SceneProjection, now:number, released:boolean, currentScene:boolean):Disposition|undefined {
+    if(sceneProjectionId(item)!==item.id)throw Error("INVALID_PROJECTION");
+    const b=item.binding, fingerprint=digest([item]);
+    return this.transaction(()=>{
+      const prior=this.statement("SELECT fingerprint,event_id FROM deep_projection_receipts WHERE id=?").get(item.id);
+      if(prior){if(prior.fingerprint!==fingerprint) throw Error("PROJECTION_CONFLICT");return prior.event_id===null?"superseded":"accepted";}
+      const owner=this.localExecution(), selection=this.loadSelection();
+      const delay=this.statement("SELECT delay_ms FROM feed_sessions WHERE epoch=?").get(b.selectionEpoch)?.delay_ms;
+      const row=this.statement("SELECT identity FROM feed_events WHERE id=? AND source IN ('archive','authority')").get(b.authorityRootId);
+      let eventId:number|null=null;
+      if(row && selection.mode==="real" && selection.epoch===b.selectionEpoch && delay===b.delayMs &&
+          owner.owner==="native" && owner.worker===item.worker && owner.journal===item.journal && owner.boot===item.boot &&
+          digest([row.identity])===b.gameIdentity && item.eligibleAt===Math.max(b.authorityEligibleAt,item.firstReceipt+b.delayMs)){
+        if(now<item.eligibleAt)return;
+        const identity=String(row.identity);
+        const record=item.archive?this.archiveAt(identity,now,b.delayMs):this.authorityAt(b.selectionEpoch,identity,now);
+        const state=record && ("state" in record?record.state:record), p=state?.position;
+        if(record?.id===b.authorityRootId && record.eligible===b.authorityEligibleAt && p && !state?.interrupted &&
+            p.revision===b.mainlineRevision && digest([p.startFen,p.moves,p.actual.fen])===item.witness &&
+            (item.purpose==="replay"?!!p.summary.result:!p.summary.result)){
+          if (!released) return;
+          if(currentScene) eventId=Number(this.statement(`INSERT INTO feed_events(epoch,identity,source,root,received_ms,eligible_ms,payload)
+            VALUES(?,?,'native-local-scene-shadow',?,?,?,?)`).run(b.selectionEpoch,identity,b.authorityRootId,item.firstReceipt,item.eligibleAt,
+              JSON.stringify(item)).lastInsertRowid);
+        }
+      }
+      this.statement("INSERT INTO deep_projection_receipts VALUES(?,?,?)").run(item.id,fingerprint,eventId);
+      return eventId===null?"superseded":"accepted";
     });
   }
 

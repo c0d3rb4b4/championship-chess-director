@@ -5,7 +5,7 @@ import {validatedTarget, type RawTarget} from "./shadow.js";
 
 export type Authority = Exclude<RawTarget,string>;
 export type SceneNeeds = {root:Authority; scene:string; candidates:string[]; frames:{fen:string;san:string}[]; index:number};
-export type ReplayNeed = {root:Authority; scene:string; ply:number; fen:string};
+export type ReplayNeed = {archive?:true; root:Authority; scene:string; ply:number; fen:string};
 export interface LocalNeeds { live:RawTarget; scene?:SceneNeeds; replay?:ReplayNeed }
 
 // Called in the local coordinator thread, never from a programme read. Each score request

@@ -55,6 +55,7 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   assert.equal(db.localResult(q),undefined);
   assert.equal(db.localResult({...q,receivedThrough:101})?.sample.set?.rows.length,2);
   const src={worker:"w",journal:"j",profile};
+  db.rememberLocalSource(src,base);
   const query={...q,receivedThrough:101};
   db.stageAlternatives({...query,boot:"stale"},target.binding);
   db.stageAlternatives({...query,purpose:"variation"},target.binding);
@@ -67,6 +68,8 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   assert.equal(store.receiveRootProjection(item,200,true),undefined);
   assert.equal(store.receiveRootProjection(item,201,true),"accepted");
   db.close();db=new ShadowArchive(path,"deployment"); // lost receipt
+  assert.deepEqual(db.knownLocalSource("w","j",base),src);
+  assert.equal(db.knownLocalSource("w","j","other-profile"),undefined);
   assert.deepEqual(db.dueAlternatives(300,src),[item]);
   assert.equal(store.receiveRootProjection(item,300,true),"accepted");
   assert.throws(()=>store.receiveRootProjection({...item,dispatch:"other"},300,true),/PROJECTION_CONFLICT/);

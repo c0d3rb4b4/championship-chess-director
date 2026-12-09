@@ -19,7 +19,7 @@ export interface LocalRecording {
 // Runs on the deep recorder's archive thread. This reader never leases, arms or starts the local worker.
 export async function recordLocal(config: LocalConnection, archive: ShadowArchive, signal: AbortSignal,
   report: (state: LocalRecording) => void,
-  projection?: {binding:()=>Binding|undefined; source:(s:DeepSource)=>void}) {
+  projection?: {scenes:()=>import("./scene-projection.js").ScalarTarget[]; binding:()=>Binding|undefined; source:(s:DeepSource)=>void}) {
   const { workerId: worker, journalId: journal } = config;
   const tls = tlsOptions(config);
   const clients = config.endpoints.map(url => new WorkerClient(url, tls));
@@ -43,10 +43,12 @@ export async function recordLocal(config: LocalConnection, archive: ShadowArchiv
       projection?.source({worker,journal,profile:profileId(node,2,{kind:"infinite"})});
       function stage(s:typeof status) {
         const b=projection?.binding();
-        if (!b || s.confirmed!==true || s.owner!==config.coordinatorId || s.localParked!==false ||
+        if (s.confirmed!==true || s.owner!==config.coordinatorId || s.localParked!==false ||
             s.localOrphanUnverified!==false || !Number.isFinite(s.workerMonotonicMs) ||
             !(s.expiresAt>s.workerMonotonicMs) || s.inhibited) return;
-        archive.stageAlternatives({node,worker,journal,boot,fence:s.fence,revision:s.revision,authority:b,
+        for(const target of projection?.scenes()??[]) archive.stageScene({node,worker,journal,boot,fence:s.fence,revision:s.revision,
+          workerNow:s.workerMonotonicMs,receivedThrough:Date.now()},target);
+        if(b) archive.stageAlternatives({node,worker,journal,boot,fence:s.fence,revision:s.revision,authority:b,
           purpose:"live-alternatives",demandId:demandId(b,"alternatives"),positionKey:b.positionKey,workerNow:s.workerMonotonicMs,receivedThrough:Date.now()},b);
       }
       archive.reconcile(worker, journal, status.recording, status.acknowledged);

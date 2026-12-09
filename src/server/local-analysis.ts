@@ -15,10 +15,11 @@ export class LocalAnalysisRunner {
     this.ended=new Promise(r=>this.worker.once("exit",code=>{this.status={state:code?"unavailable":"off"};r();}));
   }
   recorded(state?:LocalRecording){ this.worker.postMessage({op:"recorded",state}); }
+  onNeeds?:(needs:LocalNeeds)=>void;
   set(needs:LocalNeeds){
     const key=JSON.stringify(needs);
     if(key===this.key)return;
-    this.key=key;this.worker.postMessage({op:"needs",needs});
+    this.key=key;this.onNeeds?.(needs);this.worker.postMessage({op:"needs",needs});
   }
   async close(){this.worker.postMessage({op:"close"});await this.ended;}
 }

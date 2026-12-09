@@ -2,6 +2,7 @@ import { statSync, statfsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { counter, digest, integer } from "../contracts.js";
 
+import {sceneProjectionId,type ScalarTarget,type SceneProjection} from "./scene-projection.js";
 import {createLocalIndex,indexLocalLine,localReference,type LocalRead} from "./local-results.js";
 import {exactSample} from "../local-queue.js";
 import type {EngineEvent} from "../engine.js";
@@ -71,6 +72,13 @@ export class ShadowArchive {
           payload TEXT NOT NULL, dispatched INTEGER NOT NULL DEFAULT 0, disposition TEXT CHECK(disposition IN ('accepted','superseded')),
           UNIQUE(worker,journal,profile,epoch,root,bucket));
         CREATE INDEX IF NOT EXISTS projection_due ON analysis_projection_outbox(eligible) WHERE disposition IS NULL;
+        CREATE TABLE IF NOT EXISTS local_projection_sources(worker TEXT,journal TEXT,base_profile TEXT,alternatives TEXT NOT NULL,
+          PRIMARY KEY(worker,journal,base_profile));
+        CREATE TABLE IF NOT EXISTS scene_outbox(id TEXT PRIMARY KEY, worker TEXT NOT NULL,journal TEXT NOT NULL,
+          demand TEXT NOT NULL,scope TEXT NOT NULL,profile TEXT NOT NULL,bucket INTEGER NOT NULL,eligible INTEGER NOT NULL,
+          depth INTEGER NOT NULL,payload TEXT NOT NULL,dispatched INTEGER NOT NULL DEFAULT 0,disposition TEXT,
+          UNIQUE(worker,journal,demand,scope,profile,bucket));
+        CREATE INDEX IF NOT EXISTS scene_due ON scene_outbox(worker,journal,eligible) WHERE disposition IS NULL;
         CREATE TABLE IF NOT EXISTS gaps(worker TEXT, journal TEXT, cursor TEXT, reason TEXT, observed INTEGER,
           details TEXT NOT NULL, PRIMARY KEY(worker,journal,cursor,reason));
         PRAGMA user_version=1;`);
@@ -264,6 +272,15 @@ export class ShadowArchive {
   }
   // Both the recorder's slot snapshot and the director's independent validated root
   // must agree with the archived demand before an immutable set can be staged.
+  rememberLocalSource(source:DeepSource, base:string) {
+    this.db.prepare("INSERT OR IGNORE INTO local_projection_sources VALUES(?,?,?,?)").run(source.worker,source.journal,base,source.profile);
+    if (this.knownLocalSource(source.worker,source.journal,base)?.profile!==source.profile) throw Error("WORKER_IDENTITY");
+  }
+  knownLocalSource(worker:string,journal:string,base:string):DeepSource|undefined {
+    const row=this.db.prepare("SELECT alternatives FROM local_projection_sources WHERE worker=? AND journal=? AND base_profile=?")
+      .get(worker,journal,base);
+    return row && {worker,journal,profile:String(row.alternatives)};
+  }
   stageAlternatives(q:LocalRead, b:Binding) {
     if (q.purpose!=="live-alternatives" || q.sceneId!==undefined || q.positionKey!==b.positionKey ||
         q.authority.gameIdentity!==b.gameIdentity || q.authority.selectionEpoch!==b.selectionEpoch ||
@@ -281,6 +298,32 @@ export class ShadowArchive {
       originDemands:lineage.origin.map((r:{id:string})=>r.id),dispatch:lineage.dispatchId,job:segment.jobId,boot:q.boot,fence:q.fence};
     item.id=alternativesId(item);
     this.queueProjection(item);
+  }
+  stageScene(slot:Pick<LocalRead,"node"|"worker"|"journal"|"boot"|"fence"|"revision"|"workerNow"|"receivedThrough">, target:ScalarTarget) {
+    const {d,scope,archive,binding,witness,frame,move}=target;
+    const result=this.localResult({...slot,authority:binding,purpose:d.purpose,sceneId:d.sceneId,
+      positionKey:binding.positionKey,demandId:d.id});
+    if (!result || !d.sceneId || d.multiPv!==1) return;
+    const {sample,lineage,seq}=result, {segment,row}=sample;
+    const item:SceneProjection={kind:"local-scene-score",id:"",worker:slot.worker,journal:slot.journal,seq,binding,
+      profile:segment.analysisProfileId,witness,generation:segment.engineGeneration,search:segment.searchId,
+      firstReceipt:lineage.firstReceipt,eligibleAt:Math.max(binding.authorityEligibleAt,lineage.firstReceipt+binding.delayMs),
+      row,demand:d.id,revision:slot.revision,originRevision:lineage.originRevision,originDemands:lineage.origin.map((o:{id:string})=>o.id),
+      dispatch:lineage.dispatchId,job:segment.jobId,boot:slot.boot,fence:slot.fence,scope,archive,frame,move,scene:d.sceneId,purpose:d.purpose};
+    item.id=sceneProjectionId(item);
+    this.db.prepare(`INSERT INTO scene_outbox VALUES(?,?,?,?,?,?,?,?,?,?,0,NULL)
+      ON CONFLICT(worker,journal,demand,scope,profile,bucket) DO UPDATE SET
+      id=excluded.id,eligible=excluded.eligible,depth=excluded.depth,payload=excluded.payload,dispatched=0,disposition=NULL
+      WHERE (dispatched=0 AND excluded.depth>=depth) OR (disposition='superseded' AND id<>excluded.id)`).run(item.id,item.worker,item.journal,item.demand,item.scope,item.profile,
+        Math.floor(item.firstReceipt/500),item.eligibleAt,row.depth,JSON.stringify(item));
+  }
+  dueScenes(now:number,source:DeepSource,scalarProfile:string):SceneProjection[] {
+    const items:SceneProjection[]=this.db.prepare(`SELECT payload FROM scene_outbox WHERE worker=? AND journal=? AND profile IN (?,?)
+      AND disposition IS NULL AND eligible<=? ORDER BY eligible,rowid LIMIT 8`).all(source.worker,source.journal,source.profile,scalarProfile,now)
+      .map(r=>JSON.parse(String(r.payload)));
+    if(items.length)this.db.prepare("UPDATE scene_outbox SET dispatched=1 WHERE dispatched=0 AND id IN (SELECT value FROM json_each(?))")
+      .run(JSON.stringify(items.map(i=>i.id)));
+    return items;
   }
   private queueProjection(item:DeepProjection) {
     const {worker,journal,profile,binding,eligibleAt,firstReceipt}=item;
@@ -309,6 +352,7 @@ export class ShadowArchive {
     return items;
   }
   settleProjection(id:string, disposition:Disposition) {
+    this.db.prepare("UPDATE scene_outbox SET disposition=? WHERE id=? AND disposition IS NULL").run(disposition,id);
     this.db.prepare("UPDATE analysis_projection_outbox SET disposition=? WHERE id=? AND disposition IS NULL").run(disposition,id);
   }
   // Historical membership only. Release eligibility, expiry, delay and HOLD are separate publication checks.

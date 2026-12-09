@@ -40,6 +40,7 @@ export function createBroadcastServer(options: {
   const runner=options.localDemandShadow && options.localRehearsal && options.dbPath!==":memory:"
     ? new LocalAnalysisRunner(options.dbPath,options.localRehearsal) : undefined;
   if (runner && options.localRehearsal) options.shadow?.attachLocal(options.localRehearsal, state=>runner.recorded(state));
+  if (runner && options.shadow) runner.onNeeds=needs=>options.shadow!.setNeeds(needs);
   const shutdown = new AbortController();
   let transfer: ReturnType<typeof transferLocal> | undefined;
   const clients = new Set<ServerResponse>();

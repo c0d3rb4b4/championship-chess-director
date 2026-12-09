@@ -471,9 +471,10 @@ test("director demand thread sends one live job, coalesced children and independ
   const {ShadowAnalysis}=await import("../src/server/shadow-analysis.js");
   const {DatabaseSync}=await import("node:sqlite");
   const shadow=new ShadowAnalysis(file,pathToFileURL(join(dir,"shadow-thread.mjs")));
+  runner.onNeeds=needs=>shadow.setNeeds(needs);
   shadow.attachLocal(c,state=>runner.recorded(state));
   shadow.enable(true);
-  async function until(f:(s:any)=>boolean){for(let i=0;i<150;i++){const s=(await call("/v1/status")).data;if(f(s))return s;await sleep(30);}assert.fail(JSON.stringify(runner.status));}
+  async function until(f:(s:any)=>boolean){for(let i=0;i<250;i++){const s=(await call("/v1/status")).data;if(f(s))return s;await sleep(30);}assert.fail(JSON.stringify(runner.status));}
   try{
     const b=new Chess(); b.move("e4");
     const live={identity:"bound",epoch:1,revision:1,root:2,eligible:100,delayMs:0,startFen:DEFAULT_POSITION,moves:["e4"],fen:b.fen()};
@@ -483,8 +484,11 @@ test("director demand thread sends one live job, coalesced children and independ
       startFen:DEFAULT_POSITION,moves:live.moves,actual:{fen:live.fen},revision:1,summary:{result:null}}} as any);
     let delivered:import("../src/analysis/director/projection.js").LocalAlternativesProjection|undefined;
     const {isAlternatives}=await import("../src/analysis/director/projection.js");
+    const scores=new Map<string,import("../src/analysis/director/scene-projection.js").SceneProjection>();
     shadow.receiveProjection=item=>{
-      const result=store.receiveRootProjection(item,Date.now(),true);
+      const frame="kind" in item && item.kind==="local-scene-score" ? item : undefined;
+      const result=store.receiveRootProjection(item,Date.now(),true,!!frame && shadow.matchesScene(frame.scope,frame.purpose==="replay"));
+      if(frame && result==="accepted") scores.set(frame.purpose,frame);
       if(isAlternatives(item) && result==="accepted") delivered=item;
       return result;
     };
@@ -502,6 +506,9 @@ test("director demand thread sends one live job, coalesced children and independ
       assert.equal(delivered!.boot,cap.workerBootId);
       assert.deepEqual(store.analysisAt(live.root,Date.now()),{});
     }
+    await until(()=>scores.has("candidate") && scores.has("variation"));
+    assert.equal(scores.get("candidate")!.job,scores.get("variation")!.job);
+    assert.notEqual(scores.get("candidate")!.demand,scores.get("variation")!.demand);
     const revision=(await call("/v1/status")).data.revision;
     for(let i=0;i<100;i++)runner.set({live,scene});
     await sleep(200);assert.equal((await call("/v1/status")).data.revision,revision);
@@ -512,13 +519,23 @@ test("director demand thread sends one live job, coalesced children and independ
     assert.equal(rows.find((d:any)=>d.purpose==="candidate").jobId,rows.find((d:any)=>d.purpose==="variation").jobId);
     assert.equal(rows.find((d:any)=>d.purpose==="candidate").position.fen,child.after);
     assert.notEqual(rows.find((d:any)=>d.purpose==="live-alternatives").position.positionKey,rows[0].position.positionKey);
-    runner.set({live:"idle",replay:{root:{...live,moves:["e4","e5"],fen:child.after},scene:"recap",ply:0,fen:DEFAULT_POSITION}});
+    const archived={...live,identity:"prior",moves:["e4","e5"],fen:child.after};
+    archived.root=store.feedEvent(0,archived.identity,"archive",null,100,100,null,{interrupted:false,position:{
+      startFen:DEFAULT_POSITION,moves:archived.moves,actual:{fen:archived.fen},revision:1,summary:{result:"1-0"}}} as any);
+    const replayNeed={archive:true as const,root:archived,scene:"archive-"+archived.root,ply:0,fen:DEFAULT_POSITION};
+    runner.set({live:"idle",replay:replayNeed});
+    await until(()=>scores.has("replay"));
+    assert.equal(scores.get("replay")!.archive,true);
+    assert.equal(scores.get("replay")!.frame,0);
+    assert.equal(scores.get("variation")!.frame,1);
+    assert.equal(scores.get("candidate")!.move,"e7e5");
+    assert.notEqual(scores.get("candidate")!.binding.positionKey,scores.get("replay")!.binding.positionKey);
     await until(s=>s.queue.demands.length===1 && s.queue.demands[0].view?.sample?.segment.positionKey===position({
       variant:"standard",history:"full",startFen:DEFAULT_POSITION,movesUci:[]}).positionKey);
     // Read a consistent snapshot while the real recorder owns the source archive.
     // Derive the replay key from the director input independently of the worker PV.
     const replayRows=(await import("../src/analysis/director/local-needs.js")).demandRows({live:"idle",
-      replay:{root:{...live,moves:["e4","e5"],fen:child.after},scene:"recap",ply:0,fen:DEFAULT_POSITION}});
+      replay:replayNeed});
     const replay=replayRows[0];
     const source=new DatabaseSync(archive,{readOnly:true});
     try {

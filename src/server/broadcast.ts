@@ -123,9 +123,18 @@ export class Broadcast {
       store.selectGame(randomUUID(), this.selection.epoch, "real", null);
       this.selection = store.loadSelection();
     }
-    if (options.shadow) options.shadow.receiveProjection = item => store.receiveRootProjection(item,this.wallNow(),
+    if (options.shadow) options.shadow.receiveProjection = item => {
+      if ("kind" in item && item.kind==="local-scene-score") {
+        const s=this.current, ready=s?.mode==="REAL" && !s.interrupted && !this.live?.state.held &&
+          s.state!=="hold" && s.state!=="buffering";
+        const current=options.shadow!.matchesScene(item.scope,item.purpose==="replay") &&
+          (item.archive ? s?.mode==="REAL" && !!s.waiting?.previous?.replay : this.feed?.status==="verified" && this.feed.releasedRootId===item.binding.authorityRootId);
+        return store.receiveRootProjection(item,this.wallNow(),!!ready,!!current);
+      }
+      return store.receiveRootProjection(item,this.wallNow(),
       this.current?.mode === "REAL" && this.current.state === "underway" && !this.live?.state.held &&
       this.feed?.releasedRootId === item.binding.authorityRootId && this.feed.status === "verified");
+    };
     this.options.shadow?.enable(store.shadowEnabled());
     this.activate();
     if (!options.startInDemo && options.autoSelectGame !== false) void this.selectOnStartup().catch(error => {
@@ -461,7 +470,7 @@ export class Broadcast {
       if(game){
         const key=identity(this.catalogue,game), record=this.store.archiveAt(key,this.wallNow(),this.delay);
         const position=record?.position;
-        if(record && position?.summary.result)needs.replay={scene:"archive-"+record.id,ply:prior.ply,fen:prior.frame.fen,
+        if(record && position?.summary.result)needs.replay={archive:true,scene:"archive-"+record.id,ply:prior.ply,fen:prior.frame.fen,
           root:{identity:key,epoch:s.selectionEpoch,revision:position.revision,root:record.id,eligible:record.eligible,delayMs:this.delay,
             startFen:position.startFen,moves:position.moves,fen:position.actual.fen}};
       }

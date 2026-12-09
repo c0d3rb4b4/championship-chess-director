@@ -1,3 +1,5 @@
+import type {LocalNeeds} from "../analysis/director/local-needs.js";
+import {sceneScope} from "../analysis/director/scene-projection.js";
 import type {ShadowProjection,DeepSource,Disposition} from "../analysis/director/projection.js";
 import type {LocalRecording} from "../analysis/director/local-recorder.js";
 import type {LocalConnection} from "../analysis/director/worker-client.js";
@@ -11,6 +13,14 @@ export class ShadowAnalysis {
   receiveProjection?: (item:ShadowProjection)=>Disposition | undefined;
   private worker?: Worker;
   private target?: RawTarget;
+  private needs?:LocalNeeds;
+  private scopes:{scene?:string;replay?:string}={};
+  setNeeds(needs:LocalNeeds) {
+    this.needs=needs;
+    this.scopes={scene:sceneScope(needs,false),replay:sceneScope(needs,true)};
+    this.worker?.postMessage({op:"needs",needs});
+  }
+  matchesScene(scope:string,replay:boolean){return this.scopes[replay?"replay":"scene"]===scope;}
   private stopping?: Promise<void>;
   private checking?: Promise<object>;
   private lastCheck?: { at: number; report: object };
@@ -74,6 +84,7 @@ export class ShadowAnalysis {
           this.status = { state: "blocked", reason: "COORDINATOR_EXITED" };
         }
       });
+      if(this.needs) w.postMessage({op:"needs",needs:this.needs});
       if (this.target !== undefined) w.postMessage({ op: "set", target: this.target });
     } catch {
       this.status = { state: "blocked", reason: "COORDINATOR_FAILED" };

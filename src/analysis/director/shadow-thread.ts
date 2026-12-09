@@ -1,5 +1,6 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { readFileSync } from "node:fs";
+import {scalarTargets,type ScalarTarget} from "./scene-projection.js";
 import { recordLocal } from "./local-recorder.js";
 import { localConnection } from "./worker-client.js";
 import { ShadowArchive } from "./archive.js";
@@ -17,10 +18,12 @@ if (workerData.op === "doctor") {
   const coordinator = new ShadowCoordinator(config, archive, (state) => port.postMessage(state));
   const stop = new AbortController();
   const local = workerData.local && localConnection(workerData.local);
-  let localSource:import("./projection.js").DeepSource|undefined;
-  const recording = local && local.coordinatorId === config.coordinatorId && local.workerId !== config.workerId
+  let scenes:ScalarTarget[]=[];
+  const sameDeployment=local && local.coordinatorId===config.coordinatorId && local.workerId!==config.workerId;
+  let localSource=local && sameDeployment ? archive.knownLocalSource(local.workerId,local.journalId,local.analysisProfileId) : undefined;
+  const recording = local && sameDeployment
     ? recordLocal(local, archive, stop.signal, state => port.postMessage({local:state}),
-        {binding:()=>coordinator.liveBinding,source:s=>{localSource=s;}}).catch(() =>
+        {scenes:()=>scenes,binding:()=>coordinator.liveBinding,source:s=>{archive.rememberLocalSource(s,local.analysisProfileId);localSource=s;}}).catch(() =>
         port.postMessage({local:{state:"blocked",worker:local.workerId,journal:local.journalId,path:0,reason:"RECORDING_FAILED"}}))
     : undefined;
   if (local && !recording) port.postMessage({local:{state:"blocked",worker:local.workerId,journal:local.journalId,path:0,reason:"WORKER_IDENTITY"}});
@@ -31,10 +34,12 @@ if (workerData.op === "doctor") {
     if (inflight) return;
     const items = archive.dueProjections(Date.now());
     if (localSource) items.push(...archive.dueAlternatives(Date.now(),localSource));
+    if (localSource && local) items.push(...archive.dueScenes(Date.now(),localSource,local.analysisProfileId));
     if (items.length) { inflight=true; port.postMessage({projections:items}); }
   },500);
   port.on("message", async (msg) => {
     if (msg.op === "set") coordinator.set(msg.target);
+    else if (msg.op==="needs") {try {scenes=scalarTargets(msg.needs);}catch{scenes=[];}}
     else if (msg.op === "settle") {
       for (const {id,disposition} of msg.results) archive.settleProjection(id,disposition);
       inflight=false;
