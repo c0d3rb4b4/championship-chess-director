@@ -46,7 +46,8 @@ for (const scene of ["candidate", "variation", "replay"] as const) {
         }
       }
 
-      const clock = scene === "variation" ? 78000 : scene === "candidate" ? 13000 : 1000;
+      const clock = scene === "variation" ? 78000 : scene === "candidate" ? 13000 : 5000;
+      if (scene === "replay") expect((await app.tick(clock)).recap?.replay?.ply).toBe(0);
       const landscape = await context.newPage(), portrait = await context.newPage(), operator = await context.newPage();
       await landscape.setViewportSize({width: 1280, height: 720});
       await portrait.setViewportSize({width: 360, height: 640});
