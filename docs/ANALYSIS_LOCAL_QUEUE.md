@@ -1,6 +1,6 @@
 # Local worker queue protocol
 
-The director still owns the broadcast Mac's legacy scoring. Use the network queue only in an isolated rehearsal until the programme adapters and physical handoff are commissioned. No deployment or director default changes with this interface.
+The director still owns the broadcast Mac's legacy scoring. Use the network queue only in an isolated rehearsal until programme result delivery and the physical handoff are commissioned. No deployment or director default changes with this interface.
 
 A local installation uses the same TLS, journal and pinned binary configuration as the deep installation. It also requires `node.role = "local"` and `localQueueEnabled = true`. The worker boots idle. Acquire a current lease, read the worker boot ID, installed profile and monotonic clock from the capabilities/status routes, then send a replacement to `PUT /v1/slots/local/demands`. Direct assignment is unavailable on this role.
 
@@ -27,7 +27,7 @@ Schema 1 migrates on open. The previous release rejects schema 2, so a rollback 
 
 ## Exclusive owner rehearsal
 
-The director has a persisted owner and an optional rehearsal control. An ordinary installation stays on legacy scoring. A director can reserve native ownership for testing, but programme demand adapters and publication are still pending. Reserving ownership makes local scoring unavailable until an adapter supplies work or the operator reverses the transfer. Do not use this control during a broadcast.
+The director has a persisted owner and an optional rehearsal control. An ordinary installation stays on legacy scoring. A director can reserve native ownership for testing, but native result publication is still pending. Reserving ownership makes local scoring unavailable until result publication is implemented or the operator reverses the transfer. Do not use this control during a broadcast.
 
 For an isolated rehearsal only, configure `ANALYSIS_LOCAL_REHEARSAL_CONFIG` with an absolute path to a director-readable JSON installation containing version 1, coordinatorId, workerId, journalId, analysisProfileId, endpoints, ca, key and cert. Pin the **local** installation's worker, journal and resource profile. Supply the actual container-reachable HTTPS endpoint as the first address. Credentials and paths come from the installation, never from an operator request. The separate deep shadow switch has no effect on this setting.
 
@@ -39,3 +39,11 @@ For an isolated rehearsal only, configure `ANALYSIS_LOCAL_REHEARSAL_CONFIG` with
 6. To reverse, use the same operation with target `legacy`. When release cannot be confirmed the director does not reopen legacy admission. A restarted worker starts parked. An unclean shutdown while armed sets a persistent orphan warning that blocks arm, park and demand admission. Process identity verification and repair tooling remain pending. Never clear the latch by deleting the journal or its locks.
 
 The broadcast database is now schema 4 and the worker journal is schema 3. Older binaries reject their respective new schemas. Rehearse using copies and take consistent backups before any upgrade. Do not restore an acknowledged journal generation or revert only one side during a transfer.
+
+### Rehearse automatic demand admission without publication
+
+With a rehearsal installation, `ANALYSIS_LOCAL_DEMAND_SHADOW=1` additionally enables the director's native demand coordinator. Selecting native ownership permits this coordinator to arm the local worker on verified inputs. With the flag absent, transfer only reserves ownership and leaves the worker parked.
+
+One server thread turns fresh raw roots, released candidate children, the current frozen variation frame and up to two following frames, and missing replay frame scores into a revisioned demand set. Replay keeps its existing archive score when available. Every child is replayed from the verified start. Scene subscriptions expire on the worker's clock and renew while relevant. Unchanged viewer reads do not issue commands. Queue status is available from the owner endpoint. The local worker records results in its own durable journal. This stage does **not** forward them into programme scores. A local receiver, delay-eligible outbox, audience projection and full commissioning remain necessary.
+
+During a transfer the coordinator checks the durable owner and releases its lease. The handoff briefly allows that release, then reports a conflict if another controller still owns the lease. On a network failure the coordinator checks the configured routes, boot, fence and desired revision before confirming work. A changed boot needs a fresh ownership rehearsal. Do not treat a parked response or a shadow demand result as a production cutover.

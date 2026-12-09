@@ -23,15 +23,28 @@ export async function transferLocal(store: Store, legacy: LegacyStockfish, confi
     const intent = store.beginLocalTransfer(expectedRevision, target, config.workerId, config.journalId);
     await legacy.drain();
     legacy.verifyDrained();
-    const client = new WorkerClient(config.endpoints[0], tlsOptions(config));
+    const tls=tlsOptions(config);
+    const clients=config.endpoints.map(url=>new WorkerClient(url,tls));
+    let client=clients[0];
     const call = (path: string, method = "GET", body?: object) => client.json(path, method, body, signal);
-    const cap = await call("/v1/capabilities");
+    let cap;
+    try {cap=await call("/v1/capabilities");}
+    catch (e) {
+      if(clients.length<2 || signal.aborted)throw e;
+      client=clients[1];cap=await call("/v1/capabilities");
+    }
     if (cap.protocolVersion !== 1 || cap.workerId !== config.workerId || cap.journalId !== config.journalId ||
         cap.role !== "local" || cap.allocationBarrier !== 1 || cap.analysisProfileId !== config.analysisProfileId)
       throw Error("LOCAL_WORKER_IDENTITY");
     const workerBootId = id(cap.workerBootId);
     const identity = {protocolVersion: 1, coordinatorId: config.coordinatorId, incarnationId: randomUUID(), journalId: config.journalId};
-    const lease = await call("/v1/leases", "POST", identity);
+    const waitUntil=performance.now()+1500;
+    let lease;
+    for(;;){
+      try{lease=await call("/v1/leases","POST",identity);break;}
+      catch(e){if(!(e instanceof Error) || e.message!=="LEASE_BUSY" || performance.now()>=waitUntil)throw e;
+        await delay(100,undefined,{signal});}
+    }
     if (lease.protocolVersion !== 1 || lease.workerId !== config.workerId || lease.journalId !== config.journalId ||
         lease.workerBootId !== workerBootId || lease.coordinatorId !== identity.coordinatorId || lease.incarnationId !== identity.incarnationId)
       throw Error("LOCAL_WORKER_IDENTITY");

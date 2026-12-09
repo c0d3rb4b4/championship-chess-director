@@ -12,6 +12,7 @@ const dbPath = process.env.BROADCAST_DB ?? process.env.DEMO_DB ?? resolve("data/
 if (dbPath !== ":memory:") mkdirSync(dirname(dbPath), { recursive: true });
 const app = createBroadcastServer({
   dbPath,
+  localDemandShadow:process.env.ANALYSIS_LOCAL_DEMAND_SHADOW==="1",
   localRehearsal: process.env.ANALYSIS_LOCAL_REHEARSAL_CONFIG
     ? localConnection(JSON.parse(readFileSync(process.env.ANALYSIS_LOCAL_REHEARSAL_CONFIG,"utf8"))) : undefined,
   shadow: process.env.ANALYSIS_SHADOW_CONFIG ? new ShadowAnalysis(process.env.ANALYSIS_SHADOW_CONFIG) : undefined,

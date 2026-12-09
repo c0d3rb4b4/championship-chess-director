@@ -192,3 +192,31 @@ test("shadow receives freshly validated raw roots during delay, keeps identical 
     assert.ok(typeof targets.at(-1)==="object"); assert.equal(feed.released.position?.moves[0],"e4");
   }finally{feed.stop();store.close();}
 });
+
+test("shared programme admits raw alternatives before delay, binds scene work to release and cancels a corrected suffix", async()=>{
+  const {Broadcast}=await import("../src/server/broadcast.js");
+  const {demandRows}=await import("../src/analysis/director/local-needs.js");
+  const store=new Store(":memory:");
+  store.beginLocalTransfer(0,"native","worker","journal");store.finishLocalTransfer(1,"native");
+  let now=1000,moves="1. e4";
+  let needs:import("../src/analysis/director/local-needs.js").LocalNeeds={live:"idle"};
+  const broadcast=new Broadcast(store,{autoSelectGame:false,pollMs:1000,delayMs:60000,wallNow:()=>now,
+    localRunner:{set:n=>{needs=n;}},request:async url=>String(url).includes(game.binding!.roundId+".pgn")?
+      new Response(pgn(moves,"*")):new Response(null,{status:404}),
+    openSocket:()=>Object.assign(new EventTarget(),{send(){},close(){}})},()=>{});
+  const tick=async()=>{broadcast.tick();await setImmediate();broadcast.tick();};
+  const scene=()=>needs.scene;
+  const current=()=>broadcast.current;
+  try{
+    broadcast.select("take","select-game",0,game.id);await tick();
+    assert.equal(demandRows(needs)[0].purpose,"live-alternatives");assert.equal(scene(),undefined);
+    const initial=current();assert.ok(initial.mode==="REAL" && !initial.position);
+    now+=60000;await tick();assert.deepEqual(scene()?.root.moves,["e4"]);
+    moves="1. d4";now+=2000;await tick();
+    assert.deepEqual(demandRows(needs)[0].position.movesUci,["d2d4"]);
+    assert.equal(scene(),undefined);
+    assert.ok(broadcast.current.mode==="REAL" && broadcast.current.position?.moves[0]==="e4");
+    broadcast.select("clear","clear-selection",1);await tick();
+    assert.deepEqual(demandRows(needs),[]);
+  }finally{broadcast.stop();store.close();}
+});

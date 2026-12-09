@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Broadcast, CommandError, type BroadcastOptions } from "./broadcast.js";
 import { readMusicFolder, serveMusicTrack } from "./music-folder.js";
+import { LocalAnalysisRunner } from "./local-analysis.js";
 import { transferLocal } from "./local-transfer.js";
 import type { LocalConnection } from "../analysis/director/worker-client.js";
 import { MusicRelay } from "./music-relay.js";
@@ -22,6 +23,7 @@ const commands: Command[] = [
 export function createBroadcastServer(options: {
   dbPath: string;
   localRehearsal?: LocalConnection;
+  localDemandShadow?: boolean;
   publicDir: string;
   musicDir?: string;
   dockerGateway?: string;
@@ -35,14 +37,17 @@ export function createBroadcastServer(options: {
     });
   }
   const store = new Store(options.dbPath);
+  const runner=options.localDemandShadow && options.localRehearsal && options.dbPath!==":memory:"
+    ? new LocalAnalysisRunner(options.dbPath,options.localRehearsal) : undefined;
   const shutdown = new AbortController();
   let transfer: ReturnType<typeof transferLocal> | undefined;
   const clients = new Set<ServerResponse>();
   const music = new MusicRelay(frame => writeToViewers(`event: music\ndata: ${JSON.stringify(frame)}\n\n`));
   let output: Broadcast;
   try {
-    output = new Broadcast(store, options, broadcast);
+    output = new Broadcast(store, runner ? {...options,localRunner:runner} : options, broadcast);
   } catch (error) {
+    void runner?.close();
     store.close();
     throw error;
   }
@@ -112,7 +117,7 @@ export function createBroadcastServer(options: {
       }
       if (req.method === "GET" && path === "/api/operator/analysis/local-owner") {
         const {owner,target,revision} = store.localExecution();
-        json(res,200,{version:1,owner,target,revision,rehearsalConfigured:!!options.localRehearsal}); return;
+        json(res,200,{version:1,owner,target,revision,rehearsalConfigured:!!options.localRehearsal,...(runner && {queue:runner.status})}); return;
       }
       if (req.method === "GET" && path === "/api/operator/analysis") {
         json(res, 200, output.shadowReport());
@@ -305,6 +310,7 @@ export function createBroadcastServer(options: {
         // Stop accepting connections before closing the remaining sockets on shutdown.
         server.closeAllConnections();
       });
+      await runner?.close();
       await options.shadow?.close();
       store.close();
     },

@@ -2,6 +2,9 @@ import type { ShadowReport } from "../shared/analysis-shadow.js";
 import type { ShadowAnalysis } from "./shadow-analysis.js";
 import { MaiaFeed } from "./providers/maia.js";
 import { isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
+import type { RawTarget } from "../analysis/director/shadow.js";
+import type { LocalNeeds, Authority } from "../analysis/director/local-needs.js";
+import type { LocalAnalysisRunner } from "./local-analysis.js";
 import { LegacyStockfish } from "./legacy-stockfish.js";
 import { localStockfish } from "./providers/stockfish-backup.js";
 import { VariationScores } from "./variation-scores.js";
@@ -23,6 +26,7 @@ export type SelectionCommand = "select-game" | "enter-demo" | "clear-selection";
 export type AppearanceCommand = "set-theme" | "set-visualization" | "set-music-tuning" | "set-pulse-palette";
 export interface BroadcastOptions extends FeedOptions {
   shadow?: ShadowAnalysis;
+  localRunner?: Pick<LocalAnalysisRunner,"set">;
   now?: () => number;
   cataloguePath?: string;
   startInDemo?: boolean;
@@ -188,7 +192,10 @@ export class Broadcast {
     }
   }
 
+  private localRaw: RawTarget = "idle";
   private activate() {
+    this.localRaw="idle";
+    this.options.localRunner?.set({live:"idle"});
     this.variationScores.stop();
     this.maia?.stop();
     this.maia = undefined;
@@ -235,7 +242,11 @@ export class Broadcast {
       this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority,
         searchLocally: this.options.searchLocally ?? ((game, signal, settings) => localStockfish(game, signal, settings, this.legacy)),
         externalSesseHistory: true, stockfishSettings: () => this.stockfish,
-        ...(this.options.shadow && {onValidatedRoot: target=>this.options.shadow!.set(target)}) });
+        ...((this.options.shadow || this.options.localRunner) && {onValidatedRoot: target=>{
+          this.localRaw=target;
+          this.options.shadow?.set(target);
+          if(this.options.localRunner)this.reconcileLocalNeeds();
+        }}) });
       // G1 saved a verified summary without a move journal. Preserve its timestamped slate
       // at zero delay until the first full authority read can supply the actual board.
       if (!this.feed.delay) {
@@ -417,7 +428,42 @@ export class Broadcast {
       this.current = this.realSnapshot(now, this.current, feedChanged);
     }
     this.applyLocalScores(previous);
+    if(this.options.localRunner)this.reconcileLocalNeeds();
     return this.current;
+  }
+
+  private reconcileLocalNeeds() {
+    const sink=this.options.localRunner, s=this.current;
+    if(!sink)return;
+    if(!s || s.mode!=="REAL" || s.selectionEpoch!==this.selection.epoch || s.game?.id!==this.game?.id || this.store.localExecution().owner!=="native"){sink.set({live:"idle"});return;}
+    const needs:LocalNeeds={live:this.localRaw};
+    const g=this.game, p=s.position, rootId=this.feed?.releasedRootId;
+    const root:Authority|undefined=g && p && rootId ? {identity:identity(this.catalogue,g),epoch:s.selectionEpoch,revision:p.revision,
+      root:rootId,eligible:this.feed!.rootAt,delayMs:this.delay,startFen:p.startFen,moves:p.moves,fen:p.actual.fen}:undefined;
+    if(s.state==="underway" && root && s.live && !s.interrupted && typeof this.localRaw!=="string" &&
+        root.revision===this.localRaw.revision && root.identity===this.localRaw.identity) {
+      const scene=s.live.scene;
+      needs.scene={root,scene:scene.rootKey ?? s.live.rootKey,candidates:Object.values(s.analysis??{}).flatMap(a=>
+        (a.candidates??[{moves:a.line}]).slice(0,3).flatMap(c=>c.moves[0]?[c.moves[0]]:[])),
+        frames:(scene.frames??[]).map(({san,fen})=>({san,fen})),index:scene.frameIndex??0};
+      if(scene.frames?.length)needs.scene.scene=scene.instance;
+    }
+    if(s.state==="finished" && root && p?.summary.result && !s.recap?.boardScore && !s.interrupted && this.feed?.status==="verified"){
+      const ply=s.recap?.replay?.ply??root.moves.length;
+      needs.replay={root,scene:"recap-"+root.root,ply,fen:s.recap?.replay?.frame.fen??root.fen};
+    }
+    const prior=s.waiting?.previous?.replay;
+    if(prior && !prior.boardScore && s.state!=="hold" && s.state!=="buffering"){
+      const game=this.catalogue.games.find(x=>x.id===prior.gameId);
+      if(game){
+        const key=identity(this.catalogue,game), record=this.store.archiveAt(key,this.wallNow(),this.delay);
+        const position=record?.position;
+        if(record && position?.summary.result)needs.replay={scene:"archive-"+record.id,ply:prior.ply,fen:prior.frame.fen,
+          root:{identity:key,epoch:s.selectionEpoch,revision:position.revision,root:record.id,eligible:record.eligible,delayMs:this.delay,
+            startFen:position.startFen,moves:position.moves,fen:position.actual.fen}};
+      }
+    }
+    sink.set(needs);
   }
 
   private applyLocalScores(previous?: BroadcastSnapshot) {

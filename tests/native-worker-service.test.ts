@@ -31,7 +31,6 @@ function credentials(dir: string) {
 
 async function worker(t: import("node:test").TestContext, role: "local" | "deep") {
   const dir = mkdtempSync(join(tmpdir(), "native-worker-tls-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   credentials(dir);
   await build({ entryPoints: ["src/analysis/service.ts", "src/analysis/journal-writer.ts"], bundle: true, platform: "node",
     format: "esm", outExtension: { ".js": ".mjs" }, outdir: dir, logLevel: "silent" });
@@ -49,7 +48,7 @@ async function worker(t: import("node:test").TestContext, role: "local" | "deep"
       { role: "coordinator", sha256: fingerprint("director"), coordinatorId: "prod" },
       { role: "diagnostic", sha256: fingerprint("diagnostic") }] };
   let service = await start(config);
-  t.after(async () => { await service.close(); });
+  t.after(async () => { try { await service.close(); } finally { rmSync(dir,{recursive:true,force:true}); } });
   async function port() {
     const server = service.listeners[0];
     if (!server.listening) await once(server, "listening");
@@ -442,4 +441,47 @@ test("director death after the fenced park receipt leaves no owner until a new t
     const result=await transferLocal(store,pool,c,store.localExecution().revision,"legacy",AbortSignal.timeout(5000));
     assert.equal(result.owner,"legacy"); assert.equal(result.target,null);
   } finally {store.close();}
+});
+
+test("director demand thread sends one live job, coalesced children and independent replay rows through authenticated local queue", {timeout:30000}, async t=>{
+  const {Chess}=await import("chess.js");
+  const {Store}=await import("../src/server/store.js");
+  const {LegacyStockfish}=await import("../src/server/legacy-stockfish.js");
+  const {transferLocal}=await import("../src/server/local-transfer.js");
+  const {LocalAnalysisRunner}=await import("../src/server/local-analysis.js");
+  const {dir,port,config,call}=await worker(t,"local"), path=join(dir,"director.sqlite");
+  const cap=(await call("/v1/capabilities")).data;
+  const c={version:1 as const,coordinatorId:"prod",workerId:cap.workerId,journalId:cap.journalId,
+    analysisProfileId:cap.analysisProfileId,endpoints:["https://127.0.0.1:"+await port()],ca:config.ca,
+    key:join(dir,"director.key"),cert:join(dir,"director.crt")};
+  await build({entryPoints:["src/analysis/director/local-thread.ts"],bundle:true,platform:"node",format:"esm",outfile:join(dir,"local-thread.mjs")});
+  const store=new Store(path),pool=new LegacyStockfish(true,store);
+  const runner=new LocalAnalysisRunner(path,c,pathToFileURL(join(dir,"local-thread.mjs")));
+  async function until(f:(s:any)=>boolean){for(let i=0;i<150;i++){const s=(await call("/v1/status")).data;if(f(s))return s;await sleep(30);}assert.fail(JSON.stringify(runner.status));}
+  try{
+    const b=new Chess(); b.move("e4");
+    const live={identity:"bound",epoch:1,revision:1,root:2,eligible:100,delayMs:0,startFen:DEFAULT_POSITION,moves:["e4"],fen:b.fen()};
+    const child=b.move("e5");
+    const scene={root:live,scene:"pv",index:1,candidates:["e5","illegal"],frames:[{fen:live.fen,san:"e4"},{fen:child.after,san:"e5"}]};
+    runner.set({live,scene});
+    assert.equal((await call("/v1/status")).data.localParked,true);
+    await transferLocal(store,pool,c,0,"native",AbortSignal.timeout(5000));
+    const s=await until(s=>s.queue.demands.length===3 && s.queue.dispatch);
+    const revision=s.revision;
+    for(let i=0;i<100;i++)runner.set({live,scene});
+    await sleep(200);assert.equal((await call("/v1/status")).data.revision,revision);
+    runner.set({live:{...live,root:3},scene:{...scene,root:{...live,root:3}}});
+    await until(s=>s.revision!==revision);
+    const page=(await call("/v1/history?journalId="+cap.journalId+"&after=0&limit=1000")).data;
+    const rows=page.entries.findLast((e:any)=>e.event.kind==="demands").event.desired.demands;
+    assert.equal(rows.find((d:any)=>d.purpose==="candidate").jobId,rows.find((d:any)=>d.purpose==="variation").jobId);
+    assert.equal(rows.find((d:any)=>d.purpose==="candidate").position.fen,child.after);
+    assert.notEqual(rows.find((d:any)=>d.purpose==="live-alternatives").position.positionKey,rows[0].position.positionKey);
+    runner.set({live:"idle",replay:{root:{...live,moves:["e4","e5"],fen:child.after},scene:"recap",ply:0,fen:DEFAULT_POSITION}});
+    await until(s=>s.queue.demands.length===1 && s.queue.demands[0].view?.sample?.segment.positionKey===position({
+      variant:"standard",history:"full",startFen:DEFAULT_POSITION,movesUci:[]}).positionKey);
+    runner.set({live:"paused"});
+    await until(s=>s.queue.demands.length===0 && s.actual.phase==="off" && !s.owner);
+    assert.equal(pool.launch(),undefined);
+  }finally{await runner.close();store.close();}
 });

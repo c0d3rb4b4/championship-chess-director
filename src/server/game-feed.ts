@@ -31,6 +31,7 @@ export class GameFeed {
   private readonly recordedScores = new Map<number, HistoryPoint>();
   private notifiedRoot?: number;
   private releasedRoot?: number;
+  get releasedRootId() { return this.releasedRoot; }
   readonly delay: number;
   private readonly lifetime = new AbortController();
   private wire: SesseSession = {};
