@@ -87,8 +87,14 @@ Not run locally: Unix executable/TLS/crash suites (`native-journal.test.ts` and
 fixture (`music-folder.test.ts`), browser captures (no UI change), sibling Python/CLI
 checks (no streamer runtime change), or a real-engine smoke (no approved native Windows
 binary). No physical Mac, ARM64, deployed TLS/container, power-loss, archive-size/load
-or streaming-performance validation is claimed. Hosted checks on `80729f96` were
-running at publication; final inspection is recorded separately if available.
+or streaming-performance validation is claimed. Hosted Linux typecheck, worker build
+and full `npm test` passed on implementation `80729f96` in both push and PR workflows
+([push verification](https://github.com/c0d3rb4b4/championship-chess-director/actions/runs/48312480703),
+[PR verification](https://github.com/c0d3rb4b4/championship-chess-director/actions/runs/48312494239)).
+This includes scripted-engine TLS/crash suites excluded locally; it is not a new real
+Stockfish or sibling-CLI smoke claim. Browser/capture workflows were still running,
+with no reported failure, at final inspection. Documentation-only follow-up checks
+may still be queued/running; recheck the exact head's PR checks before continuing.
 
 | Date | Revisions | Outcome |
 | --- | --- | --- |
