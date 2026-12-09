@@ -6,11 +6,13 @@ import type {LocalConnection} from "../analysis/director/worker-client.js";
 import { Worker } from "node:worker_threads";
 import type { ShadowStatus } from "../shared/analysis-shadow.js";
 import type { RawTarget } from "../analysis/director/shadow.js";
+import type { RecoveryRequest, RecoveryReply } from "../analysis/director/projection-recovery.js";
 
 // One coordinator per director, independent of HTTP subscribers. Neither TLS nor analysis SQLite runs on the programme tick.
 export class ShadowAnalysis {
   source?: DeepSource;
   receiveProjection?: (item:ShadowProjection)=>Disposition | undefined;
+  reconcileProjections?: (request:RecoveryRequest)=>RecoveryReply;
   private worker?: Worker;
   private target?: RawTarget;
   private needs?:LocalNeeds;
@@ -55,10 +57,24 @@ export class ShadowAnalysis {
     this.status = { state: "connecting" };
     try {
       const w = new Worker(this.url, { workerData: { path: this.path, local:this.local } });
+      let recoveryFailure:string|undefined;
       this.worker = w;
       w.on("message", (state) => {
         if (this.worker !== w) return;
-        if (state.source) this.source=state.source;
+        if (state.recovery) {
+          try {
+            if (!this.reconcileProjections) throw Error("PROJECTION_RECOVERY_UNAVAILABLE");
+            w.postMessage({op:"recovered",reply:this.reconcileProjections(state.recovery)});
+          } catch (error) {
+            const reason=(error as Error).message;
+            recoveryFailure=["PROJECTION_EVIDENCE_CONFLICT","PROJECTION_EVENT_MISSING"].includes(reason)?reason:"PROJECTION_RECOVERY_FAILED";
+            this.status={state:"blocked",reason:recoveryFailure};
+            w.postMessage({op:"recovery-failed",reason:recoveryFailure});
+          }
+        } else if (state.recoveryFailure) {
+          recoveryFailure=state.recoveryFailure;
+          this.status={state:"blocked",reason:recoveryFailure};
+        } else if (state.source) this.source=state.source;
         else if (state.projections) {
           const results=[];
           try {
@@ -71,7 +87,7 @@ export class ShadowAnalysis {
           }
           w.postMessage({op:"settle",results});
         } else if (state.local) this.localState(state.local);
-        else this.status = state;
+        else this.status = recoveryFailure ? {state:"blocked",reason:recoveryFailure} : state;
       });
       w.on("error", () => {
         if (this.worker === w) this.status = { state: "blocked", reason: "COORDINATOR_FAILED" };

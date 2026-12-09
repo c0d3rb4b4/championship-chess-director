@@ -4,6 +4,7 @@ import {scalarTargets,type ScalarTarget} from "./scene-projection.js";
 import { recordLocal } from "./local-recorder.js";
 import { localConnection } from "./worker-client.js";
 import { ShadowArchive } from "./archive.js";
+import { ProjectionRecovery } from "./projection-recovery.js";
 import { ShadowCoordinator } from "./shadow.js";
 import { probeRoutes, shadowConfig } from "./worker-client.js";
 
@@ -30,15 +31,33 @@ if (workerData.op === "doctor") {
   // Only one bounded batch crosses the thread boundary at a time. An unacknowledged
   // batch stays in SQLite if either side dies, including after a broadcaster commit.
   let inflight = false;
+  const recovery=new ProjectionRecovery(archive);
+  let recoveryFailed=false;
+  const failed=(reason:string)=>{
+    recoveryFailed=true;
+    try {archive.projectionRecoveryGap(reason,{});} catch { /* status remains visible even if disk is full */ }
+    port.postMessage({recoveryFailure:reason});
+  };
   const delivery = setInterval(() => {
-    if (inflight) return;
-    const items = archive.dueProjections(Date.now());
+    if (inflight || recoveryFailed) return;
+    if (!recovery.ready) {
+      try {const request=recovery.request();if(request) port.postMessage({recovery:request});}
+      catch {failed("PROJECTION_RECOVERY_FAILED");}
+      return;
+    }
+    const sources=[{worker:config.workerId,journal:config.journalId,profile:config.analysisProfileId}];
+    if(localSource && local) sources.push(localSource,{...localSource,profile:local.analysisProfileId});
+    const items = archive.dueRecoveredProjections(Date.now(),sources);
+    items.push(...archive.dueProjections(Date.now()));
     if (localSource) items.push(...archive.dueAlternatives(Date.now(),localSource));
     if (localSource && local) items.push(...archive.dueScenes(Date.now(),localSource,local.analysisProfileId));
-    if (items.length) { inflight=true; port.postMessage({projections:items}); }
+    if (items.length) { inflight=true; port.postMessage({projections:[...new Map(items.map(i=>[i.id,i])).values()]}); }
   },500);
   port.on("message", async (msg) => {
-    if (msg.op === "set") coordinator.set(msg.target);
+    if (msg.op === "recovered") {
+      if (!recoveryFailed) try {recovery.accept(msg.reply);} catch(error) {failed((error as Error).message);}
+    } else if (msg.op==="recovery-failed") failed(msg.reason);
+    else if (msg.op === "set") coordinator.set(msg.target);
     else if (msg.op==="needs") {try {scenes=scalarTargets(msg.needs);}catch{scenes=[];}}
     else if (msg.op === "settle") {
       for (const {id,disposition} of msg.results) archive.settleProjection(id,disposition);

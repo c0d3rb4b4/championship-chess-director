@@ -1,5 +1,6 @@
 import {sceneProjectionId,type SceneProjection,type SceneReadPermit} from "../analysis/director/scene-projection.js";
 import {digest} from "../analysis/contracts.js";
+import { recoveryPageSize, type ProjectionEvidence, type RecoveryRequest, type RecoveryReply } from "../analysis/director/projection-recovery.js";
 import {alternativesId,isAlternatives,type AlternativesReadPermit,type LocalAlternativesProjection,type ShadowProjection,projectionId,type DeepProjection,type DeepSource,type Disposition} from "../analysis/director/projection.js";
 import { defaultStockfish, isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
@@ -268,6 +269,33 @@ export class Store {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(epoch, identity, source, root, received, eligible, raw, JSON.stringify(source === "history" ? { version: 2, points: payload } : payload)).lastInsertRowid);
   }
 
+  /** Bounded cross-database audit; never admits computation or bypasses release gates. */
+  reconcileProjections(q:RecoveryRequest):RecoveryReply {
+    if (q.rows.length>recoveryPageSize) throw Error("INVALID_PROJECTION_RECOVERY");
+    const inspect=(id:string,expected?:ProjectionEvidence):ProjectionEvidence=>{
+      const row=this.statement("SELECT fingerprint,event_id FROM deep_projection_receipts WHERE id=?").get(id);
+      if (!row) {
+        if (!expected) throw Error("PROJECTION_RECEIPT_MISSING");
+        // A rejection remains a rejection after restore. Do not resurrect it because
+        // a replay scene happens to be visible again at startup.
+        if (expected.disposition==="superseded") this.statement("INSERT INTO deep_projection_receipts VALUES(?,?,NULL)")
+          .run(id,expected.fingerprint);
+        return {...expected,disposition:expected.disposition==="superseded"?"superseded":null};
+      }
+      if (expected && expected.fingerprint!==row.fingerprint) throw Error("PROJECTION_EVIDENCE_CONFLICT");
+      if (row.event_id!==null) {
+        const event=this.statement("SELECT payload,source FROM feed_events WHERE id=?").get(row.event_id);
+        if (!event || !["native-deep-shadow","native-local-alternatives-shadow","native-local-scene-shadow"].includes(String(event.source)))
+          throw Error("PROJECTION_EVENT_MISSING");
+        const item=JSON.parse(String(event.payload));
+        if (item.id!==id || digest([item])!==row.fingerprint) throw Error("PROJECTION_EVIDENCE_CONFLICT");
+      }
+      return {id,fingerprint:String(row.fingerprint),disposition:row.event_id===null?"superseded":"accepted"};
+    };
+    return this.transaction(()=>({token:q.token,rows:q.phase==="archive"?q.rows.map(r=>inspect(r.id,r)):
+      this.statement("SELECT id FROM deep_projection_receipts WHERE id>? ORDER BY id LIMIT ?")
+        .all(q.after,recoveryPageSize).map(r=>inspect(String(r.id)))}));
+  }
   /** Stage a deep observation in its own feed namespace. Audience selectors exclude it. */
   receiveDeepProjection(item:DeepProjection, now:number, released:boolean): Disposition | undefined {
     return this.receiveRootProjection(item,now,released);

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {digest} from "../src/analysis/contracts.js";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
@@ -259,7 +260,11 @@ test("director shadow receives and ACKs durable events, adopts the same search o
     assert.equal(diagnostics.routes[0].workerBootId,diagnostics.routes[1].workerBootId);
     assert.equal((await call("/v1/status")).data.fence,"1");
     const projected:import("../src/analysis/director/projection.js").DeepProjection[]=[];
-    shadow.receiveProjection = item=>{projected.push(item);return "accepted";};
+    const receipts=new Map<string,import("../src/analysis/director/projection-recovery.js").ProjectionEvidence>();
+    shadow.reconcileProjections=q=>({token:q.token,rows:q.phase==="archive"?
+      q.rows.map(r=>receipts.get(r.id)??{...r,disposition:null}):
+      [...receipts.values()].filter(r=>r.id>q.after).sort((a,b)=>a.id.localeCompare(b.id)).slice(0,32)});
+    shadow.receiveProjection = item=>{projected.push(item);receipts.set(item.id,{id:item.id,fingerprint:digest([item]),disposition:"accepted"});return "accepted";};
     shadow.enable(true);
     await until(s=>s.owner==="prod" && shadow.status.state==="awaiting-authority");
     assert.equal((await call("/v1/status")).data.actual.phase,"off");
@@ -472,6 +477,7 @@ test("director demand thread sends one live job, coalesced children and independ
   const {DatabaseSync}=await import("node:sqlite");
   const shadow=new ShadowAnalysis(file,pathToFileURL(join(dir,"shadow-thread.mjs")));
   runner.onNeeds=needs=>shadow.setNeeds(needs);
+  shadow.reconcileProjections=q=>store.reconcileProjections(q);
   shadow.attachLocal(c,state=>runner.recorded(state));
   shadow.enable(true);
   async function until(f:(s:any)=>boolean){for(let i=0;i<250;i++){const s=(await call("/v1/status")).data;if(f(s))return s;await sleep(30);}assert.fail(JSON.stringify(runner.status));}

@@ -1,6 +1,7 @@
 import { statSync, statfsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { counter, digest, integer } from "../contracts.js";
+import { recoveryPageSize, type ProjectionEvidence } from "./projection-recovery.js";
 
 import {sceneProjectionId,type ScalarTarget,type SceneProjection} from "./scene-projection.js";
 import {createLocalIndex,indexLocalLine,localReference,type LocalRead} from "./local-results.js";
@@ -79,6 +80,10 @@ export class ShadowArchive {
           depth INTEGER NOT NULL,payload TEXT NOT NULL,dispatched INTEGER NOT NULL DEFAULT 0,disposition TEXT,
           UNIQUE(worker,journal,demand,scope,profile,bucket));
         CREATE INDEX IF NOT EXISTS scene_due ON scene_outbox(worker,journal,eligible) WHERE disposition IS NULL;
+        CREATE TABLE IF NOT EXISTS projection_delivery_evidence(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
+          payload TEXT NOT NULL, disposition TEXT CHECK(disposition IN ('accepted','superseded')));
+        CREATE INDEX IF NOT EXISTS delivery_evidence_due ON projection_delivery_evidence(json_extract(payload,'$.eligibleAt'))
+          WHERE disposition IS NULL;
         CREATE TABLE IF NOT EXISTS gaps(worker TEXT, journal TEXT, cursor TEXT, reason TEXT, observed INTEGER,
           details TEXT NOT NULL, PRIMARY KEY(worker,journal,cursor,reason));
         PRAGMA user_version=1;`);
@@ -323,6 +328,7 @@ export class ShadowArchive {
     const items:SceneProjection[]=this.db.prepare(`SELECT payload FROM scene_outbox WHERE worker=? AND journal=? AND profile IN (?,?)
       AND disposition IS NULL AND eligible<=? ORDER BY eligible,rowid LIMIT 8`).all(source.worker,source.journal,source.profile,scalarProfile,now)
       .map(r=>JSON.parse(String(r.payload)));
+    this.retainDeliveries(items);
     if(items.length)this.db.prepare("UPDATE scene_outbox SET dispatched=1 WHERE dispatched=0 AND id IN (SELECT value FROM json_each(?))")
       .run(JSON.stringify(items.map(i=>i.id)));
     return items;
@@ -352,13 +358,91 @@ export class ShadowArchive {
     const items:DeepProjection[]=this.db.prepare(`SELECT payload FROM analysis_projection_outbox WHERE disposition IS NULL AND eligible<=?
       AND worker=? AND journal=? AND profile=? ORDER BY eligible,rowid LIMIT 8`)
       .all(now,source.worker,source.journal,source.profile).map(r=>JSON.parse(String(r.payload)));
+    this.retainDeliveries(items);
     if (items.length) this.db.prepare(`UPDATE analysis_projection_outbox SET dispatched=1
       WHERE dispatched=0 AND id IN (SELECT value FROM json_each(?))`).run(JSON.stringify(items.map(item=>item.id)));
     return items;
   }
   settleProjection(id:string, disposition:Disposition) {
+    if (disposition!=="accepted" && disposition!=="superseded") throw Error("INVALID_DISPOSITION");
+    this.db.prepare("UPDATE projection_delivery_evidence SET disposition=? WHERE id=?").run(disposition,id);
     this.db.prepare("UPDATE scene_outbox SET disposition=? WHERE id=? AND disposition IS NULL").run(disposition,id);
     this.db.prepare("UPDATE analysis_projection_outbox SET disposition=? WHERE id=? AND disposition IS NULL").run(disposition,id);
+  }
+  private retainDeliveries(items:import("./projection.js").ShadowProjection[]) {
+    // Before any send: later coalescing may replace the outbox bucket, but never its
+    // immutable delivery evidence. A crash before sending leaves a harmless pending row.
+    for (const item of items) {
+      const payload=JSON.stringify(item), fingerprint=digest([item]);
+      this.db.prepare("INSERT OR IGNORE INTO projection_delivery_evidence VALUES(?,?,?,NULL)").run(item.id,fingerprint,payload);
+      if (this.db.prepare("SELECT fingerprint FROM projection_delivery_evidence WHERE id=?").get(item.id)?.fingerprint!==fingerprint)
+        throw Error("PROJECTION_CONFLICT");
+    }
+  }
+  private delivery(id:string) {
+    const row=this.db.prepare(`SELECT payload,disposition,fingerprint FROM projection_delivery_evidence WHERE id=?
+      UNION ALL SELECT payload,disposition,NULL FROM analysis_projection_outbox WHERE id=?
+      UNION ALL SELECT payload,disposition,NULL FROM scene_outbox WHERE id=? LIMIT 1`).get(id,id,id);
+    if (!row) return;
+    const item=JSON.parse(String(row.payload)) as import("./projection.js").ShadowProjection;
+    if(item.id!==id || (row.fingerprint!==null && row.fingerprint!==digest([item])))
+      this.projectionRecoveryGap("PROJECTION_EVIDENCE_CONFLICT",{id});
+    return {item,fingerprint:digest([item]),disposition:row.disposition as Disposition|null};
+  }
+  projectionEvidence(after:string):ProjectionEvidence[] {
+    // Also lazily include pre-migration outboxes, without an unbounded startup copy.
+    return this.db.prepare(`SELECT id FROM projection_delivery_evidence WHERE id>?
+      UNION SELECT id FROM analysis_projection_outbox WHERE id>? AND (dispatched=1 OR disposition IS NOT NULL)
+      UNION SELECT id FROM scene_outbox WHERE id>? AND (dispatched=1 OR disposition IS NOT NULL) ORDER BY id LIMIT ?`)
+      .all(after,after,after,recoveryPageSize).map(r=>{
+        const d=this.delivery(String(r.id))!;
+        // Freeze old-version evidence before allowing another recorder callback to
+        // coalesce its bucket while the broadcaster checks this page.
+        this.retainDeliveries([d.item]);
+        if(d.disposition)this.settleProjection(d.item.id,d.disposition);
+        return {id:String(r.id),fingerprint:d.fingerprint,disposition:d.disposition};
+      });
+  }
+  projectionRecoveryGap(reason:string, details:object):never {
+    this.gap("director","broadcast",reason,details);
+    throw Error(reason);
+  }
+  reconcileProjectionEvidence(expected:ProjectionEvidence[], receipts:ProjectionEvidence[]) {
+    if (expected.length>recoveryPageSize || receipts.length!==expected.length) throw Error("INVALID_PROJECTION_RECOVERY");
+    for (let i=0;i<expected.length;i++) {
+      const e=expected[i],r=receipts[i],d=this.delivery(e.id);
+      if (!d || r.id!==e.id || r.fingerprint!==e.fingerprint || d.fingerprint!==e.fingerprint)
+        this.projectionRecoveryGap("PROJECTION_EVIDENCE_CONFLICT",{id:e.id});
+      if (r.disposition) this.settleProjection(e.id,r.disposition);
+      else if (e.disposition==="accepted") {
+        // Restored broadcaster lost a settled receipt. Retry the exact envelope through
+        // all ordinary release gates; never change its first receipt or eligibility.
+        this.retainDeliveries([d.item]);
+        this.db.prepare("UPDATE projection_delivery_evidence SET disposition=NULL WHERE id=?").run(e.id);
+        // The bucket may now hold newer evidence. Delivery recovery drains the ledger too.
+        this.db.prepare("UPDATE analysis_projection_outbox SET disposition=NULL,dispatched=1 WHERE id=?").run(e.id);
+        this.db.prepare("UPDATE scene_outbox SET disposition=NULL,dispatched=1 WHERE id=?").run(e.id);
+      }
+    }
+  }
+  reconcileProjectionReceipts(receipts:ProjectionEvidence[]) {
+    if (receipts.length>recoveryPageSize) throw Error("INVALID_PROJECTION_RECOVERY");
+    for (const r of receipts) {
+      const d=this.delivery(r.id);
+      if (!d) this.projectionRecoveryGap("PROJECTION_EVIDENCE_MISSING",{id:r.id});
+      if (d.fingerprint!==r.fingerprint || !r.disposition)
+        this.projectionRecoveryGap("PROJECTION_EVIDENCE_CONFLICT",{id:r.id});
+      this.retainDeliveries([d.item]);
+      this.settleProjection(r.id,r.disposition);
+    }
+  }
+  dueRecoveredProjections(now:number,sources:DeepSource[]):import("./projection.js").ShadowProjection[] {
+    return this.db.prepare(`SELECT payload FROM projection_delivery_evidence WHERE disposition IS NULL
+      AND json_extract(payload,'$.eligibleAt')<=? AND EXISTS (SELECT 1 FROM json_each(?) s
+        WHERE json_extract(s.value,'$.worker')=json_extract(payload,'$.worker')
+          AND json_extract(s.value,'$.journal')=json_extract(payload,'$.journal')
+          AND json_extract(s.value,'$.profile')=json_extract(payload,'$.profile'))
+      ORDER BY rowid LIMIT 8`).all(now,JSON.stringify(sources)).map(r=>JSON.parse(String(r.payload)));
   }
   // Historical membership only. Release eligibility, expiry, delay and HOLD are separate publication checks.
   localLineage(worker: string, journal: string, seq: string, membershipRevision: string) {

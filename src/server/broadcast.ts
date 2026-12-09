@@ -123,6 +123,7 @@ export class Broadcast {
       store.selectGame(randomUUID(), this.selection.epoch, "real", null);
       this.selection = store.loadSelection();
     }
+    if (options.shadow) options.shadow.reconcileProjections = q => store.reconcileProjections(q);
     if (options.shadow) options.shadow.receiveProjection = item => {
       if ("kind" in item && item.kind==="local-scene-score") {
         const s=this.current, ready=s?.mode==="REAL" && !s.interrupted && !this.live?.state.held &&
@@ -571,7 +572,7 @@ export class Broadcast {
   }
 
   setStockfish(id: string, epoch: number, value: unknown) {
-    if (!isStockfishSettings(value)) throw new CommandError(400, "Use depth 6–32 and 1–60 seconds per position");
+    if (!isStockfishSettings(value)) throw new CommandError(400, "Use depth 6-32 and 1-60 seconds per position");
     const settings = { depth: value.depth, seconds: value.seconds };
     const request = JSON.stringify({ command: "set-stockfish", value: settings });
     const prior = this.store.directionCommand(id);
