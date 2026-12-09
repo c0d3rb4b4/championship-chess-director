@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Worker } from "node:worker_threads";
+import type { Dispatch } from "./local-ledger.js";
 import type { ControlReply, ControlStatus, Mutation } from "./control.js";
 import type { Bounds, JournalDb, Page, Recorded } from "./journal-db.js";
 
@@ -95,9 +96,15 @@ export class WorkerJournal {
     this.writing = this.rpc<Committed>({ op: "write", batch }).then(bounds => this.commit(bounds),
       error => this.fail(error)).finally(() => { this.writing = undefined; this.flush(); });
   }
+  async dispatch(dispatch: Dispatch | string) {
+    // The preceding end and its actual cumulative charge must commit before another reservation.
+    await this.drain();
+    this.commit(await this.rpc<Committed>({op: "dispatch", dispatch}));
+  }
   control() { return this.rpc<ControlStatus>({ op: "control" }); }
   async mutate(mutation: Mutation) {
     try {
+      if (mutation.op === "demands") await this.drain();
       const reply = await this.rpc<ControlReply & { bounds: Committed }>({ op: "mutate", mutation });
       this.commit(reply.bounds);
       return reply;

@@ -52,7 +52,7 @@ Build the standalone worker and its SQLite writer with `npm run build:analysis-w
 node dist/analysis-worker.mjs probe "$STOCKFISH_PATH" "$STOCKFISH_SHA256" "$STOCKFISH_UCI_NAME"
 ```
 
-The probe searches the position after 1.e4 with one thread, a 16 MiB hash and two candidate lines, then exits. The separate `serve <installation.json>` command runs the exclusive deep worker with mutual TLS. The director continues using its existing providers and embedded local scorers. The current interface, verification evidence and remaining integration work are in the [analysis cluster progress record](docs/ANALYSIS_CLUSTER_PROGRESS.md).
+The probe searches the position after 1.e4 with one thread, a 16 MiB hash and two candidate lines, then exits. The separate `serve <installation.json>` command runs a worker with mutual TLS. An explicitly enabled local installation accepts fenced demand sets and otherwise starts idle. See the [worker queue contract](docs/ANALYSIS_LOCAL_QUEUE.md) before using it in an isolated rehearsal. The director continues using its existing providers and embedded local scorers. The current interface, verification evidence and remaining integration work are in the [analysis cluster progress record](docs/ANALYSIS_CLUSTER_PROGRESS.md).
 
 ## Programme themes and music
 

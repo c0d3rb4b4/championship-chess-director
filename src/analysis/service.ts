@@ -8,12 +8,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import { approvedEngine, NativeEngine } from "./engine.js";
 import { counter, installation, integer, profileId, type Installation } from "./contracts.js";
 import type { ControlStatus, Mutation } from "./control.js";
+import { DurableLocalSlot } from "./durable-slot.js";
 import { WorkerJournal } from "./journal.js";
-import { deepAssignment, guard, guardFields, id, identity, identityFields, object } from "./wire.js";
+import { localDemandSet, deepAssignment, guard, guardFields, id, identity, identityFields, object } from "./wire.js";
 
 export interface Principal { sha256: string; role: "diagnostic" | "coordinator"; coordinatorId?: string }
 export interface WorkerConfig {
   workerId: string; node: Installation; binary: string; journal: string; addresses: string[]; port: number;
+  localQueueEnabled?: boolean;
   cert: string; key: string; ca: string; quotaMiB?: number; principals: Principal[];
 }
 
@@ -31,10 +33,10 @@ function json(res: ServerResponse, code: number, value: object) {
   res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(value));
 }
 
-export async function startDeepService(config: WorkerConfig) {
+export async function startWorkerService(config: WorkerConfig) {
   id(config.workerId);
   const node = installation(config.node);
-  if (node.role !== "deep") throw Error("Network service currently supports the exclusive deep slot");
+  if (node.role === "local" && config.localQueueEnabled !== true) throw Error("Local execution disabled by installation");
   integer(config.port, 0, 65535, "port");
   if (!Array.isArray(config.addresses) || !config.addresses.length || config.addresses.length > 8 ||
       new Set(config.addresses).size !== config.addresses.length ||
@@ -50,10 +52,10 @@ export async function startDeepService(config: WorkerConfig) {
   const [cert, key, ca, launch] = await Promise.all([readFile(config.cert), readFile(config.key), readFile(config.ca),
     approvedEngine(config.binary, node)]);
   createSecureContext({ cert, key, ca });
-  let engine: NativeEngine | undefined, inhibited = false, closing = false;
+  let engine: NativeEngine | undefined, local: DurableLocalSlot | undefined, inhibited = false, closing = false;
   const journal = await WorkerJournal.open(config.journal, config.workerId, () => {
     inhibited = true;
-    if (!closing) engine?.request("paused");
+    if (!closing) { local?.inhibit(); engine?.request("paused"); }
   }, config.quotaMiB);
   journal.record({ kind: "installation", workerId: config.workerId, profile: node, architecture: process.arch,
     platform: process.platform, network: "embedded", tablebases: "off",
@@ -64,14 +66,15 @@ export async function startDeepService(config: WorkerConfig) {
   let origin: { assignmentRevision: string; fence: string } | undefined;
   // Capture once per go; a clock-only rebind or a new fence does not rewrite older evidence.
   let activeOrigin: typeof origin;
-  engine = new NativeEngine(node, launch, event => {
+  local = node.role === "local" ? new DurableLocalSlot(node, launch, journal, () => control) : undefined;
+  engine = local?.actor ?? new NativeEngine(node, launch, event => {
     if (event.kind === "start") activeOrigin = origin;
     journal.record({ ...event, ...activeOrigin });
     if (event.kind === "end") activeOrigin = undefined;
   });
   const actor = engine;
   const timer = setInterval(() => {
-    if (control.graceEndsAt !== undefined && performance.now() >= control.graceEndsAt) actor.request("paused");
+    if (!local && control.graceEndsAt !== undefined && performance.now() >= control.graceEndsAt) actor.request("paused");
   }, 100);
   timer.unref();
   const readers = new Set<ServerResponse>();
@@ -126,10 +129,10 @@ export async function startDeepService(config: WorkerConfig) {
     const identityStatus = { protocolVersion: 1, workerId: config.workerId, workerBootId: journal.bootId, journalId: journal.status.journalId };
     if (method === "GET") {
       if (path === "/v1/health") return json(res, 200, identityStatus);
-      if (path === "/v1/status") return json(res, 200, { ...identityStatus, ...publicLease(control), actual: actor.status,
+      if (path === "/v1/status") return json(res, 200, { ...identityStatus, ...publicLease(control), actual: actor.status, ...(local && {queue: local.status}),
         desired: control.desired, recording: journal.status, listeners: Object.fromEntries(bound), inhibited, desiredRevision: control.revision });
-      if (path === "/v1/capabilities") return json(res, 200, { ...identityStatus, role: "deep", profile: node,
-        analysisProfileId: profileId(node, 1, { kind: "infinite" }), queue: false, discovered: actor.capabilities });
+      if (path === "/v1/capabilities") return json(res, 200, { ...identityStatus, role: node.role, profile: node,
+        analysisProfileId: profileId(node, 1, { kind: "infinite" }), queue: !!local, ...(local && {schedulingPolicy: "v1", maxDemands: 64}), discovered: actor.capabilities });
       if (path === "/v1/history" || path === "/v1/events") {
         const generation = id(url.searchParams.get("journalId")), after = counter(url.searchParams.get("after") ?? "0");
         if (path.endsWith("/events")) return events(res, generation, after);
@@ -156,7 +159,19 @@ export async function startDeepService(config: WorkerConfig) {
     } else if (method === "POST" && path === "/v1/acks") {
       const b = object(data, [...guardFields, "through"]);
       await apply({ op: "ack", guard: guard(b, coordinator), through: counter(b.through as string) });
-    } else if (method === "PUT" && path === "/v1/slots/deep/assignment") {
+    } else if (method === "PUT" && path === "/v1/slots/local/demands" && local) {
+      const b = object(data, [...guardFields, "commandId", "expectedDemandSetRevision", "desired"]);
+      const g = guard(b, coordinator);
+      if (!control.lease || control.lease.leaseId !== g.leaseId || control.fence !== g.fence ||
+          performance.now() >= control.lease.expiresAt) throw Error("STALE_FENCE");
+      const {desired, demands, revision} = localDemandSet(b.desired, node, journal.bootId);
+      const reply = await apply({op: "demands", guard: g, expectedRevision: counter(b.expectedDemandSetRevision as string),
+        revision, commandId: id(b.commandId), desired});
+      if (!reply.duplicate && !closing && !inhibited) {
+        local.replace(demands, desired.state, revision, reply.recovered!);
+      }
+      return json(res, 200, {acceptedDemandSetRevision: revision});
+    } else if (method === "PUT" && path === "/v1/slots/deep/assignment" && !local) {
       const b = object(data, [...guardFields, "commandId", "expectedRevision", "desired"]);
       const g = guard(b, coordinator);
       const lease = control.lease;
@@ -205,6 +220,6 @@ export async function startDeepService(config: WorkerConfig) {
     clearInterval(timer);
     for (const res of readers) res.end();
     for (const l of listeners) { l.stop(); l.server.close(); }
-    try { await actor.close(); } finally { await journal.close(); }
+    try { if (local) await local.close(); else await actor.close(); } finally { await journal.close(); }
   } };
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { statfsSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { LocalLedger, type Dispatch } from "./local-ledger.js";
 import { LeaseControl, type Mutation } from "./control.js";
 import { counter, integer } from "./contracts.js";
 
@@ -9,6 +10,7 @@ export class JournalDb {
   private readonly lock: DatabaseSync;
   private readonly db!: DatabaseSync;
   readonly journalId: string;
+  readonly local: LocalLedger;
   readonly control: LeaseControl;
   constructor(private readonly path: string, readonly workerId: string, readonly bootId: string,
       private readonly quotaMiB = 8192) {
@@ -21,20 +23,23 @@ export class JournalDb {
       const pageSize = Number(this.db.prepare("PRAGMA page_size").get()!.page_size);
       this.db.exec("PRAGMA max_page_count=" + Math.floor(quotaMiB * 1024 * 1024 / pageSize));
       const version = this.db.prepare("PRAGMA user_version").get()!.user_version;
-      if (version !== 0 && version !== 1) throw Error("Unsupported journal schema");
+      if (version !== 0 && version !== 1 && version !== 2) throw Error("Unsupported journal schema");
       this.db.exec(`
         BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), worker TEXT NOT NULL, journal TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS active_searches (search TEXT PRIMARY KEY, segment TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS session (singleton INTEGER PRIMARY KEY CHECK(singleton=1), boot TEXT NOT NULL);
-        PRAGMA user_version=1;
+        PRAGMA user_version=2;
       `);
       this.db.prepare("INSERT OR IGNORE INTO identity VALUES (1, ?, ?)").run(workerId, randomUUID());
       const row = this.db.prepare("SELECT worker, journal FROM identity").get()!;
       if (row.worker !== workerId) throw Error("Journal belongs to another worker");
       this.journalId = String(row.journal);
       this.control = new LeaseControl(this.db, this.journalId);
+      this.local = new LocalLedger(this.db);
+      const uncertain = this.local.recover();
+      if (uncertain) this.append({ ...uncertain, recoveredByBootId: bootId, utcMs: Date.now() });
       const previous = this.db.prepare("SELECT boot FROM session").get();
       if (previous) this.append({ kind: "recording-gap", reason: "unclean-worker-exit", previousBootId: previous.boot,
         recoveredByBootId: bootId, utcMs: Date.now() });
@@ -56,7 +61,7 @@ export class JournalDb {
     try { this.db.exec("ROLLBACK"); } catch { /* no active transaction */ }
   }
   private append(payload: object) {
-    this.db.prepare("INSERT INTO events(payload) VALUES (?)").run(JSON.stringify(payload));
+    return this.db.prepare("INSERT INTO events(payload) VALUES (?)").run(JSON.stringify(payload)).lastInsertRowid;
   }
 
   write(batch: Recorded[]) {
@@ -67,7 +72,7 @@ export class JournalDb {
       for (const event of batch) {
         if (event.kind === "start" && event.segment) start.run(event.segment.searchId, JSON.stringify(event.segment));
         if (event.kind === "end" && event.segment) end.run(event.segment.searchId);
-        this.append(event);
+        this.local.observe(event, this.append(event));
       }
       this.db.exec("COMMIT");
     } catch (error) { this.rollback(); throw error; }
@@ -78,11 +83,26 @@ export class JournalDb {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = this.control.apply(request, now, this.bounds().last);
-      if (!result.duplicate && (request.op === "assign" || request.op === "acquire" || request.op === "release"))
+      if (!result.duplicate && (request.op === "assign" || request.op === "demands" || request.op === "acquire" || request.op === "release"))
         this.append({ kind: request.op, bootId: this.bootId, utcMs: Date.now(), fence: result.status.fence,
-          ...(request.op === "assign" && { revision: request.revision, desired: request.desired }) });
+          ...((request.op === "assign" || request.op === "demands") && { revision: request.revision, desired: request.desired }) });
+      if (!result.duplicate && request.op === "demands") {
+        const { demands } = request.desired as { demands: Array<{jobId: string}> };
+        result.recovered = this.local.load(demands.map(d => d.jobId));
+      }
       this.db.exec("COMMIT");
       return result;
+    } catch (error) { this.rollback(); throw error; }
+  }
+
+  dispatch(d: Dispatch | string, now: number) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      if (typeof d === "string") this.local.cancel(d);
+      else this.local.reserve(d, this.control.status(), now);
+      this.append(typeof d === "string" ? {kind: "dispatch-cancelled", dispatchId: d, utcMs: Date.now()} :
+        {kind: "dispatch-reserved", ...d, utcMs: Date.now()});
+      this.db.exec("COMMIT");
     } catch (error) { this.rollback(); throw error; }
   }
 

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { startDeepService } from "./service.js";
+import { startWorkerService } from "./service.js";
 import { DEFAULT_POSITION } from "chess.js";
 import { approvedEngine, type EngineEvent } from "./engine.js";
 import { installation, integer, position } from "./contracts.js";
@@ -9,7 +9,7 @@ import { LocalSlot } from "./local-slot.js";
 // or streamer, never listens on a socket, and always has a finite workload.
 async function main(args: string[]) {
   if (args[0] === "serve" && args.length === 2) {
-    const service = await startDeepService(JSON.parse(await readFile(args[1], "utf8")));
+    const service = await startWorkerService(JSON.parse(await readFile(args[1], "utf8")));
     const stop = () => { void service.close().catch(error => { console.error(error.message); process.exitCode = 1; }); };
     process.once("SIGTERM", stop);
     process.once("SIGINT", stop);

@@ -120,3 +120,44 @@ test("process death after commit and before ACK replays the same identities and 
     assert.deepEqual(recovered.page(bounds.journalId, "0", 10), page);
   } finally { recovered.close(); }
 });
+
+for (const point of ["reserved", "computing"] as const) {
+  test("SIGKILL with a finite local batch " + point + " cannot reset its budget or silently lose its history", {timeout: 10000}, async t => {
+    const path = scratch(t);
+    const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+      import { JournalDb } from "./src/analysis/journal-db.ts";
+      const db = new JournalDb(process.argv[1], "broadcast", "first");
+      const identity = {coordinatorId:"owner", incarnationId:"one", journalId:db.journalId};
+      const guard = db.mutate({op:"acquire",identity},5).status.lease;
+      db.mutate({op:"demands",guard,commandId:"set",expectedRevision:"0",revision:"1",desired:{state:"running",demands:[{jobId:"job"}]}},6);
+      db.dispatch({dispatchId:"D",jobId:"job",multiPv:2,finite:true,fence:guard.fence,demandSetRevision:"1",demandIds:["batch"]},7);
+      if (process.argv[2] === "computing") {
+        const segment={engineGeneration:"G",searchId:"S",jobId:"job",analysisProfileId:"P",positionKey:"root",binding:"round",multiPv:2};
+        db.write([{kind:"start",dispatchId:"D",segment,monotonicMs:10,utcMs:1},
+          ...[14,18,20].map((time,i)=>({kind:"line",dispatchId:"D",segment,monotonicMs:time,utcMs:2,info:{nodes:i===1?"12":"11"}}))]);
+      }
+      process.send(db.bounds()); setInterval(()=>{},10000);
+    `, path, point], {stdio:["ignore","ignore","inherit","ipc"]});
+    t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); });
+    const exited = once(child, "exit");
+    const [bounds] = await once(child, "message");
+    child.kill("SIGKILL"); await exited;
+    const db = new JournalDb(path, "broadcast", "second");
+    try {
+      const job = db.local.load(["job"]).job;
+      assert.equal(job.done, "incomplete");
+      assert.equal(job.spentMs, point === "reserved" ? 0 : 10);
+      assert.equal(job.nodes, point === "reserved" ? "0" : "12");
+      assert.equal(db.control.status().confirmed, false);
+      const gap = db.page(bounds.journalId, bounds.last, 10).entries.find(e => e.event.reason === "uncertain-local-dispatch");
+      assert.equal(gap?.event.dispatchId, "D");
+      const identity={coordinatorId:"owner", incarnationId:"two", journalId:db.journalId};
+      const guard=db.mutate({op:"acquire",identity},1).status.lease!;
+      const reconciled=db.mutate({op:"demands",guard,commandId:"again",expectedRevision:"1",revision:"2",
+        desired:{state:"running",demands:[{jobId:"job"}]}},2);
+      assert.equal(reconciled.recovered?.job.done, "incomplete");
+      assert.throws(()=>db.dispatch({dispatchId:"new",jobId:"job",multiPv:2,finite:true,fence:guard.fence,
+        demandSetRevision:"2",demandIds:["batch"]},3),/JOB_FINISHED/);
+    } finally { db.close(); }
+  });
+}

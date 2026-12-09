@@ -3,12 +3,25 @@ import type { EngineEvent, Segment } from "./engine.js";
 import type { ExactRow, ObservedSet } from "./observations.js";
 
 export type Purpose = "live-evaluation" | "live-alternatives" | "variation" | "replay" | "candidate" | "batch";
-type Priority = "visible" | "live-alternatives" | "upcoming" | "background";
+export type Priority = "visible" | "live-alternatives" | "upcoming" | "background";
 export interface Demand {
   id: string; binding: string; position: Position; purpose: Purpose; priority: Priority; multiPv: number;
   budget: Limit; batchId?: string; expiresAt?: number; // worker monotonic time
 }
-export interface Sample { segment: Segment; row: ExactRow; set?: ObservedSet }
+export interface Sample { eventSeq?: string; segment: Segment; row: ExactRow; set?: ObservedSet }
+export type QueueMode = "running" | "paused" | "idle";
+export interface Charge { spentMs: number; nodes: string; done?: "complete" | "incomplete" | "engine-finished" }
+export interface RecoveredJob extends Charge { samples: Sample[]; sets: Sample[]; attempted: boolean }
+export function jobId(node: Installation, d: Demand) {
+  return digest(["local-job-v1", d.binding, d.position.positionKey, d.batchId ?? null,
+    profileId(node, d.budget.kind === "budget" ? d.multiPv : 1, d.budget)]);
+}
+export function exactSample(event: Extract<EngineEvent, {kind: "line"}>): Sample | undefined {
+  const {info, segment} = event;
+  if (info?.whiteScore?.bound === "exact" && info.depth !== undefined && info.pv?.length &&
+      (info.rank === 1 || (info.rank === undefined && segment.multiPv === 1)))
+    return { segment, row: { rank: 1, depth: info.depth, whiteScore: info.whiteScore, pv: info.pv } };
+}
 type Job = {
   id: string; demands: Demand[]; multiPv: number; budget: Limit;
   admitted: number; lastEnd?: number; attempted: boolean; spentMs: number; nodes: bigint;
@@ -29,12 +42,12 @@ export class LocalQueue {
   private finiteAccounts = new Map<string, Job>();
   private active?: Active;
   private mode: "running" | "paused" | "idle" = "idle";
-  constructor(private readonly node: Installation) {
+  constructor(private readonly node: Installation, private readonly externalAccounts = false) {
     this.node = installation(node);
     if (node.role !== "local") throw Error("Only a local slot accepts demands");
   }
 
-  replace(demands: readonly Demand[], mode: "running" | "paused" | "idle", now: number) {
+  replace(demands: readonly Demand[], mode: QueueMode, now: number, recovered: Record<string, RecoveredJob> = {}) {
     if (demands.length > schedulingV1.maxDemands || !["running", "paused", "idle"].includes(mode))
       throw Error("Invalid demand set");
     const groups = new Map<string, Demand[]>(), ids = new Set<string>();
@@ -52,8 +65,7 @@ export class LocalQueue {
       ids.add(input.id);
       if (input.expiresAt !== undefined && input.expiresAt <= now) continue;
       // Scalar and MultiPV demands may share one automatic job. Fixed-budget profiles must match exactly.
-      const id = digest(["local-job-v1", input.binding, input.position.positionKey, input.batchId ?? null,
-        profileId(this.node, budget.kind === "budget" ? input.multiPv : 1, budget)]);
+      const id = jobId(this.node, input);
       const group = groups.get(id) ?? [];
       group.push({ ...input, budget });
       groups.set(id, group);
@@ -61,13 +73,15 @@ export class LocalQueue {
     const next = new Map<string, Job>();
     this.requests.clear();
     for (const [id, group] of groups) {
-      const job: Job = this.jobs.get(id) ?? this.finiteAccounts.get(id) ?? {
-        id, demands: [], budget: group[0].budget, multiPv: 1, admitted: now, attempted: false,
-        spentMs: 0, nodes: 0n, missedSlices: 0, samples: new Map(), sets: new Map(),
+      const saved = recovered[id];
+      const job: Job = this.jobs.get(id) ?? (this.active?.job.id === id ? this.active.job : undefined) ?? this.finiteAccounts.get(id) ?? {
+        id, demands: [], budget: group[0].budget, multiPv: 1, admitted: now, attempted: saved?.attempted ?? false,
+        spentMs: saved?.spentMs ?? 0, nodes: BigInt(saved?.nodes ?? 0), done: saved?.done, missedSlices: 0,
+        samples: new Map(saved?.samples.map(s => [s.segment.multiPv, s])), sets: new Map(saved?.sets.map(s => [s.segment.multiPv, s])),
       };
       job.demands = group;
       job.multiPv = Math.max(...group.map(d => d.multiPv));
-      if (job.budget.kind === "budget") this.finiteAccounts.set(id, job);
+      if (job.budget.kind === "budget" && !this.externalAccounts) this.finiteAccounts.set(id, job);
       next.set(id, job);
       for (const demand of group) this.requests.set(demand.id, job);
     }
@@ -131,7 +145,7 @@ export class LocalQueue {
       budget: job.budget, remaining: this.remaining(job, now)! };
   }
 
-  observe(event: EngineEvent, now: number) {
+  observe(event: EngineEvent, now: number): Charge | undefined {
     if (event.kind === "fault" || event.kind === "capabilities") return;
     if (event.kind === "start") {
       const job = this.jobs.get(event.segment.jobId);
@@ -157,16 +171,14 @@ export class LocalQueue {
         else if (!this.remaining(job, now) || event.reason === "bestmove")
           job.done = job.budget.maxNodes ? "incomplete" : "complete";
       } else if (event.reason === "bestmove") job.done = "engine-finished";
-      return;
+      return { spentMs: job.spentMs, nodes: job.nodes.toString(), done: job.done };
     }
     const { info, segment, coherentObservedSet: set } = event;
     if (!info) return;
     if (info.depth !== undefined) active.depth = info.depth;
     if (info.nodes && BigInt(info.nodes) > active.nodes) active.nodes = BigInt(info.nodes);
-    if (info.whiteScore?.bound === "exact" && info.depth !== undefined && info.pv?.length &&
-        (info.rank === 1 || (info.rank === undefined && segment.multiPv === 1))) {
-      this.retain(job.samples, { segment, row: { rank: 1, depth: info.depth, whiteScore: info.whiteScore, pv: info.pv } });
-    }
+    const sample = exactSample(event);
+    if (sample) this.retain(job.samples, sample);
     if (set) this.retain(job.sets, { segment, row: set.rows[0], set });
     if (this.quality(job) >= active.nextMilestone) {
       job.attempted = true;
@@ -177,6 +189,13 @@ export class LocalQueue {
 
   private retain(cache: Map<number, Sample>, sample: Sample) {
     if (sample.row.depth >= (cache.get(sample.segment.multiPv)?.row.depth ?? 0)) cache.set(sample.segment.multiPv, sample);
+  }
+
+  // During disconnected grace only an already running, still eligible segment may continue.
+  canContinue(segment: Segment, now: number) {
+    const job = this.jobs.get(segment.jobId);
+    return this.mode === "running" && job === this.active?.job && !!job && !job.done &&
+      this.eligible(job, now).some(d => d.multiPv === segment.multiPv) && !!this.remaining(job, now);
   }
 
   read(id: string, now: number) {

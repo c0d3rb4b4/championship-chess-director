@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { RecoveredJob } from "./local-queue.js";
 import { counter, digest } from "./contracts.js";
 
 export type Identity = { coordinatorId: string; incarnationId: string; journalId: string };
@@ -8,13 +9,13 @@ export type Mutation =
   | { op: "acquire"; identity: Identity }
   | { op: "renew" | "release"; guard: Guard }
   | { op: "ack"; guard: Guard; through: string }
-  | { op: "assign"; guard: Guard; commandId: string; expectedRevision: string; revision: string; desired: object };
+  | { op: "assign" | "demands"; guard: Guard; commandId: string; expectedRevision: string; revision: string; desired: object };
 export interface ControlStatus {
   fence: string; revision: string; ack: string; confirmed: boolean;
-  desired?: { state: string; positionKey?: string; authorityRootId?: number };
+  desired?: { state: string; positionKey?: string; authorityRootId?: number; demandCount?: number };
   lease?: Guard & { expiresAt: number }; graceEndsAt?: number;
 }
-export interface ControlReply { status: ControlStatus; duplicate?: boolean }
+export interface ControlReply { status: ControlStatus; duplicate?: boolean; recovered?: Record<string, RecoveredJob> }
 
 // Called only inside JournalDb transactions on its single writer thread. Deadlines never cross boots.
 export class LeaseControl {
@@ -35,10 +36,10 @@ export class LeaseControl {
   status(): ControlStatus {
     const row = this.db.prepare(`SELECT CAST(fence AS TEXT) fence, CAST(revision AS TEXT) revision, CAST(ack AS TEXT) ack,
       json_extract(desired, '$.state') state, json_extract(desired, '$.position.positionKey') positionKey,
-      json_extract(desired, '$.authorityRootId') root FROM control`).get()!;
+      json_extract(desired, '$.authorityRootId') root, json_array_length(desired, '$.demands') demandCount FROM control`).get()!;
     return { fence: String(row.fence), revision: String(row.revision), ack: String(row.ack), lease: this.lease,
       graceEndsAt: this.graceEndsAt, confirmed: this.confirmed, desired: row.state ? { state: String(row.state),
-        ...(row.positionKey != null && { positionKey: String(row.positionKey) }), ...(row.root != null && { authorityRootId: Number(row.root) }) } : undefined };
+        ...(row.demandCount != null && { demandCount: Number(row.demandCount) }), ...(row.positionKey != null && { positionKey: String(row.positionKey) }), ...(row.root != null && { authorityRootId: Number(row.root) }) } : undefined };
   }
 
   apply(request: Mutation, now: number, high: string): ControlReply {
@@ -70,6 +71,7 @@ export class LeaseControl {
           this.db.prepare("UPDATE control SET ack=?").run(through);
           break;
         }
+        case "demands":
         case "assign": {
           const fingerprint = digest([who.coordinatorId, who.incarnationId, lease.fence, request.expectedRevision, request.revision, request.desired]);
           const old = this.db.prepare("SELECT fingerprint FROM commands WHERE command=?").get(request.commandId);

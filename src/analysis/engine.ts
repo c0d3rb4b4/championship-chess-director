@@ -55,7 +55,8 @@ export class NativeEngine {
   private closeWaiters: Array<() => void> = [];
 
   constructor(private readonly node: Installation, private readonly launch: () => ChildProcessWithoutNullStreams,
-      private readonly emit: (event: EngineEvent) => void, private readonly deadlines: Deadlines = defaults) {
+      private readonly emit: (event: EngineEvent) => void, private readonly deadlines: Deadlines = defaults,
+      private readonly allowGo: (search: Search) => boolean = () => true) {
     this.node = installation(node);
   }
 
@@ -112,6 +113,7 @@ export class NativeEngine {
       this.ready();
       return;
     }
+    if (!this.allowGo(desired)) return;
     const root = desired.position;
     const segment = { engineGeneration: this.generation, searchId: randomUUID(), jobId: desired.jobId,
       binding: desired.binding, analysisProfileId: profile, positionKey: root.positionKey, multiPv: desired.multiPv };

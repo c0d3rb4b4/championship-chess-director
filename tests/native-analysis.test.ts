@@ -316,3 +316,36 @@ test("live alternatives share a job with a scalar subscriber and never supply a 
   assert.equal(q.read("board", 11), undefined);
   assert.equal(q.read("lines", 11)?.jobId, s.jobId);
 });
+
+test("disconnected local grace never admits a new scene and respects active expiry and its finite cap", async () => {
+  const {DurableLocalSlot} = await import("../src/analysis/durable-slot.js");
+  type Journal = import("../src/analysis/journal.js").WorkerJournal;
+  type Control = import("../src/analysis/control.js").ControlStatus;
+  let now = 0;
+  const control: Control = {lease:{leaseId:"l",fence:"1",journalId:"j",coordinatorId:"p",incarnationId:"i",expiresAt: 50},
+    confirmed:true,revision:"1",fence:"1",ack:"0",graceEndsAt:200};
+  const child = new PipeChild();
+  const slot = new DurableLocalSlot(node, () => child.handle, {status:{recording:"ready"},dispatch:async()=>{},record:()=>{}} as unknown as Journal, () => control, () => now);
+  const a = demand("a",white,{expiresAt:150});
+  try {
+    slot.replace([a, demand("b", black, {priority:"upcoming"})], "running", "1", {});
+    await tick(); child.handshake(); await ready(child); await ready(child);
+    const running = slot.actor.status.segment!;
+    assert.ok(running);
+    now=60; slot.tick(); assert.equal(slot.status.leasePhase,"grace");
+    assert.equal(slot.actor.status.segment?.searchId,running.searchId);
+    // New coordinator acquires during grace and confirms the same current work.
+    control.fence="2"; control.confirmed=false;
+    control.lease={...control.lease!,leaseId:"two",fence:"2",expiresAt:100};
+    slot.tick(); assert.equal(slot.actor.status.segment?.searchId,running.searchId);
+    control.confirmed=true; control.revision="2";
+    slot.replace([a,demand("b",black,{priority:"upcoming"})], "running", "2", {});
+    assert.equal(slot.status.dispatch?.fence,"1");
+    now=151; slot.tick(); assert.equal(slot.actor.status.phase,"stopping");
+    child.output("bestmove e2e4"); await ready(child); await tick();
+    assert.equal(slot.status.demands[0].view, undefined);
+    assert.equal(child.commands.filter(s=>s.startsWith("go ")).length,1);
+    now=250; slot.tick(); assert.equal(slot.status.leasePhase,"paused");
+    assert.equal(slot.actor.status.segment,undefined);
+  } finally { await slot.close(); }
+});

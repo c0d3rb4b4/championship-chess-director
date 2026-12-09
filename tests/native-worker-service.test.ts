@@ -14,7 +14,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { build } from "esbuild";
 import { DEFAULT_POSITION } from "chess.js";
 import { position } from "../src/analysis/contracts.js";
-import type { startDeepService, WorkerConfig } from "../src/analysis/service.js";
+import type { startWorkerService, WorkerConfig } from "../src/analysis/service.js";
 
 function credentials(dir: string) {
   const ssl = (...args: string[]) => execFileSync("openssl", args, { cwd: dir, stdio: "pipe" });
@@ -29,13 +29,13 @@ function credentials(dir: string) {
   }
 }
 
-test("deep worker authenticates every route, rebinds clocks, tails committed rows and reboots fenced and idle", { timeout: 30000 }, async t => {
+async function worker(t: import("node:test").TestContext, role: "local" | "deep") {
   const dir = mkdtempSync(join(tmpdir(), "native-worker-tls-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   credentials(dir);
   await build({ entryPoints: ["src/analysis/service.ts", "src/analysis/journal-writer.ts"], bundle: true, platform: "node",
     format: "esm", outExtension: { ".js": ".mjs" }, outdir: dir, logLevel: "silent" });
-  const { startDeepService: start }: { startDeepService: typeof startDeepService } = await import(pathToFileURL(join(dir, "service.mjs")).href);
+  const { startWorkerService: start }: { startWorkerService: typeof startWorkerService } = await import(pathToFileURL(join(dir, "service.mjs")).href);
   const fixture = join(dir, "stockfish");
   copyFileSync(resolve("tests/support/native-uci.cjs"), fixture); chmodSync(fixture, 0o755);
   const binary = process.env.ANALYSIS_TEST_STOCKFISH ?? fixture;
@@ -43,8 +43,8 @@ test("deep worker authenticates every route, rebinds clocks, tails committed row
   const pin = createHash("sha256").update(readFileSync(binary)).digest("hex");
   const cert = (name: string) => readFileSync(join(dir, name + ".crt"));
   const fingerprint = (name: string) => new X509Certificate(cert(name)).fingerprint256.replaceAll(":", "").toLowerCase();
-  const config: WorkerConfig = { workerId: "compute", addresses: ["127.0.0.1"], port: 0, binary,
-    node: { role: "deep", engineName, binarySha256: pin, threads: 1, hashMiB: 16 }, journal: join(dir, "worker.sqlite"),
+  const config: WorkerConfig = { workerId: role === "deep" ? "compute" : "broadcast", localQueueEnabled: role === "local", addresses: ["127.0.0.1"], port: 0, binary,
+    node: { role, engineName, binarySha256: pin, threads: 1, hashMiB: 16 }, journal: join(dir, "worker.sqlite"),
     cert: join(dir, "worker.crt"), key: join(dir, "worker.key"), ca: join(dir, "ca.crt"), principals: [
       { role: "coordinator", sha256: fingerprint("director"), coordinatorId: "prod" },
       { role: "diagnostic", sha256: fingerprint("diagnostic") }] };
@@ -68,6 +68,11 @@ test("deep worker authenticates every route, rebinds clocks, tails committed row
     for await (const chunk of res) content += chunk;
     return { status: res.statusCode, data: JSON.parse(content) };
   }
+  return {open, call, config, async reboot() { await service.close(); service = await start(config); }};
+}
+
+test("deep worker authenticates every route, rebinds clocks, tails committed rows and reboots fenced and idle", { timeout: 30000 }, async t => {
+  const {call, open, reboot: restart} = await worker(t, "deep");
   const { journalId, analysisProfileId, workerBootId } = (await call("/v1/capabilities")).data;
   await assert.rejects(call("/v1/health", "GET", undefined, ""));
   await assert.rejects(call("/v1/health", "GET", undefined, "director", "wrong.invalid"));
@@ -124,8 +129,7 @@ test("deep worker authenticates every route, rebinds clocks, tails committed row
   const before = (await call(historyUrl)).data;
   assert.equal((await call("/v1/acks", "POST", { ...guard, through: before.last }, "diagnostic")).status, 403);
   assert.equal((await call("/v1/acks", "POST", { ...guard, through: before.last })).status, 200);
-  await service.close();
-  service = await start(config);
+  await restart();
   const reboot = (await call("/v1/status")).data;
   assert.equal(reboot.journalId, journalId); assert.notEqual(reboot.workerBootId, workerBootId);
   assert.deepEqual(reboot.desired, { state: "paused" });
@@ -134,4 +138,67 @@ test("deep worker authenticates every route, rebinds clocks, tails committed row
   const replay = (await call(historyUrl)).data;
   assert.deepEqual(replay.entries.slice(0, before.entries.length), before.entries);
   assert.equal((await call("/v1/history?journalId=old&after=0")).data.error, "HISTORY_GAP");
+});
+
+test("local demand CAS, immutable origins, priority rebind, idle, cache recovery and a fresh post-boot reconciliation", {timeout: 30000}, async t => {
+  const {call, reboot} = await worker(t, "local");
+  const route = "/v1/slots/local/demands";
+  const capabilities = (await call("/v1/capabilities")).data;
+  assert.equal(capabilities.queue, true);
+  const who = {protocolVersion: 1, journalId: capabilities.journalId, coordinatorId: "prod", incarnationId: "director-1"};
+  let lease = (await call("/v1/leases", "POST", who)).data;
+  let boot = capabilities.workerBootId;
+  const history = {variant: "standard", history: "full", startFen: DEFAULT_POSITION, movesUci: ["e2e4"]} as const;
+  const {fen, positionKey} = position(history);
+  const d = {id: "frame", purpose: "variation", priority: "visible", gameIdentity: "game", selectionEpoch: 1, mainlineRevision: 1,
+    sceneId: "frozen", authorityRootId: 3, position: {...history, fen, positionKey}, multiPv: 1, budget: {kind: "infinite"}};
+  function cmd(rev: number, demands: object[], state = "running") {
+    return {...who, leaseId: lease.leaseId, fence: lease.fence, commandId: "cmd-" + rev, expectedDemandSetRevision: String(rev - 1),
+      desired: {demandSetRevision: String(rev), state, workerBootId: boot, resourceProfileId: capabilities.analysisProfileId,
+        schedulingPolicy: "v1", demands}};
+  }
+  async function statusUntil(predicate: (s: any) => boolean) {
+    for (let i = 0; i < 200; i++) { const s = (await call("/v1/status")).data; if (predicate(s)) return s; await sleep(20); }
+    assert.fail("Timed out waiting for local slot");
+  }
+  const first = cmd(1, [d, {...d, id: "also"}]);
+  assert.equal((await call(route, "PUT", first, "diagnostic")).status, 403);
+  assert.equal((await call("/v1/slots/deep/assignment", "PUT", first)).status, 404);
+  assert.equal((await call(route, "PUT", first)).status, 200);
+  const live = await statusUntil(s => s.queue.demands[0]?.view?.sample);
+  const segment = live.actual.segment;
+  assert.deepEqual(live.queue.dispatch.demandIds, ["frame","also"]);
+  assert.equal(live.queue.demands[1].view.currentSearchId, segment.searchId);
+  assert.equal((await call(route, "PUT", first)).status, 200);
+  assert.equal((await call(route, "PUT", cmd(1, []))).data.error, "COMMAND_CONFLICT");
+  assert.equal((await call(route, "PUT", cmd(2, [d, {...d, id: "bad", position: {...d.position, fen: DEFAULT_POSITION}}]))).status, 400);
+  assert.equal((await call(route, "PUT", cmd(2, [{...d, authorityRootId: 4, priority: "upcoming"}]))).status, 200);
+  const edited = (await call("/v1/status")).data;
+  assert.equal(edited.actual.segment.searchId, segment.searchId);
+  assert.equal(edited.queue.demands.length, 1);
+  assert.equal(edited.queue.demandSetRevision, "2"); assert.equal(edited.queue.dispatch.demandSetRevision, "1");
+  assert.equal((await call(route, "PUT", cmd(3, [d], "idle"))).status, 200);
+  const idle = await statusUntil(s => s.actual.phase === "off");
+  assert.ok(idle.queue.demands[0].view.cached);
+  assert.equal(idle.queue.demands[0].view.currentDepth, undefined);
+  await reboot();
+  const cold = (await call("/v1/status")).data;
+  assert.equal(cold.actual.phase, "off"); assert.equal(cold.confirmed, false); assert.equal(cold.desired.demandCount, 1);
+  assert.equal(cold.queue.demands.length, 0);
+  assert.equal((await call(route, "PUT", first)).data.error, "STALE_FENCE");
+  lease = (await call("/v1/leases", "POST", who)).data;
+  assert.equal((await call(route, "PUT", cmd(4, [d], "paused"))).data.error, "STALE_BOOT");
+  boot = cold.workerBootId;
+  assert.equal((await call(route, "PUT", cmd(4, [d], "paused"))).status, 200);
+  const restored = (await call("/v1/status")).data;
+  const view = restored.queue.demands[0].view;
+  assert.equal(view.sample.segment.searchId, segment.searchId); assert.ok(view.cached && view.sample.eventSeq);
+  assert.equal(view.nodes, idle.queue.demands[0].view.nodes); assert.equal(view.spentMs, idle.queue.demands[0].view.spentMs);
+  assert.equal(view.currentDepth, undefined);
+  assert.equal((await call(route, "PUT", cmd(5, [{...d, mainlineRevision: 2}], "paused"))).status, 200);
+  assert.equal((await call("/v1/status")).data.queue.demands[0].view.sample, undefined);
+  const events = (await call("/v1/history?journalId=" + who.journalId + "&after=0&limit=1000")).data.entries;
+  assert.equal(events.filter((r: any) => r.event.kind === "start").length, 1);
+  const observation = events.find((r: any) => r.eventSeq === view.sample.eventSeq);
+  assert.equal(observation.event.demandSetRevision, "1"); assert.equal(observation.event.dispatchId, live.queue.dispatch.dispatchId);
 });
