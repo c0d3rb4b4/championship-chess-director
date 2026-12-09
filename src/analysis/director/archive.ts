@@ -2,6 +2,7 @@ import { statSync, statfsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { counter, digest, integer } from "../contracts.js";
 
+import {createLocalIndex,indexLocalLine,localReference,type LocalRead} from "./local-results.js";
 import {exactSample} from "../local-queue.js";
 import type {EngineEvent} from "../engine.js";
 import {projectionId, type DeepProjection, type Disposition} from "./projection.js";
@@ -73,6 +74,7 @@ export class ShadowArchive {
         CREATE TABLE IF NOT EXISTS gaps(worker TEXT, journal TEXT, cursor TEXT, reason TEXT, observed INTEGER,
           details TEXT NOT NULL, PRIMARY KEY(worker,journal,cursor,reason));
         PRAGMA user_version=1;`);
+      createLocalIndex(this.db);
       this.db.prepare("INSERT OR IGNORE INTO shadow_owner VALUES(1,?)").run(coordinatorId);
       if (this.db.prepare("SELECT deployment FROM shadow_owner").get()!.deployment !== coordinatorId)
         throw Error("WRONG_DEPLOYMENT");
@@ -181,6 +183,7 @@ export class ShadowArchive {
           );
         if (worker === this.deep?.workerId && journal === this.deep.journalId)
           this.enqueueDeep(entry, receipt, this.deep.analysisProfileId);
+        this.indexLocal(entry,receipt);
         cursor = seq;
       }
       this.db.prepare("INSERT OR REPLACE INTO streams VALUES(?,?,?)").run(worker, journal, cursor.toString());
@@ -198,6 +201,31 @@ export class ShadowArchive {
       throw e;
     }
     return cursor.toString();
+  }
+  private indexLocal(entry:Incoming,receipt:number) {
+    indexLocalLine(this.db,entry,receipt,()=>typeof entry.event.demandSetRevision==="string" &&
+      !!this.localLineage(entry.workerId,entry.journalId,entry.eventSeq,entry.event.demandSetRevision)?.origin.length);
+  }
+  // Explicit offline migration. Commit the page and checkpoint together. Never
+  // re-ingest an observation or reset a worker ACK, first receipt or broadcast outbox.
+  backfillLocalPage(limit=128) {
+    integer(limit,1,128,"migration page size");
+    if (this.pressured()) throw Error("ARCHIVE_PRESSURE");
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const rows=this.db.prepare(`SELECT worker,journal,seq,payload,receipt FROM observations
+        WHERE (worker,journal,seq)>(SELECT worker,journal,seq FROM local_index_checkpoint WHERE singleton=1)
+        ORDER BY worker,journal,seq LIMIT ?`).all(limit);
+      for (const row of rows) this.indexLocal({workerId:String(row.worker),journalId:String(row.journal),
+        eventSeq:String(row.seq),event:JSON.parse(String(row.payload))},Number(row.receipt));
+      const last=rows.at(-1);
+      if (last) this.db.prepare("UPDATE local_index_checkpoint SET worker=?,journal=?,seq=? WHERE singleton=1").run(last.worker,last.journal,last.seq);
+      this.db.exec("COMMIT");
+      return rows.length;
+    } catch(e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
   }
   private enqueueDeep(entry: Incoming, firstReceipt:number, profile:string) {
     const e = entry.event;
@@ -282,10 +310,24 @@ export class ShadowArchive {
       return set.desired.demands.filter((d: { jobId:string; binding:string; position:{positionKey:string} }) =>
         d.jobId === segment.jobId && d.binding === segment.binding && d.position.positionKey === segment.positionKey);
     };
-    const original = membership(dispatch.demandSetRevision), requested = membership(counter(membershipRevision));
+    const original = membership(dispatch.demandSetRevision);
+    const requested = counter(membershipRevision) === dispatch.demandSetRevision ? original : membership(membershipRevision);
     if (!original || !requested) return;
     return {firstReceipt:Number(line.receipt), dispatchId:event.dispatchId, originRevision:dispatch.demandSetRevision,
       origin:original.filter((d:{id:string})=>dispatch.demandIds.includes(d.id)), membershipRevision, members:requested};
+  }
+  // Historical cache only. Caller supplies a current authenticated slot snapshot and
+  // an independently derived full-history key. Never use this as a release decision.
+  localResult(q: LocalRead) {
+    const ref=localReference(this.db,q);
+    if (!ref) return;
+    const lineage=this.localLineage(q.worker,q.journal,ref.seq,q.revision);
+    if (!lineage?.origin.length || !lineage.members.some((d:{id:string})=>d.id===q.demandId)) return;
+    const row=this.db.prepare("SELECT payload FROM observations WHERE worker=? AND journal=? AND seq=?").get(q.worker,q.journal,ref.seq)!;
+    const event=JSON.parse(String(row.payload)) as Extract<EngineEvent,{kind:"line"}>;
+    const sample=ref.kind==="scalar"?exactSample(event):event.coherentObservedSet &&
+      {segment:event.segment,row:event.coherentObservedSet.rows[0],set:event.coherentObservedSet};
+    if (sample) return {worker:q.worker,journal:q.journal,seq:ref.seq,sample,lineage};
   }
   pressured() {
     const fileBytes = statSync(this.path).size + (statSync(this.path + "-wal", { throwIfNoEntry: false })?.size ?? 0);

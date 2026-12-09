@@ -49,3 +49,15 @@ One server thread turns fresh raw roots, released candidate children, the curren
 The operator diagnostics API reports local recording separately from deep recording. An incompatible cursor blocks that stream, records a gap and withholds ACKs. A blocked local recorder closes new demand admission and sends an empty set under a held lease. Archive lookup can reconstruct the immutable dispatch origin and demand membership at a named revision. Membership alone does not establish current scene eligibility or override expiry, delay or HOLD. The projection outbox, programme score reads and host commissioning remain pending.
 
 During a transfer the coordinator checks the durable owner and releases its lease. The handoff briefly allows that release, then reports a conflict if another controller still owns the lease. On a network failure the coordinator checks the configured routes, boot, fence and desired revision before confirming work. A changed boot needs a fresh ownership rehearsal. Do not treat a parked response or a shadow demand result as a production cutover.
+
+### Shadow archive result lookup
+
+The archive thread indexes new local exact rank-one observations and qualified coherent sets as it records them. Each reference points to the original journal event. A caller of `ShadowArchive.localResult` must supply the authenticated current boot, fence, revision, worker monotonic time, registered installation and the position key independently derived for the requested director demand. The receipt cutoff is director time. The return value preserves the actual search/profile, dispatch origin, current subscription and first receipt. A miss creates no work. This read is internal. It does not apply HOLD, release a board, change a dataset or publish a feed event.
+
+Existing observations are preserved on upgrade. For an existing archive that needs historical lookups, stop the archive writer off air, take a consistent backup and run the following from the director checkout with its development dependencies. Use the archive's actual deployment ID and configured quota.
+
+```sh
+node --import tsx scripts/backfill-local-analysis.ts "$ARCHIVE" "$DEPLOYMENT" "$ARCHIVE_QUOTA_MIB"
+```
+
+The migration acquires the archive lock, indexes pages of at most 128 observations and commits a checkpoint with each page. Re-running after interruption resumes the scan. Duplicate references are harmless. No worker connection, engine or feed delivery is involved. This does not reconcile broadcaster receipts after restoring mismatched databases.
