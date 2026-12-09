@@ -35,3 +35,11 @@ export function sceneProjectionId(p:Omit<SceneProjection,"id">) {
   return digest([p.kind,p.worker,p.journal,p.seq,p.profile,p.demand,p.revision,p.boot,p.fence,p.scope,
     p.purpose,p.scene,p.archive,p.binding]);
 }
+
+// Produced only for rows included in an acknowledged replacement. The short-lived
+// permit is process-local. No lease credentials cross into presentation code.
+export interface SceneReadPermit {
+  sinceRevision:string; ownerRevision:number; boot:string; fence:string; revision:string; worker:string; journal:string;
+  profiles:string[]; demand:string; purpose:string; scope:string; positionKey:string;
+  epoch:number; root:number; identity:string; delay:number; archive:boolean;
+}

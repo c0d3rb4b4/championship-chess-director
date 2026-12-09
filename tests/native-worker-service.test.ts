@@ -509,10 +509,14 @@ test("director demand thread sends one live job, coalesced children and independ
     await until(()=>scores.has("candidate") && scores.has("variation"));
     assert.equal(scores.get("candidate")!.job,scores.get("variation")!.job);
     assert.notEqual(scores.get("candidate")!.demand,scores.get("variation")!.demand);
+    const read=(purpose:string)=>runner.readPermits().filter(q=>q.purpose===purpose).map(q=>store.retainedScene(q,Date.now())).find(Boolean);
+    await until(()=>!!read("candidate") && !!read("variation"));
+    assert.equal(read("candidate")!.binding.positionKey,read("variation")!.binding.positionKey);
     const revision=(await call("/v1/status")).data.revision;
     for(let i=0;i<100;i++)runner.set({live,scene});
     await sleep(200);assert.equal((await call("/v1/status")).data.revision,revision);
     runner.set({live:{...live,root:3},scene:{...scene,root:{...live,root:3}}});
+    assert.deepEqual(runner.readPermits(),[]);
     await until(s=>s.revision!==revision);
     const page=(await call("/v1/history?journalId="+cap.journalId+"&after=0&limit=1000")).data;
     const rows=page.entries.findLast((e:any)=>e.event.kind==="demands").event.desired.demands;
@@ -525,6 +529,9 @@ test("director demand thread sends one live job, coalesced children and independ
     const replayNeed={archive:true as const,root:archived,scene:"archive-"+archived.root,ply:0,fen:DEFAULT_POSITION};
     runner.set({live:"idle",replay:replayNeed});
     await until(()=>scores.has("replay"));
+    await until(()=>!!read("replay"));
+    assert.equal(read("replay")!.frame,0);
+    assert.equal(read("candidate"),undefined);
     assert.equal(scores.get("replay")!.archive,true);
     assert.equal(scores.get("replay")!.frame,0);
     assert.equal(scores.get("variation")!.frame,1);

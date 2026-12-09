@@ -4,7 +4,8 @@ import {parentPort,workerData} from "node:worker_threads";
 import {DatabaseSync} from "node:sqlite";
 import {randomUUID} from "node:crypto";
 import {setTimeout as sleep} from "node:timers/promises";
-import {counter} from "../contracts.js";
+import {sceneScope,type SceneReadPermit} from "./scene-projection.js";
+import {counter,installation,profileId} from "../contracts.js";
 import {id} from "../wire.js";
 import {demandRows,type LocalNeeds} from "./local-needs.js";
 import {localConnection,WorkerClient,tlsOptions} from "./worker-client.js";
@@ -17,6 +18,7 @@ const tls=tlsOptions(config), clients=config.endpoints.map(x=>new WorkerClient(x
 let path=0;
 const incarnationId=randomUUID(), stop=new AbortController();
 let needs:LocalNeeds|undefined, version=0;
+let inputId=0, profiles:string[]=[];
 let recorded:LocalRecording|undefined, acknowledged="0", ackAfter=0;
 port.on("message",msg=>{
   if(msg.op==="close")stop.abort();
@@ -24,10 +26,11 @@ port.on("message",msg=>{
     if ((recorded?.state==="blocked") !== (msg.state?.state==="blocked")) version++;
     recorded=msg.state;
   }
-  else if(msg.op==="needs"){needs=msg.needs;version++;}
+  else if(msg.op==="needs"){needs=msg.needs;inputId=msg.inputId;version++;}
 });
 type Guard={protocolVersion:number; coordinatorId:string;incarnationId:string;journalId:string;leaseId:string;fence:string};
 let emptyVersion=-1, emptyOwner=-1;
+let continuous=new Map<string,string>(), validThrough=0;
 let guard:Guard|undefined, boot="", revision="0", ownerRevision=-1, applied=-1, renew=0, refresh=0;
 const call=(route:string,method="GET",body?:unknown)=>clients[path].json(route,method,body,stop.signal);
 async function release(){
@@ -48,10 +51,14 @@ async function tick(){
   if(!needs || (!guard && recorded?.state==="blocked"))return;
   if(!guard && version===emptyVersion && o.revision===emptyOwner)return;
   if(!guard){
+    continuous.clear();
     const cap=await call("/v1/capabilities");
     if(cap.protocolVersion!==1 || cap.workerId!==config.workerId || cap.journalId!==config.journalId ||
         cap.role!=="local" || cap.allocationBarrier!==1 || cap.workerBootId!==o.boot ||
         cap.analysisProfileId!==config.analysisProfileId)throw Error("LOCAL_WORKER_IDENTITY");
+    const node=installation(cap.profile);
+    profiles=[1,2].map(width=>profileId(node,width,{kind:"infinite"}));
+    if(profiles[0]!==config.analysisProfileId)throw Error("LOCAL_WORKER_IDENTITY");
     if(typeof needs.live==="string" && !needs.scene && !needs.replay){
       const status=await call("/v1/status");
       if(status.workerId===cap.workerId && status.journalId===cap.journalId && status.workerBootId===cap.workerBootId &&
@@ -84,12 +91,13 @@ async function tick(){
     acknowledged=through;ackAfter=now+500;
   }
   if(applied===version && now<refresh)return;
+  const sampled=Number(process.hrtime.bigint()/1000000n);
   const status=await call("/v1/status");
   if(status.workerId!==config.workerId || status.journalId!==config.journalId || status.fence!==guard.fence ||
       status.workerBootId!==boot || status.revision!==revision || status.localOrphanUnverified!==false ||
       status.recording?.recording!=="ready" || status.inhibited || !Number.isFinite(status.workerMonotonicMs))
     throw Error("LOCAL_STATUS_UNCONFIRMED");
-  const v=version;
+  const v=version, acknowledgedInput=inputId, inputs=needs;
   let rows:ReturnType<typeof demandRows>;
   let invalid=false;
   try{rows=recorded?.state==="blocked"?[]:demandRows(needs);}catch{rows=[];invalid=true;}
@@ -109,7 +117,18 @@ async function tick(){
   if(ack.acceptedDemandSetRevision!==next)throw Error("DEMAND_SET_NOT_ACCEPTED");
   revision=next;applied=v;
   refresh=demands.some(d=>d.purpose!=="live-alternatives")?now+6000:Infinity;
-  port.postMessage({state:invalid?"invalid-input":demands.length?"running":"idle",count:demands.length,deferred:total-demands.length,revision});
+  const previous=Number(process.hrtime.bigint()/1000000n)<validThrough?continuous:new Map<string,string>();
+  continuous=new Map();validThrough=sampled+15000;
+  const permits:SceneReadPermit[]=demands.flatMap(d=>{
+    const replay=d.purpose==="replay", scene=replay?inputs.replay:inputs.scene;
+    if(!d.sceneId || !scene)return [];
+    const scope=sceneScope(inputs,replay)!, key=JSON.stringify([d.id,scope]);
+    const sinceRevision=previous.get(key)??revision;continuous.set(key,sinceRevision);
+    return [{sinceRevision,ownerRevision,boot,fence:guard!.fence,revision,worker:config.workerId,journal:config.journalId,profiles,
+      demand:d.id,purpose:d.purpose,scope,positionKey:d.position.positionKey,
+      epoch:d.selectionEpoch,root:d.authorityRootId,identity:scene.root.identity,delay:scene.root.delayMs,archive:replay && !!inputs.replay?.archive}];
+  });
+  port.postMessage({inputId:acknowledgedInput,permits,validThrough,state:invalid?"invalid-input":demands.length?"running":"idle",count:demands.length,deferred:total-demands.length,revision});
   if(!demands.length){emptyOwner=ownerRevision;emptyVersion=v;await release();}
 }
 try{

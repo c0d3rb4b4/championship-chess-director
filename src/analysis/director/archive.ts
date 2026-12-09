@@ -314,7 +314,9 @@ export class ShadowArchive {
     this.db.prepare(`INSERT INTO scene_outbox VALUES(?,?,?,?,?,?,?,?,?,?,0,NULL)
       ON CONFLICT(worker,journal,demand,scope,profile,bucket) DO UPDATE SET
       id=excluded.id,eligible=excluded.eligible,depth=excluded.depth,payload=excluded.payload,dispatched=0,disposition=NULL
-      WHERE (dispatched=0 AND excluded.depth>=depth) OR (disposition='superseded' AND id<>excluded.id)`).run(item.id,item.worker,item.journal,item.demand,item.scope,item.profile,
+      WHERE (dispatched=0 AND excluded.depth>=depth) OR (disposition IS NOT NULL AND id<>excluded.id AND
+        (disposition='superseded' OR json_extract(payload,'$.revision')<>json_extract(excluded.payload,'$.revision')
+         OR json_extract(payload,'$.fence')<>json_extract(excluded.payload,'$.fence')))`).run(item.id,item.worker,item.journal,item.demand,item.scope,item.profile,
         Math.floor(item.firstReceipt/500),item.eligibleAt,row.depth,JSON.stringify(item));
   }
   dueScenes(now:number,source:DeepSource,scalarProfile:string):SceneProjection[] {

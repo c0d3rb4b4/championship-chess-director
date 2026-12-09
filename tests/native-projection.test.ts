@@ -160,9 +160,23 @@ test("local scene receipts require current child membership, released archive hi
     store.close();store=new Store(path);
     assert.equal(store.receiveRootProjection(sample,110,true,true),"accepted");
     assert.equal(inspect.prepare("SELECT count(*) AS n FROM feed_events WHERE source='native-local-scene-shadow'").get()?.n,1);
+    const q={sinceRevision:"4",ownerRevision:store.localExecution().revision,worker:"w",journal:"j",boot:"boot",fence:"1",revision:"4",
+      profiles:["p"],scope,demand:target.d.id,purpose:"replay",positionKey:target.binding.positionKey,
+      epoch:1,root:anchor,identity:"previous",delay:100,archive:true};
+    assert.equal(store.retainedScene(q,109),undefined);
+    assert.equal(store.retainedScene(q,110)?.id,sample.id);
+    assert.equal(store.retainedScene({...q,revision:"10"},110)?.id,sample.id); // uninterrupted refresh across decimal widths
+    for(const change of [{scope:"other"},{positionKey:"other"},{purpose:"variation"},{ownerRevision:0},{revision:"5",sinceRevision:"5"},
+      {profiles:["other"]},{delay:0},{epoch:2},{boot:"old"},{fence:"0"},{journal:"old"},{archive:false}])
+      assert.equal(store.retainedScene({...q,...change},110),undefined);
+    store.feedEvent(0,"previous","archive",null,19,19,null,{position:p,interrupted:true} as any);
+    assert.equal(store.retainedScene(q,118)?.id,sample.id);
+    assert.equal(store.retainedScene(q,119),undefined);
     store.feedEvent(0,"previous","archive",null,20,20,null,{position:{...p,revision:2},interrupted:false} as any);
     assert.equal(store.receiveRootProjection(make("3"),120,true,true),"superseded");
+    assert.equal(store.retainedScene(q,120),undefined);
     store.beginLocalTransfer(store.localExecution().revision,"legacy","w","j");
+    assert.equal(store.retainedScene(q,119),undefined);
     assert.equal(store.receiveRootProjection(make("4"),119,true,true),"superseded");
     assert.deepEqual(store.analysisAt(anchor,1000),{});
   } finally {inspect.close();}

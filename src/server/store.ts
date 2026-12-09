@@ -1,4 +1,4 @@
-import {sceneProjectionId,type SceneProjection} from "../analysis/director/scene-projection.js";
+import {sceneProjectionId,type SceneProjection,type SceneReadPermit} from "../analysis/director/scene-projection.js";
 import {digest} from "../analysis/contracts.js";
 import {alternativesId,isAlternatives,type ShadowProjection,projectionId,type DeepProjection,type DeepSource,type Disposition} from "../analysis/director/projection.js";
 import { defaultStockfish, isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
@@ -131,6 +131,9 @@ export class Store {
         migrateOwner(); migrateProjections();
       });
       this.db.exec(`
+        CREATE INDEX IF NOT EXISTS shadow_scene_reads ON feed_events(epoch,root,json_extract(payload,'$.demand'),
+          json_extract(payload,'$.scope'),json_extract(payload,'$.profile'),
+          json_extract(payload,'$.row.depth') DESC,eligible_ms DESC,id DESC) WHERE source='native-local-scene-shadow';
         CREATE INDEX IF NOT EXISTS shadow_deep_reads ON feed_events(epoch,root,json_extract(payload,'$.worker'),
           json_extract(payload,'$.journal'),json_extract(payload,'$.profile'),json_extract(payload,'$.row.depth') DESC,id DESC)
           WHERE source='native-deep-shadow';
@@ -320,7 +323,7 @@ export class Store {
           digest([row.identity])===b.gameIdentity && item.eligibleAt===Math.max(b.authorityEligibleAt,item.firstReceipt+b.delayMs)){
         if(now<item.eligibleAt)return;
         const identity=String(row.identity);
-        const record=item.archive?this.archiveAt(identity,now,b.delayMs):this.authorityAt(b.selectionEpoch,identity,now);
+        const record=item.archive?this.latestArchiveEvent(identity,now,b.delayMs):this.authorityAt(b.selectionEpoch,identity,now);
         const state=record && ("state" in record?record.state:record), p=state?.position;
         if(record?.id===b.authorityRootId && record.eligible===b.authorityEligibleAt && p && !state?.interrupted &&
             p.revision===b.mainlineRevision && digest([p.startFen,p.moves,p.actual.fen])===item.witness &&
@@ -334,6 +337,27 @@ export class Store {
       this.statement("INSERT INTO deep_projection_receipts VALUES(?,?,?)").run(item.id,fingerprint,eventId);
       return eventId===null?"superseded":"accepted";
     });
+  }
+
+  retainedScene(q:SceneReadPermit, now:number):SceneProjection|undefined {
+    const owner=this.localExecution(), selection=this.loadSelection();
+    if (owner.owner!=="native" || owner.revision!==q.ownerRevision || owner.worker!==q.worker ||
+        owner.journal!==q.journal || owner.boot!==q.boot || selection.mode!=="real" || selection.epoch!==q.epoch ||
+        this.statement("SELECT delay_ms FROM feed_sessions WHERE epoch=?").get(q.epoch)?.delay_ms!==q.delay) return;
+    const record=q.archive?this.latestArchiveEvent(q.identity,now,q.delay):this.authorityAt(q.epoch,q.identity,now);
+    const state=record && ("state" in record?record.state:record);
+    if(record?.id!==q.root || !state?.position || state.interrupted || !!state.position.summary.result!==(q.purpose==="replay"))return;
+    for(const profile of q.profiles){
+      const row=this.statement(`SELECT payload FROM feed_events WHERE source='native-local-scene-shadow' AND epoch=? AND root=?
+        AND json_extract(payload,'$.demand')=? AND json_extract(payload,'$.scope')=?
+        AND (length(json_extract(payload,'$.revision')),json_extract(payload,'$.revision')) BETWEEN (length(?),?) AND (length(?),?)
+        AND json_extract(payload,'$.profile')=? AND eligible_ms<=? AND json_extract(payload,'$.worker')=? AND json_extract(payload,'$.journal')=?
+        AND json_extract(payload,'$.boot')=? AND json_extract(payload,'$.fence')=? AND json_extract(payload,'$.binding.positionKey')=?
+        AND json_extract(payload,'$.purpose')=? AND json_extract(payload,'$.row.whiteScore.bound')='exact'
+        ORDER BY json_extract(payload,'$.row.depth') DESC,eligible_ms DESC,id DESC LIMIT 1`)
+        .get(q.epoch,q.root,q.demand,q.scope,q.sinceRevision,q.sinceRevision,q.revision,q.revision,profile,now,q.worker,q.journal,q.boot,q.fence,q.positionKey,q.purpose);
+      if(row)return JSON.parse(String(row.payload));
+    }
   }
 
   retainedDeep(epoch:number,root:number,now:number,source:DeepSource): DeepProjection | undefined {
@@ -351,6 +375,16 @@ export class Store {
     const row = this.statement(`SELECT id, eligible_ms, payload FROM feed_events WHERE epoch = ? AND identity = ?
       AND source = 'authority' AND eligible_ms <= ? ORDER BY id DESC LIMIT 1`).get(epoch, identity, cutoff);
     return row && { id: Number(row.id), eligible: Number(row.eligible_ms), state: JSON.parse(String(row.payload)) as AuthorityState };
+  }
+
+  // A later eligible interruption revokes a local score even if the recap can
+  // still display its last verified historical board.
+  private latestArchiveEvent(identity:string,now:number,delay:number) {
+    const row=this.statement(`SELECT id,received_ms,eligible_ms,payload FROM feed_events WHERE identity=?
+      AND source IN ('authority','archive') AND received_ms<=? AND eligible_ms<=? ORDER BY id DESC LIMIT 1`)
+      .get(identity,now-delay,now);
+    return row && {id:Number(row.id),eligible:Math.max(Number(row.eligible_ms),Number(row.received_ms)+delay),
+      ...JSON.parse(String(row.payload)) as AuthorityState};
   }
 
   archiveAt(identity: string, now: number, delay: number, beforeEpoch = Number.MAX_SAFE_INTEGER) {

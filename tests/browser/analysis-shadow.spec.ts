@@ -19,7 +19,8 @@ for (const width of [360, 1440])
             enabled,
             revision,
             publication: "shadow",
-            localExecutionOwner: "legacy",
+            localExecutionOwner: "native",
+            releasedLocalScores: enabled ? [{purpose:"variation",frame:1,depth:22,score:{unit:"cp",value:-17}}] : [],
             releasedSample: enabled ? {depth:31,score:{unit:"cp",value:42,bound:"exact"}} : undefined,
             deep: enabled
               ? {
@@ -50,11 +51,12 @@ for (const width of [360, 1440])
       await route.fulfill({ json: { duplicate: false } });
     });
     await page.goto("/operator");
-    const panel = page.getByRole("region", { name: "Compute Mac analysis" });
+    const panel = page.getByRole("region", { name: "Native Stockfish analysis" });
     await expect(panel).toContainText("Connected · alternate route");
     await expect(panel).toContainText("Searching · depth 23");
     await expect(panel).toContainText("1874");
     await expect(panel).toContainText("Cached · White +0.42 · depth 31");
+    await expect(panel).toContainText("Variation ply 1 · White -0.17 · cached depth 22");
     const box = await panel.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -66,5 +68,6 @@ for (const width of [360, 1440])
       contentType: "image/png",
     });
     await panel.getByRole("button", { name: "Disable shadow analysis" }).click();
+    await expect(panel).toContainText("No eligible scene score");
     await expect(panel.getByRole("button", { name: "Enable shadow analysis" })).toBeEnabled();
   });

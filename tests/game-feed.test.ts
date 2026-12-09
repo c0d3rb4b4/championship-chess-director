@@ -220,3 +220,38 @@ test("shared programme admits raw alternatives before delay, binds scene work to
     assert.deepEqual(demandRows(needs),[]);
   }finally{broadcast.stop();store.close();}
 });
+
+test("released replay score is diagnostic only and disappears on retake",async()=>{
+  const {Broadcast}=await import("../src/server/broadcast.js");
+  const {ShadowAnalysis}=await import("../src/server/shadow-analysis.js");
+  const {scalarTargets,sceneProjectionId}=await import("../src/analysis/director/scene-projection.js");
+  const store=new Store(":memory:"), shadow=new class extends ShadowAnalysis {override enable(){} }("unused");
+  const transfer=store.beginLocalTransfer(0,"native","worker","journal");
+  store.bindLocalBoot(transfer.revision,"boot");store.finishLocalTransfer(transfer.revision,"native");store.saveShadowEnabled(true);
+  let now=1000, needs:import("../src/analysis/director/local-needs.js").LocalNeeds={live:"idle"};
+  let permits:import("../src/analysis/director/scene-projection.js").SceneReadPermit[]=[];
+  const broadcast=new Broadcast(store,{shadow,autoSelectGame:false,delayMs:1000,wallNow:()=>now,
+    localRunner:{set:n=>{needs=n;shadow.setNeeds(n);},readPermits:()=>permits},
+    request:async url=>String(url).includes(game.binding!.roundId+".pgn")?new Response(pgn("1. e4 e5","1-0")):new Response(null,{status:404}),
+    openSocket:()=>Object.assign(new EventTarget(),{send(){},close(){}})},()=>{});
+  const tick=async()=>{broadcast.tick();await setImmediate();broadcast.tick();};
+  try{
+    broadcast.select("take","select-game",0,game.id);await tick();now+=1000;await tick();
+    const [t]=scalarTargets(needs);assert.equal(t?.d.purpose,"replay");
+    const item={id:"",kind:"local-scene-score" as const,worker:"worker",journal:"journal",boot:"boot",seq:"1",profile:"p",
+      dispatch:"d",job:"job",fence:"1",revision:"4",originRevision:"2",originDemands:["first"],demand:t.d.id,purpose:"replay",
+      scene:t.d.sceneId!,scope:t.scope,archive:false,frame:t.frame,binding:t.binding,witness:t.witness,generation:"g",search:"cached-replay",
+      firstReceipt:now-999,eligibleAt:now+1,row:{depth:14,rank:1,pv:["e2e4"],whiteScore:{unit:"cp",bound:"exact",value:12} as const}};
+    item.id=sceneProjectionId(item);
+    permits=[{ownerRevision:store.localExecution().revision,worker:"worker",journal:"journal",boot:"boot",fence:"1",
+      revision:"4",sinceRevision:"4",profiles:["p"],demand:t.d.id,purpose:"replay",scope:t.scope,positionKey:t.binding.positionKey,
+      epoch:1,root:t.binding.authorityRootId,identity:needs.replay!.root.identity,delay:1000,archive:false}];
+    assert.equal(shadow.receiveProjection!(item),undefined);assert.equal(broadcast.shadowReport().releasedLocalScores,undefined);
+    now++;await tick();assert.equal(shadow.receiveProjection!(item),"accepted");
+    assert.equal(broadcast.shadowReport().releasedLocalScores?.[0].search,"cached-replay");
+    assert.ok(!JSON.stringify(broadcast.current).includes("cached-replay"));
+    assert.ok(!JSON.stringify(broadcast.operator().programme).includes("cached-replay"));
+    broadcast.select("drop","clear-selection",1);await tick();
+    assert.equal(broadcast.shadowReport().releasedLocalScores,undefined);
+  }finally{broadcast.stop();store.close();}
+});
