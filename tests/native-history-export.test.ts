@@ -87,7 +87,7 @@ test("history export preserves normalized provenance, terminal evidence and gaps
   } finally { db.close(); }
 });
 
-test("bundled history export resumes bounded pages without skipping entries or replacing a corrupt page", t => {
+test("history export CLI resumes bounded pages without skipping entries or replacing a corrupt page", t => {
   const f = fixture(t);
   try {
     f.ingest("worker", "a", Array.from({ length: 130 }, () => end));
@@ -102,9 +102,11 @@ test("bundled history export resumes bounded pages without skipping entries or r
   assert.deepEqual(f.read("gaps"), { exported: false });
 
   const keys: string[][] = page(first).entries.map((row: { key: string[] }) => row.key);
+  const cli = process.env.ANALYSIS_TEST_ARCHIVE_CLI;
+  const entry = cli ? [cli] : ["--import", "tsx", "src/analysis/director/archive-cli.ts"];
   let continuation: string | undefined = first.continuation;
   while (continuation) {
-    const child: SpawnSyncReturns<string> = spawnSync(process.execPath, ["dist/analysis-archive.mjs", "export-history", f.path,
+    const child: SpawnSyncReturns<string> = spawnSync(process.execPath, [...entry, "export-history", f.path,
       "deployment", f.dir, "observations", continuation], { encoding: "utf8", timeout: 10_000 });
     assert.equal(child.status, 0, child.stderr);
     const result: ReturnType<typeof exportCentralHistory> = JSON.parse(child.stdout);

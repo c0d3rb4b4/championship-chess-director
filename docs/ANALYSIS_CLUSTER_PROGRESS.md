@@ -56,6 +56,13 @@ scheduling drift. External providers were stubbed. The full browser suite, strea
 and real-host rehearsals were outside this CLI-only change. Hosted verification is
 tracked on [director #49 checks](https://github.com/c0d3rb4b4/championship-chess-director/pull/49/checks).
 
+The initial hosted Demo slice failed because its Node suite builds the worker before
+testing and builds the director bundle later. The history CLI regression now follows
+the central raw test: it invokes the TypeScript entry point by default and uses the
+bundle when `ANALYSIS_TEST_ARCHIVE_CLI` is set. Tested fix `84f8ebe2e36676709c3d726d567965e01958be84`
+passed typecheck and all seven focused archive regressions in both modes. Runtime
+implementation and bundle are identical to the revision exercised above.
+
 ### Next actions
 
 1. Start C3.1c with one bounded, explicitly configured raw retention cycle in the
