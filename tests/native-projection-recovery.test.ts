@@ -8,6 +8,7 @@ import {join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {DEFAULT_POSITION} from "chess.js";
 import {Store} from "../src/server/store.js";
+import {exportCentralRaw,retireCentralRaw} from "../src/analysis/director/raw-archive.js";
 import {ShadowArchive} from "../src/analysis/director/archive.js";
 import {ProjectionRecovery,recoveryPageSize} from "../src/analysis/director/projection-recovery.js";
 import {validatedTarget} from "../src/analysis/director/shadow.js";
@@ -34,7 +35,7 @@ function fixture(t:import("node:test").TestContext) {
   const write=(event:any,receipt=10)=>archive.ingest("w","j",[{entry:{workerId:"w",journalId:"j",eventSeq:String(++seq),event},receipt}]);
   write({kind:"assign",revision:"1",fence:"1",desired:{...target.binding,position:target.position,role:"deep",state:"running",analysisProfileId:"p"}});
   function stage(depth=20,receipt=10) {
-    write({kind:"line",fence:"1",assignmentRevision:"1",segment:{binding:digest([target.binding.gameIdentity,1,1]),jobId:"deep",
+    write({kind:"line",raw:"info depth 20 score cp 17 pv e2e4",fence:"1",assignmentRevision:"1",segment:{binding:digest([target.binding.gameIdentity,1,1]),jobId:"deep",
       multiPv:1,analysisProfileId:"p",positionKey:target.binding.positionKey,engineGeneration:"g",searchId:"search"},
       info:{depth,whiteScore:{unit:"cp",value:17,bound:"exact"},pv:["e2e4"]}},receipt);
     return archive.dueProjections(100000)[0];
@@ -42,6 +43,14 @@ function fixture(t:import("node:test").TestContext) {
   function snapshot(which:"broadcast"|"archive") {
     if (which==="broadcast") {store.close();copyFileSync(path,path+".backup");store=new Store(path);}
     else {archive.close();copyFileSync(ap,ap+".backup");archive=new ShadowArchive(ap,"deployment",10,{workerId:"w",journalId:"j",analysisProfileId:"p"});}
+  }
+  function retireRaw() {
+    archive.close();
+    try {
+      const now=40*86_400_000,page=exportCentralRaw(ap,"deployment",dir,30,undefined,now);
+      assert.ok(page.exported);
+      retireCentralRaw(ap,"deployment",page.archivePath,30,now);
+    } finally {archive=new ShadowArchive(ap,"deployment",10,{workerId:"w",journalId:"j",analysisProfileId:"p"});}
   }
   function restore(which:"broadcast"|"archive") {
     if(which==="broadcast"){store.close();copyFileSync(path+".backup",path);store=new Store(path);}
@@ -55,13 +64,14 @@ function fixture(t:import("node:test").TestContext) {
     return pages;
   }
   const inspect=(sql:string)=>{const db=new DatabaseSync(path);try{return db.prepare(sql).get();}finally{db.close();}};
-  return {get store(){return store;},get archive(){return archive;},path,ap,raw,stage,snapshot,restore,recover,inspect};
+  return {get store(){return store;},get archive(){return archive;},path,ap,raw,stage,snapshot,restore,retireRaw,recover,inspect};
 }
 
 test("broadcast restore replays settled evidence once with original delay, HOLD and correction gates",t=>{
   const f=fixture(t);f.snapshot("broadcast");
   const item=f.stage();assert.ok(item);
   assert.equal(f.store.receiveRootProjection(item,110,true),"accepted");f.archive.settleProjection(item.id,"accepted");
+  f.retireRaw();
   // The original delivery remains recoverable after its settled bucket is retired.
   const db=new DatabaseSync(f.ap);db.prepare("DELETE FROM analysis_projection_outbox WHERE id=?").run(item.id);db.close();
   f.restore("broadcast");assert.equal(f.recover(),2);
@@ -81,7 +91,7 @@ test("broadcast restore replays settled evidence once with original delay, HOLD 
 });
 
 test("analysis restore behind receipt settles pending evidence; missing evidence records an explicit gap",t=>{
-  const f=fixture(t),item=f.stage();f.snapshot("archive");
+  const f=fixture(t),item=f.stage();f.retireRaw();f.snapshot("archive");
   assert.equal(f.store.receiveRootProjection(item,110,true),"accepted");f.archive.settleProjection(item.id,"accepted");
   f.restore("archive");f.recover();assert.deepEqual(recovered(f.archive,110),[]);
   assert.deepEqual(f.archive.dueProjections(110),[]);

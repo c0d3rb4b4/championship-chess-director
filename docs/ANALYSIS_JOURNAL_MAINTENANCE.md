@@ -89,8 +89,69 @@ than attaching a restored acknowledged generation. HTTP protocol version remains
 The director's immutable projection delivery ledger and both director databases are
 untouched by worker retirement.
 
-Central raw-telemetry windowing, central meaningful-history export, online automatic
-retention, configurable retention windows, archive import/restore repair, archive
-inventory alarms and real disk/power-loss measurements remain pending. Keep archive
+The central CLI below implements explicit offline raw windowing. Meaningful-history
+export, automatic online retention, archive import/restore repair, archive inventory
+alarms and real disk/power-loss measurements remain pending. Keep archive
 files and their backups: acknowledged worker deletion is not permission to delete the
 requested meaningful history from the director or its archives.
+
+## Central director archive
+
+Run these commands against the director's `analysis.sqlite` with the director stopped,
+using the directory and deployment ID in its shadow configuration. The commands use
+the same exclusive lock as both director recorders and refuse a different deployment
+or database type. Take a consistent backup before maintenance and keep the exported
+files on durable, private storage. Both the lock and SQLite files must be writable by
+the operator's account. The export directory must support hard links for atomic file
+publication. The director build includes this CLI as a separate entry point.
+
+```sh
+node dist/analysis-archive.mjs export /absolute/analysis.sqlite DEPLOYMENT /absolute/archive
+node dist/analysis-archive.mjs retire /absolute/analysis.sqlite DEPLOYMENT /absolute/archive/RETURNED_SHA.central-raw.json
+node dist/analysis-archive.mjs inventory /absolute/analysis.sqlite DEPLOYMENT
+node dist/analysis-archive.mjs verify /absolute/analysis.sqlite DEPLOYMENT RECEIPT_ID
+node dist/analysis-archive.mjs compact /absolute/analysis.sqlite DEPLOYMENT
+```
+
+Export scans at most 128 observations per call and writes at most 2 MiB per page.
+It selects raw UCI `info` text from records whose original central receipt is at least
+30 days old. An optional positive day count after the directory (or after the
+archive file for retire) configures the window for that operation. Use the same
+window throughout a sweep. Continue using the returned `continuation` even if
+`exported` is false. Pass the token verbatim as the final argument after the window,
+for example `30 '["worker","journal","42"]'`. The token is a storage key, not a worker
+ACK or event-order cursor. No token means the sweep has reached the end. Start a
+later sweep without a token so newly aged observations are considered. An
+oversize observation fails explicitly if it cannot fit alone.
+
+The filename hashes the complete versioned manifest. Each entry has the original
+event identity, first receipt, fingerprint and original JSON payload string. Export
+uses an exclusive temporary file, flushes it, publishes the hash-named file without
+replacement and verifies the bytes. An interrupted export may leave a private
+temporary file. Review and remove that file through normal local file maintenance.
+
+Retirement revalidates the file hash, deployment, age and exact current row content,
+then commits a receipt and removes only the raw `info` string in one transaction.
+The observation references its receipt via `centralRawArchive`. The original event
+fingerprint remains the replay comparison key. The score, PV, bounds, depth,
+normalized telemetry, diagnostics, search and dispatch provenance, terminal
+`bestmove` lines, lifecycle, projection outboxes, delivery ledger and gap markers
+remain available in the central database. No stream cursor, first receipt or
+delay eligibility changes. A failed transaction leaves the original rows intact.
+An identical successful retry returns `duplicate: true`. Inventory returns up to
+128 receipt IDs, file paths, hashes, counts and timestamps. To page it, pass the
+returned numeric `continuation` as the final argument. Verify checks one
+receipt's file and hash against its retained observations. An optional absolute path
+after the receipt ID checks a backup copy without changing the recorded location.
+Treat a missing file or disagreement as incomplete raw history until the original
+archive is located and verified.
+
+Central compaction explicitly checks for blocking SQLite readers, checkpoints, runs
+`VACUUM` and truncates the WAL. It can require additional disk space and time.
+Retiring raw text alone can leave the allocated size above the archive pressure
+threshold. The original worker and central SQLite formats remain distinct.
+The central schema version stays at 1 because the receipt table is additive and
+recorder inserts, replay comparisons and projections retain their existing contracts.
+Earlier readers may encounter observations with archived raw text. Existing raw
+exports cannot repair a restored worker generation or missing projection evidence.
+Host power-loss testing and automated online retention are still pending.

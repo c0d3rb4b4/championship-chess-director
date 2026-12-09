@@ -1,6 +1,7 @@
 import { statSync, statfsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { counter, digest, integer } from "../contracts.js";
+import { lockShadowArchive } from "./archive-lock.js";
 import { recoveryPageSize, type ProjectionEvidence } from "./projection-recovery.js";
 
 import {sceneProjectionId,type ScalarTarget,type SceneProjection} from "./scene-projection.js";
@@ -36,9 +37,8 @@ export class ShadowArchive {
     private readonly deep?: {workerId:string; journalId:string; analysisProfileId:string},
   ) {
     integer(quotaMiB, 1, 1024 * 1024, "archive quota MiB");
-    this.lock = new DatabaseSync(path + ".lock");
+    this.lock = lockShadowArchive(path);
     try {
-      this.lock.exec("BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS owner(id INTEGER)");
       this.db = new DatabaseSync(path);
       const version = this.db.prepare("PRAGMA user_version").get()!.user_version;
       if (version !== 0 && version !== 1) throw Error("UNSUPPORTED_ARCHIVE");

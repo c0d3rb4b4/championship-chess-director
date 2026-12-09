@@ -8,6 +8,7 @@ import {DEFAULT_POSITION} from "chess.js";
 import {Store} from "../src/server/store.js";
 import {validatedTarget} from "../src/analysis/director/shadow.js";
 import {digest,installation,profileId} from "../src/analysis/contracts.js";
+import {exportCentralRaw,retireCentralRaw} from "../src/analysis/director/raw-archive.js";
 import {ShadowArchive} from "../src/analysis/director/archive.js";
 import {localDemandSet} from "../src/analysis/wire.js";
 import {scalarTargets} from "../src/analysis/director/scene-projection.js";
@@ -44,7 +45,7 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   write({kind:"dispatch-reserved",dispatchId:"dispatch",jobId:d.jobId,multiPv:2,demandSetRevision:"1",fence:"1",demandIds:[alt.id,scalar.id]});
   const segment={engineGeneration:"g",searchId:"s",jobId:d.jobId,binding:d.binding,positionKey:d.position.positionKey,multiPv:2,analysisProfileId:profile};
   const row={rank:1,depth:16,whiteScore:{unit:"cp",value:15,bound:"exact"},pv:["e2e4"]};
-  const line={kind:"line",fence:"1",dispatchId:"dispatch",demandSetRevision:"1",segment,info:row};
+  const line={kind:"line",raw:"info depth 16 score cp 15 pv e2e4",fence:"1",dispatchId:"dispatch",demandSetRevision:"1",segment,info:row};
   write(line);
   const authority={gameIdentity:d.gameIdentity,selectionEpoch:d.selectionEpoch,mainlineRevision:d.mainlineRevision,authorityRootId:d.authorityRootId};
   const q={authority,purpose:alt.purpose,node,worker:"w",journal:"j",boot:"boot",fence:"1",revision:"1",workerNow:499,receivedThrough:100,
@@ -81,7 +82,12 @@ test("archived scalar and alternatives use their own profile, dispatch, history 
   write({...line,info:{...row,depth:99,whiteScore:{...row.whiteScore,bound:"lowerbound"}}});
   write({...line,fence:"stale",info:{...row,depth:100}});
   write({...line,segment:{...segment,searchId:"next"},info:{...row,depth:4}});
-  db.close();db=new ShadowArchive(path,"deployment");
+  db.close();
+  try {
+    const now=40*86_400_000,page=exportCentralRaw(path,"deployment",dir,30,undefined,now);
+    assert.ok(page.exported);
+    assert.equal(retireCentralRaw(path,"deployment",page.archivePath,30,now).count,5);
+  } finally {db=new ShadowArchive(path,"deployment");}
 
   assert.equal(db.localResult(scalarQ)?.sample.segment.searchId,"s");
   for(const patch of [{sceneId:"wrong"},{authority:{...authority,authorityRootId:3}},{node:{...node,threads:3}},{positionKey:"other-history"},{workerNow:500},{fence:"old"},{boot:"old"},{receivedThrough:99}])

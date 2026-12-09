@@ -30,3 +30,7 @@ await build({
 });
 await build({entryPoints:["src/analysis/director/local-thread.ts"],outfile:"dist/local-thread.mjs",
   bundle:true,platform:"node",target:"node22",format:"esm",packages:"external",sourcemap:true});
+await build({
+  entryPoints: ["src/analysis/director/archive-cli.ts"], outfile: "dist/analysis-archive.mjs",
+  bundle: true, platform: "node", target: "node22", format: "esm", packages: "external", sourcemap: true,
+});
