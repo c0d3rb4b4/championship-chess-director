@@ -162,7 +162,7 @@ test("director thread bridge routes recovery before delivery and keeps recovery 
   const file=join(dir,"thread.mjs");
   writeFileSync(file,`import {parentPort as p} from 'node:worker_threads';
     p.on('message',m=>{
-      if(m.op==='recovered')p.postMessage({projections:[${JSON.stringify(item)}]});
+      if(m.op==='recovered'){p.postMessage({recoveryReady:true});p.postMessage({projections:[${JSON.stringify(item)}]});}
       else if(m.op==='settle'||m.op==='recovery-failed')p.postMessage({state:'recording'});
       else if(m.op==='close')p.close();
     });
@@ -174,7 +174,9 @@ test("director thread bridge routes recovery before delivery and keeps recovery 
   shadow.receiveProjection=p=>{calls.push("deliver");return f.store.receiveRootProjection(p,110,true);};
   const until=async(check:()=>boolean)=>{for(let i=0;i<200;i++){if(check())return;await sleep(10);}assert.fail(JSON.stringify(shadow.status));};
   shadow.enable(true);await until(()=>shadow.status.state==="recording");
-  assert.deepEqual(calls,["reconcile","deliver"]);await shadow.close();
+  assert.deepEqual(calls,["reconcile","deliver"]);
+  assert.equal(shadow.projectionReady,true);await shadow.close();
+  assert.equal(shadow.projectionReady,false);
   shadow.reconcileProjections=()=>{throw Error("PROJECTION_EVENT_MISSING");};
   shadow.enable(true);await until(()=>shadow.status.reason==="PROJECTION_EVENT_MISSING");
   await sleep(50); // Script deliberately sends a healthy recording update after the failure.

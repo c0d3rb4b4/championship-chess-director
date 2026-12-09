@@ -55,7 +55,10 @@ if (workerData.op === "doctor") {
   },500);
   port.on("message", async (msg) => {
     if (msg.op === "recovered") {
-      if (!recoveryFailed) try {recovery.accept(msg.reply);} catch(error) {failed((error as Error).message);}
+      if (!recoveryFailed) try {
+        recovery.accept(msg.reply);
+        if (recovery.ready) port.postMessage({recoveryReady:true});
+      } catch(error) {failed((error as Error).message);}
     } else if (msg.op==="recovery-failed") failed(msg.reason);
     else if (msg.op === "set") coordinator.set(msg.target);
     else if (msg.op==="needs") {try {scenes=scalarTargets(msg.needs);}catch{scenes=[];}}

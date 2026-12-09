@@ -221,7 +221,8 @@ test("shared programme admits raw alternatives before delay, binds scene work to
   }finally{broadcast.stop();store.close();}
 });
 
-test("released replay score is diagnostic only and disappears on retake",async()=>{
+for (const publishLocalAuxiliary of [false, true]) test(
+  `released replay score respects the installation gate (enabled=${publishLocalAuxiliary}) and clears promptly`,async()=>{
   const {Broadcast}=await import("../src/server/broadcast.js");
   const {ShadowAnalysis}=await import("../src/server/shadow-analysis.js");
   const {scalarTargets,sceneProjectionId}=await import("../src/analysis/director/scene-projection.js");
@@ -230,7 +231,7 @@ test("released replay score is diagnostic only and disappears on retake",async()
   store.bindLocalBoot(transfer.revision,"boot");store.finishLocalTransfer(transfer.revision,"native");store.saveShadowEnabled(true);
   let now=1000, needs:import("../src/analysis/director/local-needs.js").LocalNeeds={live:"idle"};
   let permits:import("../src/analysis/director/scene-projection.js").SceneReadPermit[]=[];
-  const broadcast=new Broadcast(store,{shadow,autoSelectGame:false,delayMs:1000,wallNow:()=>now,
+  const broadcast=new Broadcast(store,{shadow,publishLocalAuxiliary,autoSelectGame:false,delayMs:1000,wallNow:()=>now,
     localRunner:{set:n=>{needs=n;shadow.setNeeds(n);},readPermits:()=>permits},
     request:async url=>String(url).includes(game.binding!.roundId+".pgn")?new Response(pgn("1. e4 e5","1-0")):new Response(null,{status:404}),
     openSocket:()=>Object.assign(new EventTarget(),{send(){},close(){}})},()=>{});
@@ -250,7 +251,46 @@ test("released replay score is diagnostic only and disappears on retake",async()
     now++;await tick();assert.equal(shadow.receiveProjection!(item),"accepted");
     assert.equal(broadcast.shadowReport().releasedLocalScores?.[0].search,"cached-replay");
     assert.ok(!JSON.stringify(broadcast.current).includes("cached-replay"));
-    assert.ok(!JSON.stringify(broadcast.operator().programme).includes("cached-replay"));
+    const current = () => {
+      const snapshot = broadcast.current;
+      assert.ok(snapshot.mode === "REAL");
+      assert.equal(broadcast.operator().programme, snapshot);
+      return snapshot;
+    };
+    assert.equal(current().recap?.nativeBoardScore, undefined);
+    shadow.projectionReady = true;
+    await tick();
+    assert.deepEqual(current().recap?.nativeBoardScore, publishLocalAuxiliary ?
+      { depth: 14, source: { provider: "local-queue", profile: "p" }, pawns: 0.12, score: "+0.12" } : undefined);
+    assert.equal(current().recap?.boardScore, undefined);
+    const stable = current();
+    await tick();
+    assert.equal(current(), stable);
+    assert.equal(needs.replay?.ply, item.frame); // Publication leaves the demand admitted.
+    const valid = permits;
+    permits = [{ ...valid[0], fence: "2" }];
+    await tick();
+    assert.equal(current().recap?.nativeBoardScore, undefined);
+    permits = valid;
+    await tick();
+    assert.equal(!!current().recap?.nativeBoardScore, publishLocalAuxiliary);
+    broadcast.control("hold", 1, "hold", undefined);
+    assert.equal(current().state, "hold");
+    assert.equal(current().recap?.nativeBoardScore, undefined);
+    broadcast.control("resume", 1, "resume", undefined);
+    await tick();
+    assert.equal(!!current().recap?.nativeBoardScore, publishLocalAuxiliary);
+    assert.equal(current().recap?.samples[item.frame!].pawns, undefined);
+    store.feedEvent(1, needs.replay!.root.identity, "history", item.binding.authorityRootId,
+      now, now + 1000, null, [{ply: item.frame!, pawns: 0.44}]);
+    now += 1000;
+    await tick();
+    assert.equal(current().recap?.boardScore, "+0.44");
+    assert.equal(current().recap?.nativeBoardScore, undefined);
+    assert.equal(needs.replay, undefined);
+    broadcast.setShadow("disable", 1, false, store.shadowRevision());
+    await tick();
+    assert.equal(current().recap?.nativeBoardScore, undefined);
     broadcast.select("drop","clear-selection",1);await tick();
     assert.equal(broadcast.shadowReport().releasedLocalScores,undefined);
   }finally{broadcast.stop();store.close();}

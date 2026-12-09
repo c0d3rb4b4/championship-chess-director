@@ -11,6 +11,7 @@ import type { RecoveryRequest, RecoveryReply } from "../analysis/director/projec
 // One coordinator per director, independent of HTTP subscribers. Neither TLS nor analysis SQLite runs on the programme tick.
 export class ShadowAnalysis {
   source?: DeepSource;
+  projectionReady = false;
   receiveProjection?: (item:ShadowProjection)=>Disposition | undefined;
   reconcileProjections?: (request:RecoveryRequest)=>RecoveryReply;
   private worker?: Worker;
@@ -71,7 +72,10 @@ export class ShadowAnalysis {
             this.status={state:"blocked",reason:recoveryFailure};
             w.postMessage({op:"recovery-failed",reason:recoveryFailure});
           }
+        } else if (state.recoveryReady === true) {
+          this.projectionReady = !recoveryFailure;
         } else if (state.recoveryFailure) {
+          this.projectionReady = false;
           recoveryFailure=state.recoveryFailure;
           this.status={state:"blocked",reason:recoveryFailure};
         } else if (state.source) this.source=state.source;
@@ -90,10 +94,14 @@ export class ShadowAnalysis {
         else this.status = recoveryFailure ? {state:"blocked",reason:recoveryFailure} : state;
       });
       w.on("error", () => {
-        if (this.worker === w) this.status = { state: "blocked", reason: "COORDINATOR_FAILED" };
+        if (this.worker === w) {
+          this.projectionReady = false;
+          this.status = { state: "blocked", reason: "COORDINATOR_FAILED" };
+        }
       });
       w.on("exit", () => {
         if (this.worker === w) {
+          this.projectionReady = false;
           this.localState();
           this.source=undefined;
           this.worker = undefined;
@@ -107,6 +115,7 @@ export class ShadowAnalysis {
     }
   }
   private drain() {
+    this.projectionReady = false;
     if (this.stopping) return this.stopping;
     this.source=undefined;
     const w = this.worker;

@@ -90,7 +90,7 @@ function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, pair
   const localCell = (san: string) => {
     if (!local) return "";
     const value = local[san];
-    return `<td class="local-score" title="Local Stockfish · White evaluation${value ? " · depth " + value.depth : ""}">${e(value?.score ?? "…")}</td>`;
+    return `<td class="local-score" title="Local Stockfish · White evaluation${value?.source ? " · cached" : ""}${value ? " · depth " + value.depth : ""}">${e(value?.score ?? "…")}</td>`;
   };
   const portrait = isPortrait();
   const evaluation = engine.id === "leela" && leelaEvaluation(engine.leelaOneMillionWdl, engine.wdl);
@@ -180,8 +180,8 @@ function spotlightContents(s: BoardProgramme): string {
   const frames = s.scene.frames!;
   const engine = s.engines.find(engine => engine.id === s.scene.source);
   const portrait = isPortrait();
-  const depth = s.localAnalysis?.variation?.[index]?.depth;
-  const source = "Local Stockfish" + (depth ? ` · d${depth}` : "");
+  const evaluation = s.localAnalysis?.variation?.[index];
+  const source = "Local Stockfish" + (evaluation?.source ? " · cached" : "") + (evaluation ? ` · d${evaluation.depth}` : "");
   const windowStart = portrait ? Math.max(0, Math.min(index - 2, frames.length - 4)) : 0;
   return `<section class="analysis-region"><h2>${portrait ? "Hypothetical line" : "ANALYSIS LINE NOT PLAYED"}</h2>
         <div class="analysis-board" data-frame="${index}">${board(frames[index], "analysis")}</div></section>
@@ -842,7 +842,7 @@ function accept(s: BroadcastSnapshot): void {
     const showsCountdown = waiting && (waiting.remainingSeconds ?? 0) > 0;
     const key = JSON.stringify([s.selectionEpoch, s.state, s.eventName, s.timeZone, s.game, s.position, s.analysis,
       s.interrupted, s.summary, s.recap, waiting?.previous, showsCountdown],
-      (field, value) => field === "boardScore" ? undefined : value);
+      (field, value) => field === "boardScore" || field === "nativeBoardScore" ? undefined : value);
     if (key !== renderKey) {
       renderKey = key;
       app.innerHTML = realProgramme(s, connected);
@@ -868,10 +868,12 @@ function accept(s: BroadcastSnapshot): void {
       const archive = waiting?.previous?.replay;
       const score = s.recap?.boardScore ?? archive?.boardScore;
       const oldScore = previous.recap?.boardScore ?? previous.waiting?.previous?.replay?.boardScore;
+      const native = s.recap?.nativeBoardScore ?? archive?.nativeBoardScore;
+      const oldNative = previous.recap?.nativeBoardScore ?? previous.waiting?.previous?.replay?.nativeBoardScore;
       const frame = s.recap?.replay?.frame ?? archive?.frame ?? s.position?.actual;
       const bar = app.querySelector(".board-evaluation");
-      if (bar && frame && score !== oldScore)
-        bar.outerHTML = archivedEvaluation(frame, score, !!(s.recap?.replay || archive));
+      if (bar && frame && (score !== oldScore || JSON.stringify(native) !== JSON.stringify(oldNative)))
+        bar.outerHTML = archivedEvaluation(frame, score, !!(s.recap?.replay || archive), native);
     }
   }
   if (!operator) {

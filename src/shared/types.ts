@@ -1,5 +1,5 @@
 import type { MaiaPrediction, MaiaRecap } from "./maia.js";
-import type { LocalAnalysis, StockfishSettings } from "./local-stockfish.js";
+import type { LocalAnalysis, LocalScore, StockfishSettings } from "./local-stockfish.js";
 import type { MusicTuning, MusicVisualization, ProgrammeTheme, PulsePalette, PulsePhaseAnchor } from "./themes.js";
 
 export interface ProgrammeAppearance {
@@ -236,6 +236,7 @@ export interface RecapSample {
 
 export interface ReplayFrame {
   boardScore?: string;
+  nativeBoardScore?: LocalScore;
   gameId: string;
   ply: number;
   frame: BoardFrame;
@@ -244,6 +245,7 @@ export interface ReplayFrame {
 
 export interface FinishedRecap {
   boardScore?: string;
+  nativeBoardScore?: LocalScore;
   panelWindow?: PanelWindow;
   page: RecapPage;
   white: RecapSide;

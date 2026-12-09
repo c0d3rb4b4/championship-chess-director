@@ -1,13 +1,15 @@
 import type { ShadowReport } from "../shared/analysis-shadow.js";
 import type { ShadowAnalysis } from "./shadow-analysis.js";
 import { MaiaFeed } from "./providers/maia.js";
-import { isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
+import { isStockfishSettings, type LocalAnalysis, type LocalScore, type StockfishSettings } from "../shared/local-stockfish.js";
 import type { RawTarget } from "../analysis/director/shadow.js";
 import type { LocalNeeds, Authority } from "../analysis/director/local-needs.js";
 import type { LocalAnalysisRunner } from "./local-analysis.js";
 import { LegacyStockfish } from "./legacy-stockfish.js";
 import { localStockfish } from "./providers/stockfish-backup.js";
 import { VariationScores } from "./variation-scores.js";
+import type { SceneProjection } from "../analysis/director/scene-projection.js";
+import { Chess } from "chess.js";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { BroadcastOperator, BroadcastSnapshot, Command, FinishedRecap, ProgrammeAppearance, RealProgramme, SelectionControls, WaitingProgramme } from "../shared/types.js";
@@ -26,6 +28,7 @@ export type SelectionCommand = "select-game" | "enter-demo" | "clear-selection";
 export type AppearanceCommand = "set-theme" | "set-visualization" | "set-music-tuning" | "set-pulse-palette";
 export interface BroadcastOptions extends FeedOptions {
   shadow?: ShadowAnalysis;
+  publishLocalAuxiliary?: boolean;
   localRunner?: Pick<LocalAnalysisRunner,"set"> & Partial<Pick<LocalAnalysisRunner,"readPermits"|"alternativesPermits">>;
   now?: () => number;
   cataloguePath?: string;
@@ -51,6 +54,17 @@ function compatibleIdentity(previous: string, next: string) {
         ? Object.keys(oldBinding[k]).every(field => oldBinding[k][field] === newBinding[k][field])
         : JSON.stringify(oldBinding[k]) === JSON.stringify(newBinding[k]));
   } catch { return false; }
+}
+
+function nativeScore({row, profile}: SceneProjection): LocalScore {
+  const {unit, value} = row.whiteScore;
+  const pawns = value / 100;
+  return {
+    depth: row.depth,
+    source: {provider: "local-queue", profile},
+    ...(unit === "mate" ? {mate: value, score: `M${value}`} :
+      {pawns, score: `${pawns > 0 ? "+" : ""}${pawns.toFixed(2)}`}),
+  };
 }
 
 /** One shared selection and one authority session per take, independent of SSE subscriber count. */
@@ -440,8 +454,9 @@ export class Broadcast {
       const feedChanged = this.feed?.tick();
       this.current = this.realSnapshot(now, this.current, feedChanged);
     }
+    // Revoke obsolete grants before reading a new frame or authority.
+    if (this.options.localRunner) this.reconcileLocalNeeds();
     this.applyLocalScores(previous);
-    if(this.options.localRunner)this.reconcileLocalNeeds();
     return this.current;
   }
 
@@ -479,20 +494,72 @@ export class Broadcast {
     sink.set(needs);
   }
 
+  private releasedScenes(s: BroadcastSnapshot) {
+    const shadow = this.options.shadow;
+    if (!shadow || !this.store.shadowEnabled() || s.mode !== "REAL" || s.interrupted || this.live?.state.held ||
+        s.state === "hold" || s.state === "buffering") return [];
+    const now = this.wallNow();
+    return (this.options.localRunner?.readPermits?.() ?? []).flatMap(q => {
+      if (!shadow.matchesScene(q.scope, q.purpose === "replay") ||
+          (q.archive ? !s.waiting?.previous?.replay : this.feed?.status !== "verified" || this.feed.releasedRootId !== q.root))
+        return [];
+      const item = this.store.retainedScene(q, now);
+      return item ? [item] : [];
+    });
+  }
+
+  private nativeVariation(snapshot: RealProgramme, results: SceneProjection[]): LocalAnalysis | undefined {
+    const scene = snapshot.live?.scene;
+    if (!scene || !snapshot.position || !results.some(item => item.purpose !== "replay")) return;
+    const candidates: Record<string, LocalScore> = {};
+    if (results.some(item => item.purpose === "candidate")) {
+      for (const move of new Chess(snapshot.position.actual.fen).moves({verbose: true})) {
+        const match = results.find(item => item.purpose === "candidate" && item.move === move.lan);
+        if (match) candidates[move.san] = nativeScore(match);
+      }
+    }
+    const variation = scene.frames?.map((_, index) => {
+      const match = results.find(item => item.purpose === "variation" && item.frame === index);
+      return match ? nativeScore(match) : null;
+    });
+    return {candidates, variation};
+  }
+
   private applyLocalScores(previous?: BroadcastSnapshot) {
     const snapshot = this.current;
     const scene = snapshot.mode === "REAL" ? snapshot.live?.scene : snapshot.scene;
     const legacyOwner = this.store.localExecution().owner === "legacy";
     if (!legacyOwner) this.variationScores.stop();
-    const localAnalysis = legacyOwner ? this.variationScores.live(snapshot, this.stockfish, this.live?.state.profile.maxPlies ?? 8) : undefined;
+    const native = this.options.publishLocalAuxiliary && this.options.shadow?.projectionReady && snapshot.mode === "REAL" ? this.releasedScenes(snapshot) : [];
+    const localAnalysis = legacyOwner ? this.variationScores.live(snapshot, this.stockfish, this.live?.state.profile.maxPlies ?? 8)
+      : snapshot.mode === "REAL" ? this.nativeVariation(snapshot, native) : undefined;
     const existing = snapshot.mode === "DEMO" ? snapshot.localAnalysis : snapshot.live?.localAnalysis;
     const evaluation = localAnalysis?.variation?.[scene?.frameIndex ?? 0]?.score;
+    let next = snapshot;
     if (scene && (scene.evaluation !== evaluation || JSON.stringify(existing) !== JSON.stringify(localAnalysis))) {
       const scored = { ...scene, evaluation };
-      const sequence = previous === snapshot ? ++this.sequence : snapshot.sequence;
-      this.current = snapshot.mode === "DEMO" ? { ...snapshot, sequence, scene: scored, localAnalysis } :
-        { ...snapshot, sequence, live: { ...snapshot.live!, scene: scored, localAnalysis } };
+      next = snapshot.mode === "DEMO" ? { ...snapshot, scene: scored, localAnalysis } :
+        { ...snapshot, live: { ...snapshot.live!, scene: scored, localAnalysis } };
     }
+
+    if (next.mode === "REAL") {
+      const replay = next.waiting?.previous?.replay;
+      const target = next.recap ?? replay;
+      const isArchive = !next.recap;
+      const ply = next.recap ? next.recap.replay?.ply ?? next.position?.moves.length : replay?.ply;
+      if (target) {
+        const result = !target.boardScore && native.find(item =>
+          item.purpose === "replay" && item.archive === isArchive && item.frame === ply);
+        const nativeBoardScore = result ? nativeScore(result) : undefined;
+        if (JSON.stringify(target.nativeBoardScore) !== JSON.stringify(nativeBoardScore)) {
+          if (next.recap) next = { ...next, recap: { ...next.recap, nativeBoardScore } };
+          else if (replay) next = { ...next, waiting: { ...next.waiting!, previous: {
+            ...next.waiting!.previous!, replay: { ...replay, nativeBoardScore },
+          } } };
+        }
+      }
+    }
+    if (next !== snapshot) this.current = { ...next, sequence: previous === snapshot ? ++this.sequence : snapshot.sequence };
   }
 
   operator(): BroadcastOperator {
@@ -532,14 +599,8 @@ export class Broadcast {
       !this.live?.state.held && this.feed?.status==="verified" && !this.feed.released.interrupted
       ? this.store.retainedDeep(this.selection.epoch,root,this.wallNow(),source) : undefined;
     const s=this.current,shadow=this.options.shadow;
-    const scenes=shadow && this.store.shadowEnabled() && s?.mode==="REAL" && !s.interrupted && !this.live?.state.held &&
-      s.state!=="hold" && s.state!=="buffering" ? (this.options.localRunner?.readPermits?.()??[]).flatMap(q=>{
-        if (!shadow.matchesScene(q.scope,q.purpose==="replay") ||
-            (q.archive?!s.waiting?.previous?.replay:this.feed?.status!=="verified" || this.feed.releasedRootId!==q.root))return [];
-        const p=this.store.retainedScene(q,this.wallNow());
-        return p?[{purpose:p.purpose,frame:p.frame,move:p.move,depth:p.row.depth,score:p.row.whiteScore,
-          positionKey:p.binding.positionKey,profile:p.profile,search:p.search,firstReceipt:p.firstReceipt,eligibleAt:p.eligibleAt}]:[];
-      }):[];
+    const scenes=this.releasedScenes(s).map(p=>({purpose:p.purpose,frame:p.frame,move:p.move,depth:p.row.depth,score:p.row.whiteScore,
+      positionKey:p.binding.positionKey,profile:p.profile,search:p.search,firstReceipt:p.firstReceipt,eligibleAt:p.eligibleAt}));
     const alternatives=shadow && this.store.shadowEnabled() && s?.mode==="REAL" && s.state==="underway" && !s.interrupted &&
       !this.live?.state.held && this.feed?.status==="verified" && !this.feed.released.interrupted
       ? (this.options.localRunner?.alternativesPermits?.()??[]).flatMap(q=>{
@@ -568,6 +629,10 @@ export class Broadcast {
       this.store.finishControl(id,"applied");
     });
     this.options.shadow.enable(enabled);
+    if (!enabled && this.options.publishLocalAuxiliary) {
+      this.tick();
+      this.publish();
+    }
     return false;
   }
 

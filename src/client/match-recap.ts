@@ -48,6 +48,7 @@ function updateBoard(main: HTMLElement, s: RecapProgramme, animate: boolean) {
   const replay = s.recap?.replay ?? previous?.replay;
   const frame = replay?.frame ?? (s.recap ? s.position?.actual : undefined);
   const score = s.recap?.boardScore ?? replay?.boardScore;
+  const native = s.recap?.nativeBoardScore ?? replay?.nativeBoardScore;
   const result = previous?.result ?? (s.recap ? s.position?.summary.result : undefined);
   const area = main.querySelector<HTMLElement>(".recap-board")!;
   if (replay) {
@@ -73,18 +74,17 @@ function updateBoard(main: HTMLElement, s: RecapProgramme, animate: boolean) {
     area.innerHTML = `<header class="replay-caption"><strong class="replay-tag">${replay ? "REPLAY" : "Final position"}</strong>
       <span>${e(game.label)}${result ? ` · <b class="recap-game-result">${e(resultLabel(result))}</b>` : ""}</span>
       <h2 class="replay-move">${e(move)}</h2></header>
-      <div class="${replay ? "archive-position" : "final-actual-board"}">${archivedBoard(frame, score, !!replay)}</div>
+      <div class="${replay ? "archive-position" : "final-actual-board"}">${archivedBoard(frame, score, !!replay, native)}</div>
       <div class="recap-pair">${playerPair(game)}</div>`;
     if (animate && previousPly && replay && previousPly !== String(replay.ply))
       area.querySelector(".archive-position")?.classList.add("released-move");
   }
   if (frame) {
     const bar = area.querySelector<HTMLElement>(".board-evaluation")!;
-    if (newFrame) bar.dataset.score = score ?? "";
-    else if (bar.dataset.score !== (score ?? "")) {
-      bar.outerHTML = archivedEvaluation(frame, score, !!replay);
-      area.querySelector<HTMLElement>(".board-evaluation")!.dataset.score = score ?? "";
+    if (!newFrame && changed(bar, [score, native])) {
+      bar.outerHTML = archivedEvaluation(frame, score, !!replay, native);
     }
+    changed(area.querySelector<HTMLElement>(".board-evaluation")!, [score, native]);
   }
 }
 
