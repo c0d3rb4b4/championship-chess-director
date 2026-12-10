@@ -36,6 +36,7 @@
 
   .engine-sheet { --engine: var(--theme-secondary); }
   .engine-sheet.leela { --engine: var(--theme-accent); }
+  .engine-sheet.maia-comparison { --engine: #f3ab9d; }
   .engine-sheet header {
     background: var(--inset); color: var(--paper); box-shadow: none;
     border-top: 4px solid var(--engine);
@@ -126,7 +127,7 @@
   .engine-sheet.leela .wdl-values { gap: 14px; }
   .engine-sheet.leela :is(.wdl-values, .leela-eval) { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .engine-sheet.leela :is(.wdl,.leela-eval) { align-self: end; }
-  .engine-sheet.leela .leela-eval > div:first-child { display: grid; justify-content: end; justify-items: end; gap: 4px; }
+  .engine-sheet.leela .leela-eval > div:first-child { display: grid; justify-content: end; justify-items: end; gap: 8px; }
   .engine-sheet.sesse header { grid-template-columns: 1fr minmax(0, 38%); }
   .engine-sheet.sesse header .pawn-score { grid-column: 2; }
   .engine-sheet :is(.pawn-score,.leela-eval) > div:first-child { align-items: center; }
@@ -185,7 +186,7 @@
   .paired-engine .wdl { padding: 10px 12px; background: var(--inset); }
   .paired-engine .outcome-scope { color: var(--theme-accent); }
   .phone-engine .wdl-values { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .phone-engine .wdl-values > div { display: grid; justify-content: center; justify-items: center; gap: 2px; }
+  .phone-engine .wdl-values > div { display: grid; justify-content: center; justify-items: center; gap: 6px; }
   .phone-engine .wdl-values :is(strong,span) { white-space: nowrap; }
   .phone-engine .wdl-values strong { font-variant-numeric: tabular-nums; }
   .paired-engine.leela .leela-eval > div:first-child { gap: 8px; }

@@ -48,7 +48,11 @@ test("native live results share eligibility, provenance and invalidation in all 
     await Promise.all([landscape.goto(app.base + "/programme"), portrait.goto(app.base + "/programmevertical"),
       operator.goto(app.base + "/operator")]);
     const views = [landscape, portrait, operator.frameLocator("iframe")];
-    for (const view of views) await expect(view.locator(".engine-sheet.sesse header")).toContainText(/Native deep.*Cached/s);
+    for (const view of views) {
+      const header = view.locator(".engine-sheet.sesse header");
+      await expect(header.getByRole("heading")).toHaveText("Local Stockfish");
+      await expect(header.locator("p")).toHaveText("Deep · depth 21 · Cached");
+    }
     const evidence = "test-results/provider-screenshots/native-live";
     await mkdir(evidence, {recursive: true});
     await Promise.all([landscape.screenshot({path: evidence + "/wide.png"}), portrait.screenshot({path: evidence + "/portrait.png"})]);

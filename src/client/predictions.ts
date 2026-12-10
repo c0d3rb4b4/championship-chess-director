@@ -1,3 +1,5 @@
+import { outcomeEstimate } from "./outcome-estimate.js";
+import type { EngineView } from "../shared/types.js";
 import { presentedStockfish } from "../shared/live-stockfish.js";
 import { Chess } from "chess.js";
 import { escape as e } from "./board.js";
@@ -71,14 +73,27 @@ function percent(p: number) {
   if (p > 0 && p < .01) return "&lt;1%";
   return Math.round(p * 100) + "%";
 }
-export function maiaComparison(prediction: MaiaPrediction) {
+export function maiaComparison(prediction: MaiaPrediction, engines: EngineView[]) {
   const move = prediction.moves[0];
   if (!move) return "";
-  return `<section class="maia-comparison" aria-label="Maia human prediction">
-    <div class="maia-identity"><h2>Maia</h2><small>Human prediction</small></div>
-    <div class="maia-pick"><small>Top move</small><div><strong>${e(move.san)}</strong><b>${percent(move.probability)}</b></div></div>
-    ${prediction.chances ? `<dl>${["White win", "Draw", "Black win"].map((label,i) =>
-      `<div><dt>${label}</dt><dd>${(100 * prediction.chances![i]).toFixed(1)}%</dd></div>`).join("")}</dl>` : ""}</section>`;
+  // Maia predicts the next human move. A continuation must come from a released
+  // engine line for the same board and the same first move.
+  let continuation: { source: string; moves: string[] } | undefined;
+  for (const engine of engines) {
+    const line = engine.candidates.find(line => line.moves[0] === move.san && line.moves.length > 1);
+    if (line) {
+      continuation = { source: engine.name, moves: line.moves.slice(1, 5) };
+      break;
+    }
+  }
+  const wdl = prediction.chances;
+  return `<section class="engine-sheet maia-comparison" aria-label="Maia human prediction">
+    <header><div><h2>Maia</h2><p>Human prediction</p></div>
+      ${wdl ? outcomeEstimate("Maia", [wdl[0] * 100, wdl[1] * 100, wdl[2] * 100], {decimals: 1}) : ""}
+      <div class="move-chance"><span>Move chance</span><strong>${percent(move.probability)}</strong></div></header>
+    <table aria-label="Maia top move"><thead><tr><th>#</th><th>Move</th><th>${continuation ? e(continuation.source) + " line" : "Continuation"}</th></tr></thead>
+      <tbody><tr><td>1</td><th scope="row">${e(move.san)}</th><td>${continuation ? e(continuation.moves.join(" ")) : "Unavailable"}</td></tr></tbody>
+    </table></section>`;
 }
 
 export function maiaLive(prediction: MaiaPrediction, player: string) {
