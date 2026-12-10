@@ -170,3 +170,176 @@ test("late-join score history respects delay, survives restart and drops the cor
     assert.deepEqual(feed.facts!.samples.map(point => point.wdl), [[10,75,15], [11,75,14], undefined]);
   } finally { feed.stop(); store.close(); }
 });
+
+test("shadow receives freshly validated raw roots during delay, keeps identical polls silent and pauses on interruption", async()=>{
+  const store=new Store(":memory:");
+  let now=100, moves="1. e4", online=true;
+  const targets: import("../src/analysis/director/shadow.js").RawTarget[]=[];
+  const start=()=>new GameFeed(store,7,"bound",game,{wallNow:()=>now,delayMs:60000,pollMs:15000,
+    request:async()=>online?new Response(pgn(moves,"*")):new Response(null,{status:503}),
+    openSocket:()=>Object.assign(new EventTarget(),{send(){},close(){}}),onValidatedRoot:t=>targets.push(t)});
+  let feed=start();
+  try {
+    await setImmediate(); feed.tick(); const first=targets[0];
+    assert.ok(typeof first==="object"); assert.equal(first.epoch,7); assert.deepEqual(first.moves,["e4"]);
+    assert.equal(feed.released.position,undefined); assert.equal(first.eligible,60100);
+    now+=15000;feed.tick();await setImmediate();assert.equal(targets.length,1);
+    moves="1. d4";now+=15000;feed.tick();await setImmediate();
+    const next=targets.at(-1);assert.ok(typeof next==="object");assert.equal(next.revision,2);
+    feed.stop();targets.length=0;online=false;feed=start();
+    assert.equal(targets.length,0);await setImmediate();assert.deepEqual(targets,["paused"]);
+    online=true;now+=30000;feed.tick();await setImmediate();
+    assert.ok(typeof targets.at(-1)==="object"); assert.equal(feed.released.position?.moves[0],"e4");
+  }finally{feed.stop();store.close();}
+});
+
+test("shared programme admits raw alternatives before delay, binds scene work to release and cancels a corrected suffix", async()=>{
+  const {Broadcast}=await import("../src/server/broadcast.js");
+  const {demandRows}=await import("../src/analysis/director/local-needs.js");
+  const store=new Store(":memory:");
+  store.beginLocalTransfer(0,"native","worker","journal");store.finishLocalTransfer(1,"native");
+  let now=1000,moves="1. e4";
+  let needs:import("../src/analysis/director/local-needs.js").LocalNeeds={live:"idle"};
+  const broadcast=new Broadcast(store,{autoSelectGame:false,pollMs:1000,delayMs:60000,wallNow:()=>now,
+    localRunner:{set:n=>{needs=n;}},request:async url=>String(url).includes(game.binding!.roundId+".pgn")?
+      new Response(pgn(moves,"*")):new Response(null,{status:404}),
+    openSocket:()=>Object.assign(new EventTarget(),{send(){},close(){}})},()=>{});
+  const tick=async()=>{broadcast.tick();await setImmediate();broadcast.tick();};
+  const scene=()=>needs.scene;
+  const current=()=>broadcast.current;
+  try{
+    broadcast.select("take","select-game",0,game.id);await tick();
+    assert.equal(demandRows(needs)[0].purpose,"live-alternatives");assert.equal(scene(),undefined);
+    const initial=current();assert.ok(initial.mode==="REAL" && !initial.position);
+    now+=60000;await tick();assert.deepEqual(scene()?.root.moves,["e4"]);
+    moves="1. d4";now+=2000;await tick();
+    assert.deepEqual(demandRows(needs)[0].position.movesUci,["d2d4"]);
+    assert.equal(scene(),undefined);
+    assert.ok(broadcast.current.mode==="REAL" && broadcast.current.position?.moves[0]==="e4");
+    broadcast.select("clear","clear-selection",1);await tick();
+    assert.deepEqual(demandRows(needs),[]);
+  }finally{broadcast.stop();store.close();}
+});
+
+for (const publishLocalAuxiliary of [false, true]) test(
+  `released replay score respects the installation gate (enabled=${publishLocalAuxiliary}) and clears promptly`,async()=>{
+  const {Broadcast}=await import("../src/server/broadcast.js");
+  const {ShadowAnalysis}=await import("../src/server/shadow-analysis.js");
+  const {scalarTargets,sceneProjectionId}=await import("../src/analysis/director/scene-projection.js");
+  const store=new Store(":memory:"), shadow=new class extends ShadowAnalysis {override enable(){} }("unused");
+  const transfer=store.beginLocalTransfer(0,"native","worker","journal");
+  store.bindLocalBoot(transfer.revision,"boot");store.finishLocalTransfer(transfer.revision,"native");store.saveShadowEnabled(true);
+  let now=1000, needs:import("../src/analysis/director/local-needs.js").LocalNeeds={live:"idle"};
+  let permits:import("../src/analysis/director/scene-projection.js").SceneReadPermit[]=[];
+  const broadcast=new Broadcast(store,{shadow,publishLocalAuxiliary,autoSelectGame:false,delayMs:1000,wallNow:()=>now,
+    localRunner:{set:n=>{needs=n;shadow.setNeeds(n);},readPermits:()=>permits},
+    request:async url=>String(url).includes(game.binding!.roundId+".pgn")?new Response(pgn("1. e4 e5","1-0")):new Response(null,{status:404}),
+    openSocket:()=>Object.assign(new EventTarget(),{send(){},close(){}})},()=>{});
+  const tick=async()=>{broadcast.tick();await setImmediate();broadcast.tick();};
+  try{
+    broadcast.select("take","select-game",0,game.id);await tick();now+=1000;await tick();
+    const [t]=scalarTargets(needs);assert.equal(t?.d.purpose,"replay");
+    const item={id:"",kind:"local-scene-score" as const,worker:"worker",journal:"journal",boot:"boot",seq:"1",profile:"p",
+      dispatch:"d",job:"job",fence:"1",revision:"4",originRevision:"2",originDemands:["first"],demand:t.d.id,purpose:"replay",
+      scene:t.d.sceneId!,scope:t.scope,archive:false,frame:t.frame,binding:t.binding,witness:t.witness,generation:"g",search:"cached-replay",
+      firstReceipt:now-999,eligibleAt:now+1,row:{depth:14,rank:1,pv:["e2e4"],whiteScore:{unit:"cp",bound:"exact",value:12} as const}};
+    item.id=sceneProjectionId(item);
+    permits=[{ownerRevision:store.localExecution().revision,worker:"worker",journal:"journal",boot:"boot",fence:"1",
+      revision:"4",sinceRevision:"4",profiles:["p"],demand:t.d.id,purpose:"replay",scope:t.scope,positionKey:t.binding.positionKey,
+      epoch:1,root:t.binding.authorityRootId,identity:needs.replay!.root.identity,delay:1000,archive:false}];
+    assert.equal(shadow.receiveProjection!(item),undefined);assert.equal(broadcast.shadowReport().releasedLocalScores,undefined);
+    now++;await tick();assert.equal(shadow.receiveProjection!(item),"accepted");
+    assert.equal(broadcast.shadowReport().releasedLocalScores?.[0].search,"cached-replay");
+    assert.ok(!JSON.stringify(broadcast.current).includes("cached-replay"));
+    const current = () => {
+      const snapshot = broadcast.current;
+      assert.ok(snapshot.mode === "REAL");
+      assert.equal(broadcast.operator().programme, snapshot);
+      return snapshot;
+    };
+    assert.equal(current().recap?.nativeBoardScore, undefined);
+    shadow.projectionReady = true;
+    await tick();
+    assert.deepEqual(current().recap?.nativeBoardScore, publishLocalAuxiliary ?
+      { depth: 14, source: { provider: "local-queue", profile: "p" }, pawns: 0.12, score: "+0.12" } : undefined);
+    assert.equal(current().recap?.boardScore, undefined);
+    const stable = current();
+    await tick();
+    assert.equal(current(), stable);
+    assert.equal(needs.replay?.ply, item.frame); // Publication leaves the demand admitted.
+    const valid = permits;
+    permits = [{ ...valid[0], fence: "2" }];
+    await tick();
+    assert.equal(current().recap?.nativeBoardScore, undefined);
+    permits = valid;
+    await tick();
+    assert.equal(!!current().recap?.nativeBoardScore, publishLocalAuxiliary);
+    broadcast.control("hold", 1, "hold", undefined);
+    assert.equal(current().state, "hold");
+    assert.equal(current().recap?.nativeBoardScore, undefined);
+    broadcast.control("resume", 1, "resume", undefined);
+    await tick();
+    assert.equal(!!current().recap?.nativeBoardScore, publishLocalAuxiliary);
+    assert.equal(current().recap?.samples[item.frame!].pawns, undefined);
+    store.feedEvent(1, needs.replay!.root.identity, "history", item.binding.authorityRootId,
+      now, now + 1000, null, [{ply: item.frame!, pawns: 0.44}]);
+    now += 1000;
+    await tick();
+    assert.equal(current().recap?.boardScore, "+0.44");
+    assert.equal(current().recap?.nativeBoardScore, undefined);
+    assert.equal(needs.replay, undefined);
+    broadcast.setShadow("disable", 1, false, store.shadowRevision());
+    await tick();
+    assert.equal(current().recap?.nativeBoardScore, undefined);
+    broadcast.select("drop","clear-selection",1);await tick();
+    assert.equal(broadcast.shadowReport().releasedLocalScores,undefined);
+  }finally{broadcast.stop();store.close();}
+});
+
+test("coherent alternatives are diagnostic only across delay, HOLD, corrections and owner reversal",async()=>{
+  const {Broadcast}=await import("../src/server/broadcast.js");
+  const {ShadowAnalysis}=await import("../src/server/shadow-analysis.js");
+  const {readPermits}=await import("../src/analysis/director/read-permits.js");
+  const {demandRows}=await import("../src/analysis/director/local-needs.js");
+  const {validatedTarget}=await import("../src/analysis/director/shadow.js");
+  const {alternativesId}=await import("../src/analysis/director/projection.js");
+  const {digest}=await import("../src/analysis/contracts.js");
+  const store=new Store(":memory:"),shadow=new class extends ShadowAnalysis {override enable(){} }("unused");
+  const transfer=store.beginLocalTransfer(0,"native","worker","journal");
+  store.bindLocalBoot(transfer.revision,"boot");store.finishLocalTransfer(transfer.revision,"native");store.saveShadowEnabled(true);
+  let now=1000,moves="1. e4",needs:import("../src/analysis/director/local-needs.js").LocalNeeds={live:"idle"};
+  let permits:import("../src/analysis/director/projection.js").AlternativesReadPermit[]=[];
+  const broadcast=new Broadcast(store,{shadow,autoSelectGame:false,delayMs:1000,wallNow:()=>now,
+    localRunner:{set:n=>{needs=n;shadow.setNeeds(n);},alternativesPermits:()=>permits},
+    request:async url=>String(url).includes(game.binding!.roundId+".pgn")?new Response(pgn(moves,"*")):new Response(null,{status:404}),
+    openSocket:()=>Object.assign(new EventTarget(),{send(){},close(){}})},()=>{});
+  const tick=async()=>{broadcast.tick();await setImmediate();broadcast.tick();};
+  try{
+    broadcast.select("take","select-game",0,game.id);await tick();
+    assert.ok(typeof needs.live!=="string");const raw=needs.live,target=validatedTarget(raw);assert.ok(typeof target!=="string");
+    permits=readPermits(demandRows(needs),needs,{ownerRevision:store.localExecution().revision,worker:"worker",journal:"journal",boot:"boot",
+      fence:"1",revision:"4",profiles:["scalar","multi"]},new Map()).alternatives;
+    const rows=[{depth:18,rank:1,pv:["e7e5"],whiteScore:{unit:"cp",bound:"exact",value:12} as const},
+      {depth:18,rank:2,pv:["c7c5"],whiteScore:{unit:"cp",bound:"exact",value:20} as const}];
+    const item={kind:"local-live-alternatives" as const,id:"",worker:"worker",journal:"journal",boot:"boot",seq:"1",profile:"multi",
+      dispatch:"d",job:"job",fence:"1",revision:"4",originRevision:"4",originDemands:[permits[0].demand],demand:permits[0].demand,
+      binding:target.binding,witness:digest([raw.startFen,raw.moves,raw.fen]),generation:"g",search:"cached-alternatives",
+      firstReceipt:1001,eligibleAt:2001,row:rows[0],set:{iterationCompletion:"unknown" as const,rows}};
+    item.id=alternativesId(item);
+    assert.equal(shadow.receiveProjection!(item),undefined);assert.equal(broadcast.shadowReport().releasedAlternatives,undefined);
+    now=2001;await tick();assert.equal(shadow.receiveProjection!(item),"accepted");
+    assert.deepEqual(broadcast.shadowReport().releasedAlternatives?.rows,rows);
+    for(let i=0;i<20;i++)broadcast.shadowReport(); // reads admit no work
+    assert.ok(!JSON.stringify(broadcast.current).includes("cached-alternatives"));
+    assert.ok(!JSON.stringify(broadcast.operator().programme).includes("cached-alternatives"));
+    broadcast.control("hold",1,"hold",undefined);assert.equal(broadcast.shadowReport().releasedAlternatives,undefined);
+    broadcast.control("resume",1,"resume",undefined);await tick();assert.equal(broadcast.shadowReport().releasedAlternatives?.search,item.search);
+    permits=[];assert.equal(broadcast.shadowReport().releasedAlternatives,undefined);
+    permits=readPermits(demandRows(needs),needs,{ownerRevision:store.localExecution().revision,worker:"worker",journal:"journal",boot:"boot",
+      fence:"1",revision:"4",profiles:["scalar","multi"]},new Map()).alternatives;
+    store.beginLocalTransfer(store.localExecution().revision,"legacy","worker","journal");
+    assert.equal(broadcast.shadowReport().releasedAlternatives,undefined);
+    moves="1. d4";now=4000;await tick();now=5000;await tick();
+    assert.equal(broadcast.shadowReport().releasedAlternatives,undefined);
+  }finally{broadcast.stop();store.close();}
+});

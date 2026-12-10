@@ -1,6 +1,18 @@
 // One search at a time in an isolated process. The parent owns queue priority and cancellation.
 const { readFileSync } = require("node:fs");
 const { join, dirname } = require("node:path");
+let barrier;
+if (process.argv[2]) {
+  const { DatabaseSync } = require("node:sqlite");
+  const path = process.argv[2];
+  barrier = new DatabaseSync(path + ".legacy-lock");
+  barrier.exec("BEGIN; SELECT count(*) FROM sqlite_schema");
+  process.once("exit", () => barrier.close()); // Retain the read lock for the complete WASM lifetime.
+  const state = new DatabaseSync(path, { readOnly: true });
+  const owner = state.prepare("SELECT owner FROM local_execution WHERE singleton=1").get()?.owner;
+  state.close();
+  if (owner !== "legacy") process.exit(0);
+}
 const Stockfish = require("stockfish.wasm");
 
 process.once("disconnect", () => process.exit(0));

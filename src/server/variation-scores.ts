@@ -1,5 +1,5 @@
-import { fork, type ChildProcess } from "node:child_process";
-import { resolve } from "node:path";
+import type { ChildProcess } from "node:child_process";
+import { legacyStockfish } from "./legacy-stockfish.js";
 import { Chess } from "chess.js";
 import type { ProgrammeSnapshot, RealProgramme } from "../shared/types.js";
 import type { LocalAnalysis, LocalScore, StockfishSettings } from "../shared/local-stockfish.js";
@@ -13,6 +13,7 @@ function linePositions(fen: string, moves: string[]): string[] {
 
 /** A quick pass gives every visible move a score before any one deep search can monopolise the worker. */
 export class VariationScores {
+  constructor(private readonly pool = legacyStockfish) {}
   private scope?: string;
   private worker?: ChildProcess;
   private ready = false;
@@ -72,7 +73,8 @@ export class VariationScores {
     }
     if (!fen) return;
     if (!this.worker) {
-      const worker = fork(resolve("scripts/variation-scores.cjs"), [], { execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"] });
+      const worker = this.pool.launch();
+      if (!worker) return;
       this.worker = worker;
       const failed = () => {
         if (worker !== this.worker) return;

@@ -6,7 +6,10 @@ import type { AuthorityState, Store } from "./store.js";
 import type { HistoryPoint } from "./providers/score-history.js";
 import { commonPlies, Recap } from "./recap.js";
 
+import type { RawTarget } from "../analysis/director/shadow.js";
+
 export interface FeedOptions extends AnalysisTransport {
+  onValidatedRoot?: (target: RawTarget) => void;
   wallNow?: () => number;
   delayMs?: number;
   pollMs?: number;
@@ -26,7 +29,9 @@ export class GameFeed {
   releasedRecap?: Recap;
   private historyCursor = 0;
   private readonly recordedScores = new Map<number, HistoryPoint>();
+  private notifiedRoot?: number;
   private releasedRoot?: number;
+  get releasedRootId() { return this.releasedRoot; }
   readonly delay: number;
   private readonly lifetime = new AbortController();
   private wire: SesseSession = {};
@@ -197,6 +202,15 @@ export class GameFeed {
         const moveAtMs = advanced ? eligible : sameMoves && !correction ? this.raw?.state.moveAtMs : undefined;
         this.accept({ position, interrupted: false, finishedAt, moveAtMs }, pgn, now, eligible);
       }
+      // Even an identical PGN must be freshly validated once after a director restart.
+      // Do not advertise a root merely because it was restored from the programme journal.
+      if (this.options.onValidatedRoot && this.raw && this.notifiedRoot !== this.raw.id) {
+        const p = this.raw.state.position;
+        this.options.onValidatedRoot(!p || !p.moves.length || p.summary.result ? "idle" : {identity:this.identity,
+          epoch:this.epoch, revision:p.revision, root:this.raw.id, eligible:this.raw.eligible, delayMs:this.delay,
+          startFen:p.startFen, moves:p.moves, fen:p.actual.fen});
+        this.notifiedRoot = this.raw.id;
+      }
       this.lastRead = new Date(now).toISOString();
       this.status = "verified";
       this.diagnostic = null;
@@ -236,6 +250,8 @@ export class GameFeed {
       this.status = error instanceof BindingError ? "mismatch" : "unavailable";
       this.diagnostic = error instanceof Error ? error.message : "Authority unavailable";
       this.failures = Math.min(5, this.failures + 1);
+      this.notifiedRoot = undefined;
+      this.options.onValidatedRoot?.("paused");
       if (!this.raw?.state.interrupted) {
         const now = this.clock();
         this.accept({ position: this.raw?.state.position ?? null, interrupted: true, finishedAt: this.raw?.state.finishedAt },
@@ -259,6 +275,7 @@ export class GameFeed {
   }
 
   stop() {
+    this.options.onValidatedRoot?.("idle");
     this.lifetime.abort();
     this.engines?.abort();
   }

@@ -1,6 +1,18 @@
+import { digest, integer } from "../analysis/contracts.js";
+import { liveProviderPolicy, LiveProviderSelector, nativeLive } from "./live-provider.js";
+import type { LiveProviderPolicy, LiveStockfish } from "../shared/live-stockfish.js";
+import type { ShadowReport } from "../shared/analysis-shadow.js";
+import type { ShadowAnalysis } from "./shadow-analysis.js";
 import { MaiaFeed } from "./providers/maia.js";
-import { isStockfishSettings, type StockfishSettings } from "../shared/local-stockfish.js";
+import { isStockfishSettings, type LocalAnalysis, type LocalScore, type StockfishSettings } from "../shared/local-stockfish.js";
+import type { RawTarget } from "../analysis/director/shadow.js";
+import type { LocalNeeds, Authority } from "../analysis/director/local-needs.js";
+import type { LocalAnalysisRunner } from "./local-analysis.js";
+import { LegacyStockfish } from "./legacy-stockfish.js";
+import { localStockfish } from "./providers/stockfish-backup.js";
 import { VariationScores } from "./variation-scores.js";
+import type { SceneProjection } from "../analysis/director/scene-projection.js";
+import { Chess } from "chess.js";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { BroadcastOperator, BroadcastSnapshot, Command, FinishedRecap, ProgrammeAppearance, RealProgramme, SelectionControls, WaitingProgramme } from "../shared/types.js";
@@ -18,6 +30,12 @@ import { fetchStartupRounds, startupGame } from "./startup-selection.js";
 export type SelectionCommand = "select-game" | "enter-demo" | "clear-selection";
 export type AppearanceCommand = "set-theme" | "set-visualization" | "set-music-tuning" | "set-pulse-palette";
 export interface BroadcastOptions extends FeedOptions {
+  shadow?: ShadowAnalysis;
+  publishLocalAuxiliary?: boolean;
+  liveProviderPolicy?: LiveProviderPolicy;
+  liveProviderStabilityMs?: number;
+  operatorLiveProviderControl?: boolean;
+  localRunner?: Pick<LocalAnalysisRunner,"set"> & Partial<Pick<LocalAnalysisRunner,"readPermits"|"alternativesPermits">>;
   now?: () => number;
   cataloguePath?: string;
   startInDemo?: boolean;
@@ -44,8 +62,21 @@ function compatibleIdentity(previous: string, next: string) {
   } catch { return false; }
 }
 
+function nativeScore({row, profile}: SceneProjection): LocalScore {
+  const {unit, value} = row.whiteScore;
+  const pawns = value / 100;
+  return {
+    depth: row.depth,
+    source: {provider: "local-queue", profile},
+    ...(unit === "mate" ? {mate: value, score: `M${value}`} :
+      {pawns, score: `${pawns > 0 ? "+" : ""}${pawns.toFixed(2)}`}),
+  };
+}
+
 /** One shared selection and one authority session per take, independent of SSE subscriber count. */
 export class Broadcast {
+  private readonly liveProvider: LiveProviderSelector;
+  private readonly nativeLiveCache = new Map<string, LiveStockfish | undefined>();
   private catalogue: Catalogue;
   private catalogueWarning: string | null;
   private scheduleCheckAt = 0;
@@ -77,11 +108,16 @@ export class Broadcast {
   current!: BroadcastSnapshot;
 
   constructor(private readonly store: Store, private readonly options: BroadcastOptions, private readonly publish: () => void) {
+    this.liveProvider = new LiveProviderSelector(
+      (options.operatorLiveProviderControl ? store.livePolicy()?.policy : undefined) ?? options.liveProviderPolicy ?? "shadow",
+      integer(options.liveProviderStabilityMs ?? 2000, 0, 60_000, "live provider stability"));
     if (!Number.isSafeInteger(options.delayMs ?? 0) || (options.delayMs ?? 0) < 0) throw Error("Invalid programme delay");
     if (!options.wallNow) {
       const wall = Date.now(), mono = performance.now();
       this.options = { ...options, wallNow: () => wall + Math.floor(performance.now() - mono) };
     }
+    this.legacy = new LegacyStockfish(true, store);
+    this.variationScores = new VariationScores(this.legacy);
     this.selection = store.loadSelection();
     this.stockfish = store.stockfish();
     this.appearance = {
@@ -112,6 +148,20 @@ export class Broadcast {
       store.selectGame(randomUUID(), this.selection.epoch, "real", null);
       this.selection = store.loadSelection();
     }
+    if (options.shadow) options.shadow.reconcileProjections = q => store.reconcileProjections(q);
+    if (options.shadow) options.shadow.receiveProjection = item => {
+      if ("kind" in item && item.kind==="local-scene-score") {
+        const s=this.current, ready=s?.mode==="REAL" && !s.interrupted && !this.live?.state.held &&
+          s.state!=="hold" && s.state!=="buffering";
+        const current=options.shadow!.matchesScene(item.scope,item.purpose==="replay") &&
+          (item.archive ? s?.mode==="REAL" && !!s.waiting?.previous?.replay : this.feed?.status==="verified" && this.feed.releasedRootId===item.binding.authorityRootId);
+        return store.receiveRootProjection(item,this.wallNow(),!!ready,!!current);
+      }
+      return store.receiveRootProjection(item,this.wallNow(),
+      this.current?.mode === "REAL" && this.current.state === "underway" && !this.live?.state.held &&
+      this.feed?.releasedRootId === item.binding.authorityRootId && this.feed.status === "verified");
+    };
+    this.options.shadow?.enable(store.shadowEnabled());
     this.activate();
     if (!options.startInDemo && options.autoSelectGame !== false) void this.selectOnStartup().catch(error => {
       this.startupWarning = "Automatic game selection failed. " + String(error);
@@ -180,7 +230,10 @@ export class Broadcast {
     }
   }
 
+  private localRaw: RawTarget = "idle";
   private activate() {
+    this.localRaw="idle";
+    this.options.localRunner?.set({live:"idle"});
     this.variationScores.stop();
     this.maia?.stop();
     this.maia = undefined;
@@ -195,6 +248,7 @@ export class Broadcast {
     this.live = undefined;
     this.directionKey = "";
     this.controlWarning = null;
+    if (!this.game?.binding || this.selection.mode === "demo") this.options.shadow?.set("idle");
     if (this.selection.mode === "demo") {
       this.director = new Director(this.store.load());
       this.baseMs = this.director.checkpoint().elapsedMs;
@@ -223,7 +277,15 @@ export class Broadcast {
       const prior = this.store.latestIdentity(this.selection.epoch);
       if (prior && prior !== key && compatibleIdentity(prior, key)) this.store.adoptIdentity(this.selection.epoch, prior, key);
       this.maia = new MaiaFeed(game.binding.chapterId, this.options.request ?? fetch, () => this.wallNow());
-      this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority, externalSesseHistory: true, stockfishSettings: () => this.stockfish });
+      this.feed = new GameFeed(this.store, this.selection.epoch, key, game, { ...this.options, readAuthority,
+        searchLocally: (game, signal, settings) => this.liveProvider.policy !== "shadow" ? Promise.resolve(undefined) :
+          this.options.searchLocally ? this.options.searchLocally(game, signal, settings) : localStockfish(game, signal, settings, this.legacy),
+        externalSesseHistory: true, stockfishSettings: () => this.stockfish,
+        ...((this.options.shadow || this.options.localRunner) && {onValidatedRoot: target=>{
+          this.localRaw=target;
+          this.options.shadow?.set(target);
+          if(this.options.localRunner)this.reconcileLocalNeeds();
+        }}) });
       // G1 saved a verified summary without a move journal. Preserve its timestamped slate
       // at zero delay until the first full authority read can supply the actual board.
       if (!this.feed.delay) {
@@ -275,6 +337,40 @@ export class Broadcast {
     return { ...recap.at(now), matchScore, next, replay };
   }
 
+  private selectLiveStockfish(now: number): LiveStockfish | null | undefined {
+    if (this.liveProvider.policy === "shadow") return;
+    const feed = this.feed, p = feed?.released.position, root = feed?.releasedRootId;
+    if (!p || !root || p.summary.result || feed.released.interrupted || feed.status !== "verified" || this.live?.state.held)
+      return this.liveProvider.choose(undefined, now, []);
+    const candidates: LiveStockfish[] = [];
+    const external = feed.released.analysis?.sesse;
+    if (external && (external.historyVerified && !external.stockfishSource || external.stockfishSource === "Lichess cloud")) {
+      candidates.push({version: 1, provider: external.stockfishSource ? "lichess-cloud" : "sesse", analysis: external});
+    }
+    const shadow = this.options.shadow;
+    const witness = digest([p.startFen, p.moves, p.actual.fen]);
+    if (shadow?.projectionReady && this.store.shadowEnabled()) {
+      const source = shadow.source;
+      const deep = source && this.store.retainedDeep(this.selection.epoch, root, now, source);
+      const alternatives = (this.options.localRunner?.alternativesPermits?.() ?? []).flatMap(permit => {
+        if (permit.epoch !== this.selection.epoch || permit.root !== root) return [];
+        const item = this.store.retainedAlternatives(permit, now);
+        return item ? [item] : [];
+      });
+      for (const item of [deep, ...alternatives]) {
+        if (!item || item.witness !== witness || item.binding.delayMs !== this.delay ||
+            item.binding.mainlineRevision !== p.revision || item.eligibleAt > now) continue;
+        if (!this.nativeLiveCache.has(item.id)) {
+          if (this.nativeLiveCache.size >= 32) this.nativeLiveCache.clear();
+          this.nativeLiveCache.set(item.id, nativeLive(item, p.actual.fen));
+        }
+        const native = this.nativeLiveCache.get(item.id);
+        if (native) candidates.push(native);
+      }
+    }
+    return this.liveProvider.choose(JSON.stringify([this.selection.epoch, p.revision, witness]), now, candidates);
+  }
+
   private realSnapshot(now: number, previous?: RealProgramme, feedChanged = false): RealProgramme {
     this.matchHistory?.tick(now);
     const presentationTime = now - this.delay;
@@ -287,7 +383,9 @@ export class Broadcast {
     const fens = this.feed?.releasedRecap?.playback.fens;
     const maia = state === "underway" && fens && !this.feed?.released.interrupted
       ? this.maia?.at(fens, false, now, this.delay).prediction : undefined;
-    let live = this.feed && director?.at(this.feed, now, maia);
+    const stockfish = state === "underway" ? this.selectLiveStockfish(now) :
+      this.liveProvider.policy === "shadow" ? undefined : this.liveProvider.choose(undefined, now, []);
+    let live = this.feed && director?.at(this.feed, now, maia, stockfish ? stockfish.analysis : stockfish);
     if (director) {
       for (const row of this.store.dueControls(this.selection.epoch, now)) {
         const { command, value } = JSON.parse(String(row.request));
@@ -295,7 +393,7 @@ export class Broadcast {
           try {
             if ((row.root && row.root !== live?.rootKey) || director.state.held) throw Error("Superseded before release");
             director.control(command, now, value);
-            live = this.feed && director.at(this.feed, now, maia);
+            live = this.feed && director.at(this.feed, now, maia, stockfish ? stockfish.analysis : stockfish);
             if (command === "profile") this.store.saveProfile(director.state.profile);
             this.store.finishControl(String(row.id), "applied");
           } catch (error) {
@@ -363,7 +461,7 @@ export class Broadcast {
         previous.cues?.panel?.endMs === panel?.endMs && previous.cues?.moveAtMs === moveAtMs &&
         (!cues || Math.floor((previous.cues?.nowMs ?? -1000)/1000) === Math.floor(now/1000)) &&
         Math.floor((previous.live?.thinkMs ?? -1000)/1000) === Math.floor((live?.thinkMs ?? -1000)/1000) &&
-        previous.live?.maia === live?.maia && previous.live?.facts === live?.facts && previous.recap?.white === recap?.white &&
+        JSON.stringify(previous.liveStockfish) === JSON.stringify(stockfish) && previous.live?.maia === live?.maia && previous.live?.facts === live?.facts && previous.recap?.white === recap?.white &&
         previous.live?.scene.instance === live?.scene.instance &&
         previous.live?.scene.frameIndex === live?.scene.frameIndex &&
         Math.ceil((previous.live?.clocks?.whiteMs ?? 0)/1000) === Math.ceil((live?.clocks?.whiteMs ?? 0)/1000) &&
@@ -377,11 +475,12 @@ export class Broadcast {
     return {
       mode: "REAL", ...this.appearance, streamId: this.streamId, sequence: ++this.sequence, selectionEpoch: this.selection.epoch,
       eventName: this.catalogue.eventName, scheduledGames: this.catalogue.games.length, timeZone: this.catalogue.timeZone, game,
-      state, ...this.feed?.released, cues, live, recap, waiting, summary, matchScore, matchRecap: match?.snapshot,
+      state, ...this.feed?.released, liveStockfish: stockfish, cues, live, recap, waiting, summary, matchScore, matchRecap: match?.snapshot,
     };
   }
 
-  private readonly variationScores = new VariationScores();
+  readonly legacy: LegacyStockfish;
+  private readonly variationScores: VariationScores;
 
   tick() {
     const previous = this.current;
@@ -403,26 +502,117 @@ export class Broadcast {
       const feedChanged = this.feed?.tick();
       this.current = this.realSnapshot(now, this.current, feedChanged);
     }
+    // Revoke obsolete grants before reading a new frame or authority.
+    if (this.options.localRunner) this.reconcileLocalNeeds();
     this.applyLocalScores(previous);
     return this.current;
+  }
+
+  private reconcileLocalNeeds() {
+    const sink=this.options.localRunner, s=this.current;
+    if(!sink)return;
+    if(!s || s.mode!=="REAL" || s.selectionEpoch!==this.selection.epoch || s.game?.id!==this.game?.id || this.store.localExecution().owner!=="native"){sink.set({live:"idle"});return;}
+    const needs:LocalNeeds={live:this.localRaw};
+    const g=this.game, p=s.position, rootId=this.feed?.releasedRootId;
+    const root:Authority|undefined=g && p && rootId ? {identity:identity(this.catalogue,g),epoch:s.selectionEpoch,revision:p.revision,
+      root:rootId,eligible:this.feed!.rootAt,delayMs:this.delay,startFen:p.startFen,moves:p.moves,fen:p.actual.fen}:undefined;
+    if(s.state==="underway" && root && s.live && !s.interrupted && typeof this.localRaw!=="string" &&
+        root.revision===this.localRaw.revision && root.identity===this.localRaw.identity) {
+      const scene=s.live.scene;
+      needs.scene={root,scene:scene.rootKey ?? s.live.rootKey,candidates:Object.values(s.analysis??{}).flatMap(a=>
+        (a.candidates??[{moves:a.line}]).slice(0,3).flatMap(c=>c.moves[0]?[c.moves[0]]:[])),
+        frames:(scene.frames??[]).map(({san,fen})=>({san,fen})),index:scene.frameIndex??0};
+      if(scene.frames?.length)needs.scene.scene=scene.instance;
+    }
+    if(s.state==="finished" && root && p?.summary.result && !s.recap?.boardScore && !s.interrupted && this.feed?.status==="verified"){
+      const ply=s.recap?.replay?.ply??root.moves.length;
+      needs.replay={root,scene:"recap-"+root.root,ply,fen:s.recap?.replay?.frame.fen??root.fen};
+    }
+    const prior=s.waiting?.previous?.replay;
+    if(prior && !prior.boardScore && s.state!=="hold" && s.state!=="buffering"){
+      const game=this.catalogue.games.find(x=>x.id===prior.gameId);
+      if(game){
+        const key=identity(this.catalogue,game), record=this.store.archiveAt(key,this.wallNow(),this.delay);
+        const position=record?.position;
+        if(record && position?.summary.result)needs.replay={archive:true,scene:"archive-"+record.id,ply:prior.ply,fen:prior.frame.fen,
+          root:{identity:key,epoch:s.selectionEpoch,revision:position.revision,root:record.id,eligible:record.eligible,delayMs:this.delay,
+            startFen:position.startFen,moves:position.moves,fen:position.actual.fen}};
+      }
+    }
+    sink.set(needs);
+  }
+
+  private releasedScenes(s: BroadcastSnapshot) {
+    const shadow = this.options.shadow;
+    if (!shadow || !this.store.shadowEnabled() || s.mode !== "REAL" || s.interrupted || this.live?.state.held ||
+        s.state === "hold" || s.state === "buffering") return [];
+    const now = this.wallNow();
+    return (this.options.localRunner?.readPermits?.() ?? []).flatMap(q => {
+      if (!shadow.matchesScene(q.scope, q.purpose === "replay") ||
+          (q.archive ? !s.waiting?.previous?.replay : this.feed?.status !== "verified" || this.feed.releasedRootId !== q.root))
+        return [];
+      const item = this.store.retainedScene(q, now);
+      return item ? [item] : [];
+    });
+  }
+
+  private nativeVariation(snapshot: RealProgramme, results: SceneProjection[]): LocalAnalysis | undefined {
+    const scene = snapshot.live?.scene;
+    if (!scene || !snapshot.position || !results.some(item => item.purpose !== "replay")) return;
+    const candidates: Record<string, LocalScore> = {};
+    if (results.some(item => item.purpose === "candidate")) {
+      for (const move of new Chess(snapshot.position.actual.fen).moves({verbose: true})) {
+        const match = results.find(item => item.purpose === "candidate" && item.move === move.lan);
+        if (match) candidates[move.san] = nativeScore(match);
+      }
+    }
+    const variation = scene.frames?.map((_, index) => {
+      const match = results.find(item => item.purpose === "variation" && item.frame === index);
+      return match ? nativeScore(match) : null;
+    });
+    return {candidates, variation};
   }
 
   private applyLocalScores(previous?: BroadcastSnapshot) {
     const snapshot = this.current;
     const scene = snapshot.mode === "REAL" ? snapshot.live?.scene : snapshot.scene;
-    const localAnalysis = this.variationScores.live(snapshot, this.stockfish, this.live?.state.profile.maxPlies ?? 8);
+    const legacyOwner = this.store.localExecution().owner === "legacy";
+    if (!legacyOwner) this.variationScores.stop();
+    const native = this.options.publishLocalAuxiliary && this.options.shadow?.projectionReady && snapshot.mode === "REAL" ? this.releasedScenes(snapshot) : [];
+    const localAnalysis = legacyOwner ? this.variationScores.live(snapshot, this.stockfish, this.live?.state.profile.maxPlies ?? 8)
+      : snapshot.mode === "REAL" ? this.nativeVariation(snapshot, native) : undefined;
     const existing = snapshot.mode === "DEMO" ? snapshot.localAnalysis : snapshot.live?.localAnalysis;
     const evaluation = localAnalysis?.variation?.[scene?.frameIndex ?? 0]?.score;
+    let next = snapshot;
     if (scene && (scene.evaluation !== evaluation || JSON.stringify(existing) !== JSON.stringify(localAnalysis))) {
       const scored = { ...scene, evaluation };
-      const sequence = previous === snapshot ? ++this.sequence : snapshot.sequence;
-      this.current = snapshot.mode === "DEMO" ? { ...snapshot, sequence, scene: scored, localAnalysis } :
-        { ...snapshot, sequence, live: { ...snapshot.live!, scene: scored, localAnalysis } };
+      next = snapshot.mode === "DEMO" ? { ...snapshot, scene: scored, localAnalysis } :
+        { ...snapshot, live: { ...snapshot.live!, scene: scored, localAnalysis } };
     }
+
+    if (next.mode === "REAL") {
+      const replay = next.waiting?.previous?.replay;
+      const target = next.recap ?? replay;
+      const isArchive = !next.recap;
+      const ply = next.recap ? next.recap.replay?.ply ?? next.position?.moves.length : replay?.ply;
+      if (target) {
+        const result = !target.boardScore && native.find(item =>
+          item.purpose === "replay" && item.archive === isArchive && item.frame === ply);
+        const nativeBoardScore = result ? nativeScore(result) : undefined;
+        if (JSON.stringify(target.nativeBoardScore) !== JSON.stringify(nativeBoardScore)) {
+          if (next.recap) next = { ...next, recap: { ...next.recap, nativeBoardScore } };
+          else if (replay) next = { ...next, waiting: { ...next.waiting!, previous: {
+            ...next.waiting!.previous!, replay: { ...replay, nativeBoardScore },
+          } } };
+        }
+      }
+    }
+    if (next !== snapshot) this.current = { ...next, sequence: previous === snapshot ? ++this.sequence : snapshot.sequence };
   }
 
   operator(): BroadcastOperator {
     const controls: SelectionControls = {
+      ...(this.options.shadow && {analysisShadow:this.shadowReport()}),
       stockfish: this.stockfish, catalogue: this.catalogue, selectionEpoch: this.selection.epoch,
       authorityStatus: this.feed?.status ?? (this.game ? "pending-binding" : "idle"),
       ...(this.feed && { feedHealth: { delayMs: this.feed.delay, lastRead: this.feed.lastRead, ...this.feed.sources } }),
@@ -448,6 +638,77 @@ export class Broadcast {
     this.selection = this.store.loadSelection();
     this.activate();
     this.publish();
+    return false;
+  }
+
+  shadowReport(): ShadowReport {
+    const source=this.options.shadow?.source, root=this.feed?.releasedRootId;
+    const saved=source && root && this.current?.mode==="REAL" && this.current.state==="underway" &&
+      !this.live?.state.held && this.feed?.status==="verified" && !this.feed.released.interrupted
+      ? this.store.retainedDeep(this.selection.epoch,root,this.wallNow(),source) : undefined;
+    const s=this.current,shadow=this.options.shadow;
+    const scenes=this.releasedScenes(s).map(p=>({purpose:p.purpose,frame:p.frame,move:p.move,depth:p.row.depth,score:p.row.whiteScore,
+      positionKey:p.binding.positionKey,profile:p.profile,search:p.search,firstReceipt:p.firstReceipt,eligibleAt:p.eligibleAt}));
+    const alternatives=shadow && this.store.shadowEnabled() && s?.mode==="REAL" && s.state==="underway" && !s.interrupted &&
+      !this.live?.state.held && this.feed?.status==="verified" && !this.feed.released.interrupted
+      ? (this.options.localRunner?.alternativesPermits?.()??[]).flatMap(q=>{
+        if(this.feed?.releasedRootId!==q.root)return [];
+        const item=this.store.retainedAlternatives(q,this.wallNow());return item?[item]:[];
+      })[0]:undefined;
+    return {...(alternatives && {releasedAlternatives:{rows:alternatives.set.rows,iterationCompletion:alternatives.set.iterationCompletion,
+      profile:alternatives.profile,search:alternatives.search,positionKey:alternatives.binding.positionKey,
+      firstReceipt:alternatives.firstReceipt,eligibleAt:alternatives.eligibleAt}}),
+      ...(scenes.length>0 && {releasedLocalScores:scenes}),...(saved && {releasedSample:{depth:saved.row.depth,score:saved.row.whiteScore,
+      firstReceipt:saved.firstReceipt,eligibleAt:saved.eligibleAt,search:saved.search,positionKey:saved.binding.positionKey}}),
+      version:1,configured:!!this.options.shadow,enabled:this.store.shadowEnabled(),revision:this.store.shadowRevision(),
+      centralRetention:shadow?.retention,liveProviderPolicy:this.liveProvider.policy,
+      liveProvider:s.mode === "REAL" ? s.liveStockfish?.provider : undefined,
+      ...(this.options.operatorLiveProviderControl && {liveProviderRevision: this.store.livePolicy()?.revision ?? 0}),
+      publication:this.liveProvider.policy === "shadow" ? "shadow" : "native-live",localRecording:this.options.shadow?.localStatus,localExecutionOwner:this.store.localExecution().owner,deep:this.options.shadow?.status ?? {state:"disabled"}};
+  }
+  setLivePolicy(id: string, epoch: number, value: unknown, revision?: number) {
+    if (!this.options.operatorLiveProviderControl || !this.options.shadow) throw new CommandError(409, "Live analysis control is disabled");
+    let policy: LiveProviderPolicy;
+    try {
+      if (typeof value !== "string") throw Error();
+      policy = liveProviderPolicy(value);
+    } catch { throw new CommandError(400, "Invalid live provider policy"); }
+    const request = JSON.stringify({command:"set-live-provider",value,revision});
+    const prior = this.store.directionCommand(id);
+    if (prior?.epoch === epoch && prior.request === request) return true;
+    if (this.store.getCommand(id) || epoch !== this.selection.epoch) throw new CommandError(409, "Command or selection changed");
+    this.store.withTransaction(() => {
+      if (revision === undefined || revision !== (this.store.livePolicy()?.revision ?? 0))
+        throw new CommandError(409, "Live provider policy changed. Refresh and try again.");
+      this.store.queueControl(id, epoch, request, this.wallNow(), null);
+      this.store.saveLivePolicy(policy, revision + 1);
+      this.store.finishControl(id, "applied");
+    });
+    this.liveProvider.policy = policy;
+    this.liveProvider.choose(undefined, this.wallNow(), []);
+    this.tick();
+    this.publish();
+    return false;
+  }
+
+  setShadow(id: string, epoch: number, enabled: unknown, revision?: number) {
+    if (!this.options.shadow) throw new CommandError(409, "No shadow worker configured");
+    if (typeof enabled !== "boolean") throw new CommandError(400, "Shadow state must be boolean");
+    const request = JSON.stringify({command:"set-analysis-shadow",value:enabled,revision});
+    const prior = this.store.directionCommand(id);
+    if (prior?.epoch === epoch && prior.request === request) return true;
+    if (this.store.getCommand(id) || epoch !== this.selection.epoch) throw new CommandError(409, "Command or selection changed");
+    this.store.withTransaction(()=>{
+      if (revision !== this.store.shadowRevision()) throw new CommandError(409,"Analysis settings changed. Refresh and try again.");
+      this.store.queueControl(id,epoch,request,this.wallNow(),null);
+      this.store.saveShadowEnabled(enabled);
+      this.store.finishControl(id,"applied");
+    });
+    this.options.shadow.enable(enabled);
+    if (!enabled && (this.options.publishLocalAuxiliary || this.liveProvider.policy !== "shadow")) {
+      this.tick();
+      this.publish();
+    }
     return false;
   }
 

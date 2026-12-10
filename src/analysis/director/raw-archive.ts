@@ -1,0 +1,203 @@
+import type { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
+import { lstatSync, statSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
+import { counter, digest, integer } from "../contracts.js";
+import { archivePageMaxBytes, readArchive, syncDirectory, writeArchive } from "./archive-page-file.js";
+import { withStoppedArchive } from "./archive-lock.js";
+
+const format = "stockfish-central-raw-v1";
+const day = 86_400_000;
+const pageSize = 128;
+const suffix = ".central-raw.json";
+type Key = [worker: string, journal: string, sequence: string];
+type Observation = { key: Key; firstReceipt: number; fingerprint: string; payload: string };
+type Page = { format: typeof format; deployment: string; cutoffUtcMs: number; entries: Observation[] };
+const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const select = "SELECT worker,journal,seq,receipt,fingerprint,payload FROM observations";
+const compareKeys = (a: Key, b: Key) => Buffer.compare(Buffer.from(a[0]), Buffer.from(b[0])) ||
+  Buffer.compare(Buffer.from(a[1]), Buffer.from(b[1])) || Buffer.compare(Buffer.from(a[2]), Buffer.from(b[2]));
+
+function parseKey(value: unknown): Key {
+  if (!Array.isArray(value) || value.length !== 3 || value.some(v => typeof v !== "string" || !v.length))
+    throw Error("Invalid observation cursor");
+  counter(value[2]);
+  return value as Key;
+}
+
+function cutoff(days: number, now: number) {
+  integer(days, 1, 3650, "raw retention days");
+  return integer(now, 0, Number.MAX_SAFE_INTEGER, "archive clock") - days * day;
+}
+
+function rawInfoEvent(payload: string): Record<string, unknown> | undefined {
+  const event = JSON.parse(payload) as Record<string, unknown>;
+  // Terminal bestmove/ponder lines and other lifecycle evidence stay inline.
+  return event?.kind === "line" && typeof event.raw === "string" && event.raw.startsWith("info ")
+    ? event : undefined;
+}
+
+// Bounded keyset sweep over the existing primary key. It may return a continuation
+// without exporting a file when the scanned rows were recent or meaningful-only.
+export function exportCentralRaw(path: string, deployment: string, directory: string, days = 30,
+                                 after?: string, now = Date.now()) {
+  return withStoppedArchive(path, deployment, db => exportCentralRawPage(db, deployment, directory, days, after, now));
+}
+
+function exportCentralRawPage(db: DatabaseSync, deployment: string, directory: string, days: number,
+                              after: string | undefined, now: number) {
+  if (!isAbsolute(directory) || !lstatSync(directory).isDirectory()) throw Error("Use an existing absolute archive directory");
+  const cutoffUtcMs = cutoff(days, now);
+  const cursor = after === undefined ? ["", "", ""] : parseKey(JSON.parse(after));
+  const rows = db.prepare(`${select} WHERE (worker,journal,seq)>(?,?,?)
+    ORDER BY worker,journal,seq LIMIT ?`).iterate(...cursor, pageSize);
+  const page: Page = { format, deployment, cutoffUtcMs, entries: [] };
+  let next: Key | undefined;
+  let scanned = 0;
+  let truncated = false;
+  let size = Buffer.byteLength(JSON.stringify(page));
+  for (const row of rows) {
+    const key = parseKey([row.worker, row.journal, row.seq]);
+    const firstReceipt = integer(Number(row.receipt), 0, Number.MAX_SAFE_INTEGER, "first receipt");
+    const payload = String(row.payload);
+    if (firstReceipt <= cutoffUtcMs && rawInfoEvent(payload)) {
+      const entry = { key, firstReceipt, fingerprint: String(row.fingerprint), payload };
+      const entrySize = Buffer.byteLength(JSON.stringify(entry)) + (page.entries.length ? 1 : 0);
+      if (size + entrySize > archivePageMaxBytes) {
+        if (!page.entries.length) throw Error("Raw observation exceeds archive page size");
+        truncated = true;
+        break;
+      }
+      page.entries.push(entry);
+      size += entrySize;
+    }
+    scanned++;
+    next = key;
+  }
+  const continuation = (truncated || scanned === pageSize) ? JSON.stringify(next) : undefined;
+  if (!page.entries.length) return { exported: false as const, scanned, continuation };
+  const bytes = Buffer.from(JSON.stringify(page)), hash = sha256(bytes);
+  const archivePath = join(directory, hash + suffix);
+  writeArchive(archivePath, bytes);
+  return { exported: true as const, archivePath, sha256: hash, count: page.entries.length, scanned, continuation };
+}
+
+function readPage(archivePath: string, deployment: string, durable = false) {
+  const bytes = readArchive(archivePath, durable), hash = sha256(bytes);
+  if (basename(archivePath) !== hash + suffix) throw Error("Archive digest does not match its filename");
+  const page = JSON.parse(bytes.toString("utf8")) as Page;
+  if (page?.format !== format || page.deployment !== deployment || !Array.isArray(page.entries) ||
+      !page.entries.length || page.entries.length > pageSize)
+    throw Error("Invalid central raw archive manifest");
+  return { page, hash };
+}
+
+function normalizedPayload(entry: Observation, receiptId: number) {
+  const event = rawInfoEvent(entry.payload);
+  if (!event || digest([event]) !== entry.fingerprint) throw Error("Archive observation fingerprint mismatch");
+  delete event.raw;
+  event.centralRawArchive = receiptId;
+  return JSON.stringify(event);
+}
+
+function hasInventory(db: DatabaseSync) {
+  return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='central_raw_archives' AND type='table'").get();
+}
+
+export function retireCentralRaw(path: string, deployment: string, archivePath: string, days = 30, now = Date.now()) {
+  return withStoppedArchive(path, deployment, db => retireCentralRawPage(db, deployment, archivePath, days, now));
+}
+
+function retireCentralRawPage(db: DatabaseSync, deployment: string, archivePath: string, days: number, now: number) {
+  const { page, hash } = readPage(archivePath, deployment, true);
+  integer(page.cutoffUtcMs, 0, cutoff(days, now), "archive cutoff");
+  syncDirectory(archivePath);
+  db.exec("PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS central_raw_archives (
+      id INTEGER PRIMARY KEY, sha256 TEXT NOT NULL UNIQUE, archive_path TEXT NOT NULL,
+      cutoff INTEGER NOT NULL, retired INTEGER NOT NULL, entries INTEGER NOT NULL)`);
+    const old = db.prepare("SELECT id FROM central_raw_archives WHERE sha256=?").get(hash);
+    if (old) {
+      db.exec("COMMIT");
+      return { duplicate: true, sha256: hash, count: page.entries.length };
+    }
+    const { lastInsertRowid } = db.prepare(`INSERT INTO central_raw_archives(sha256,archive_path,cutoff,retired,entries)
+      VALUES(?,?,?,?,?)`).run(hash, archivePath, page.cutoffUtcMs, now, page.entries.length);
+    const find = db.prepare(`${select} WHERE worker=? AND journal=? AND seq=?`);
+    const update = db.prepare("UPDATE observations SET payload=? WHERE worker=? AND journal=? AND seq=?");
+    let previous: Key | undefined;
+    for (const entry of page.entries) {
+      const key = parseKey(entry.key);
+      if (previous && compareKeys(previous, key) >= 0) throw Error("Archive identities are not in scan order");
+      previous = key;
+      integer(entry.firstReceipt, 0, page.cutoffUtcMs, "first receipt");
+      const row = find.get(...key);
+      if (!row || row.receipt !== entry.firstReceipt || row.fingerprint !== entry.fingerprint || row.payload !== entry.payload)
+        throw Error("Archive evidence mismatch");
+      update.run(normalizedPayload(entry, Number(lastInsertRowid)), ...key);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    try { db.exec("ROLLBACK"); } catch { /* SQLite may already have rolled back. */ }
+    throw error;
+  }
+  return { duplicate: false, sha256: hash, count: page.entries.length };
+}
+
+export function centralRawInventory(path: string, deployment: string, after = 0) {
+  integer(after, 0, Number.MAX_SAFE_INTEGER, "inventory cursor");
+  return withStoppedArchive(path, deployment, db => {
+    if (!hasInventory(db))
+      return { receipts: [] };
+    const receipts = db.prepare(`SELECT id,sha256,archive_path AS archivePath,cutoff AS cutoffUtcMs,retired AS retiredUtcMs,entries
+      FROM central_raw_archives WHERE id>? ORDER BY id LIMIT ?`).all(after, pageSize);
+    return { receipts, continuation: receipts.length === pageSize ? receipts.at(-1)!.id : undefined };
+  });
+}
+
+// Verify one retired receipt at its recorded path, or audit a backup copy
+// against the same receipt without changing either the receipt or its observations.
+export function verifyCentralRaw(path: string, deployment: string, id: number, copy?: string) {
+  integer(id, 1, Number.MAX_SAFE_INTEGER, "archive receipt ID");
+  return withStoppedArchive(path, deployment, db => {
+    const receipt = hasInventory(db) &&
+      db.prepare("SELECT sha256,archive_path,cutoff,entries FROM central_raw_archives WHERE id=?").get(id);
+    if (!receipt) throw Error("Unknown central raw archive receipt");
+    const { page, hash } = readPage(copy ?? String(receipt.archive_path), deployment);
+    if (hash !== receipt.sha256 || page.cutoffUtcMs !== receipt.cutoff || page.entries.length !== receipt.entries)
+      throw Error("Archive receipt evidence mismatch");
+    const find = db.prepare(`${select} WHERE worker=? AND journal=? AND seq=?`);
+    for (const entry of page.entries) {
+      const row = find.get(...parseKey(entry.key));
+      if (!row || row.receipt !== entry.firstReceipt || row.fingerprint !== entry.fingerprint ||
+          row.payload !== normalizedPayload(entry, id)) throw Error("Retired observation evidence mismatch");
+    }
+    return { id, sha256: hash, count: page.entries.length };
+  });
+}
+
+export function compactCentralArchive(path: string, deployment: string) {
+  return withStoppedArchive(path, deployment, db => {
+    const checkpoint = () => {
+      if (db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy !== 0) throw Error("Archive has active SQLite readers");
+    };
+    checkpoint();
+    db.exec("VACUUM");
+    checkpoint();
+    return { mainBytes: statSync(path).size };
+  });
+}
+
+
+// Persist the scan position so frequent restarts cannot starve later workers.
+// Advancing only after durable retirement makes a crash replay-safe.
+export function retireCentralRawCycle(db: DatabaseSync, deployment: string, directory: string, days: number, now: number) {
+  db.exec("CREATE TABLE IF NOT EXISTS central_raw_sweep(singleton INTEGER PRIMARY KEY CHECK(singleton=1), cursor TEXT)");
+  const cursor = db.prepare("SELECT cursor FROM central_raw_sweep WHERE singleton=1").get()?.cursor;
+  const dayStart = Math.floor(now / day) * day;
+  const page = exportCentralRawPage(db, deployment, directory, days, typeof cursor === "string" ? cursor : undefined, dayStart);
+  const retired = page.exported ? retireCentralRawPage(db, deployment, page.archivePath, days, now) : undefined;
+  db.prepare("INSERT OR REPLACE INTO central_raw_sweep VALUES(1,?)").run(page.continuation ?? null);
+  return retired && !retired.duplicate ? retired.count : 0;
+}

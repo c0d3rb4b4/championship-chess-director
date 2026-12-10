@@ -1,3 +1,4 @@
+import { presentedStockfish } from "../shared/live-stockfish.js";
 import { maiaLive } from "./predictions.js";
 import { isPortrait } from "./orientation.js";
 import type { ClockReading, EngineView, LivePanel, ProgrammeSnapshot, RealProgramme } from "../shared/types.js";
@@ -13,10 +14,10 @@ export function liveView(s: RealProgramme): BoardProgramme {
   const game = s.game!, p = s.position!, live = s.live!;
   const engines: EngineView[] = [];
   for (const id of ["sesse", "leela"] as const) {
-    const a = s.analysis?.[id];
+    const a = id === "sesse" ? presentedStockfish(s) : s.analysis?.leela;
     if (!a) continue;
     engines.push({ id, name: id === "sesse" ? "Stockfish" : "Leela", source: id === "sesse" ? a.stockfishSource ?? "Sesse" : "LCZero",
-      score: a.whiteScore ?? "", scoreLabel: "White evaluation", status: a.stockfishSource || a.progress?.ready ? "Ready" : "Provisional",
+      score: a.whiteScore ?? "", scoreLabel: "White evaluation", status: id === "sesse" && s.liveStockfish?.native ? "Cached" : a.stockfishSource || a.progress?.ready ? "Ready" : "Provisional",
       depth: a.depth, pawns: a.pawns, wdl: a.wdl, leelaOneMillionWdl: a.leelaOneMillionWdl, candidates: a.candidates ?? (a.line.length ? [{ moves: a.line, depth: a.depth }] : []),
       work: a.work, workCandidate: id === "leela" ? a.line[0] : undefined, workUnit: id === "sesse" ? "nodes" : "visits", workDelta: a.progress?.delta, visitShares: a.visitShares });
   }

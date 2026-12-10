@@ -1,5 +1,5 @@
 import type { MaiaPrediction, MaiaRecap } from "./maia.js";
-import type { LocalAnalysis, StockfishSettings } from "./local-stockfish.js";
+import type { LocalAnalysis, LocalScore, StockfishSettings } from "./local-stockfish.js";
 import type { MusicTuning, MusicVisualization, ProgrammeTheme, PulsePalette, PulsePhaseAnchor } from "./themes.js";
 
 export interface ProgrammeAppearance {
@@ -40,7 +40,7 @@ export interface EngineView {
   id: EngineId;
   source: string;
   name: string;
-  status: "Provisional" | "Ready" | "Updating for this position";
+  status: "Cached" | "Provisional" | "Ready" | "Updating for this position";
   score: string;
   scoreLabel: string;
   pawns?: number;
@@ -157,7 +157,7 @@ export interface OnlyMove {
 export type TablebaseOutcome = "white" | "draw" | "black";
 
 export interface LiveAnalysis {
-  stockfishSource?: "Lichess cloud" | "Local Stockfish";
+  stockfishSource?: "Lichess cloud" | "Local Stockfish" | "Native deep" | "Native queue";
   tablebase?: TablebaseOutcome;
   onlyMove?: OnlyMove;
   leelaOneMillionWdl?: [number, number, number];
@@ -236,6 +236,7 @@ export interface RecapSample {
 
 export interface ReplayFrame {
   boardScore?: string;
+  nativeBoardScore?: LocalScore;
   gameId: string;
   ply: number;
   frame: BoardFrame;
@@ -244,6 +245,7 @@ export interface ReplayFrame {
 
 export interface FinishedRecap {
   boardScore?: string;
+  nativeBoardScore?: LocalScore;
   panelWindow?: PanelWindow;
   page: RecapPage;
   white: RecapSide;
@@ -325,6 +327,7 @@ export interface RealProgramme extends ProgrammeAppearance {
   position?: ReleasedPosition;
   interrupted?: boolean;
   analysis?: Partial<Record<EngineId, LiveAnalysis>>;
+  liveStockfish?: import("./live-stockfish.js").LiveStockfish | null;
   live?: LiveDirection;
   recap?: FinishedRecap;
   waiting?: WaitingProgramme;
@@ -334,6 +337,7 @@ export interface RealProgramme extends ProgrammeAppearance {
 export type BroadcastSnapshot = RealProgramme | (ProgrammeSnapshot & ProgrammeAppearance & { selectionEpoch?: number; streamId?: string });
 
 export interface SelectionControls {
+  analysisShadow?: import("./analysis-shadow.js").ShadowReport;
   stockfish?: StockfishSettings;
   selectionEpoch: number;
   catalogue: Catalogue;

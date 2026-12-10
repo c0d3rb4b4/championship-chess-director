@@ -1,3 +1,4 @@
+import { bindShadow, showShadow, shadowPanel } from "./analysis-shadow.js";
 import { maiaComparison, syncBoardPredictions } from "./predictions.js";
 import { createClientId } from "./client-id.js";
 import { isPortrait } from "./orientation.js";
@@ -89,7 +90,7 @@ function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, pair
   const localCell = (san: string) => {
     if (!local) return "";
     const value = local[san];
-    return `<td class="local-score" title="Local Stockfish · White evaluation${value ? " · depth " + value.depth : ""}">${e(value?.score ?? "…")}</td>`;
+    return `<td class="local-score" title="Local Stockfish · White evaluation${value?.source ? " · cached" : ""}${value ? " · depth " + value.depth : ""}">${e(value?.score ?? "…")}</td>`;
   };
   const portrait = isPortrait();
   const evaluation = engine.id === "leela" && leelaEvaluation(engine.leelaOneMillionWdl, engine.wdl);
@@ -101,7 +102,7 @@ function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, pair
       ? `<div class="pawn-score"><div><span>White eval</span><strong>${e(engine.score)}</strong></div></div>` : "";
   if (portrait) {
     const name = engine.id === "leela" ? "Leela" : "Stockfish";
-    const status = engine.id === "sesse" && engine.source !== "Sesse" && s.real ? engine.source : engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status;
+    const status = engine.id === "sesse" && engine.source !== "Sesse" && s.real ? engine.status === "Cached" ? engine.source + " · Cached" : engine.source : engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status;
     const rows = engine.candidates.slice(0, 2).map((line, i) => {
       const score = line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "Pending";
       const continuation = !paired && (detail || i === 0) ? line.moves.slice(1, detail ? 5 : 3).join(" ") : "";
@@ -179,8 +180,8 @@ function spotlightContents(s: BoardProgramme): string {
   const frames = s.scene.frames!;
   const engine = s.engines.find(engine => engine.id === s.scene.source);
   const portrait = isPortrait();
-  const depth = s.localAnalysis?.variation?.[index]?.depth;
-  const source = "Local Stockfish" + (depth ? ` · d${depth}` : "");
+  const evaluation = s.localAnalysis?.variation?.[index];
+  const source = "Local Stockfish" + (evaluation?.source ? " · cached" : "") + (evaluation ? ` · d${evaluation.depth}` : "");
   const windowStart = portrait ? Math.max(0, Math.min(index - 2, frames.length - 4)) : 0;
   return `<section class="analysis-region"><h2>${portrait ? "Hypothetical line" : "ANALYSIS LINE NOT PLAYED"}</h2>
         <div class="analysis-board" data-frame="${index}">${board(frames[index], "analysis")}</div></section>
@@ -391,6 +392,7 @@ function operatorShell(): void {
             <button id="clear-selection" disabled hidden>Clear selection</button>
           </div>
         </section>
+        ${shadowPanel}
         ${programmeThemeControls()}
         <section><h2>On programme</h2>
           <dl class="data-rows">
@@ -449,6 +451,8 @@ function operatorShell(): void {
     } catch (error) { setCommandStatus(error instanceof Error ? error.message : "Settings update failed"); }
     finally { await operatorDetails(); pending = false; renderSelector(); }
   });
+  bindShadow(app, () => connected && controls?.analysisShadow && controls.selectionEpoch === latest?.selectionEpoch ?
+    {report:controls.analysisShadow,epoch:controls.selectionEpoch} : undefined, operatorDetails, setCommandStatus);
   bindDirection(app, () => latest?.mode === "REAL" ? latest : undefined, () => controls, setCommandStatus, operatorDetails);
   const showAudioStatus = (status: AudioInputStatus) => updateProgrammeAudio(app, status, {
     share: input.supports("share"), input: input.supports("input"),
@@ -545,6 +549,7 @@ function renderSelector(): void {
     latest.selectionEpoch === controls.selectionEpoch);
   updateDirection(app, controls, latest?.mode === "REAL" ? latest : undefined, ready);
   app.querySelector<HTMLButtonElement>("#local-engine button")!.disabled = !ready;
+  showShadow(app, controls?.analysisShadow, ready);
   select.disabled = !controls;
   const take = app.querySelector<HTMLButtonElement>("#take-game")!;
   take.disabled = !ready || !choice;
@@ -613,7 +618,10 @@ function showDetails(details: BroadcastOperator): void {
   const health = details.feedHealth;
   setText("#programme-delay", health ? `${health.delayMs / 1000} s` : "—");
   setText("#latest-read", health?.lastRead ? new Date(health.lastRead).toLocaleTimeString() : "—");
-  setText("#sesse-health", health?.sesse ?? "—");
+  const selectedProvider = details.programme.mode === "REAL" ? details.programme.liveStockfish : undefined;
+  setText("#sesse-health", selectedProvider === undefined ? health?.sesse ?? "—" :
+    selectedProvider?.native ? `${selectedProvider.analysis.stockfishSource} · Cached depth ${selectedProvider.native.depth}` :
+    selectedProvider?.analysis.stockfishSource ?? (selectedProvider ? "Sesse" : "Pending"));
   setText("#leela-health", health?.leela ?? "—");
   setText("#authority-status", authorityLabels[details.authorityStatus]);
   const diagnostic = app.querySelector<HTMLElement>("#binding-diagnostic")!;
@@ -837,7 +845,7 @@ function accept(s: BroadcastSnapshot): void {
     const showsCountdown = waiting && (waiting.remainingSeconds ?? 0) > 0;
     const key = JSON.stringify([s.selectionEpoch, s.state, s.eventName, s.timeZone, s.game, s.position, s.analysis,
       s.interrupted, s.summary, s.recap, waiting?.previous, showsCountdown],
-      (field, value) => field === "boardScore" ? undefined : value);
+      (field, value) => field === "boardScore" || field === "nativeBoardScore" ? undefined : value);
     if (key !== renderKey) {
       renderKey = key;
       app.innerHTML = realProgramme(s, connected);
@@ -863,10 +871,12 @@ function accept(s: BroadcastSnapshot): void {
       const archive = waiting?.previous?.replay;
       const score = s.recap?.boardScore ?? archive?.boardScore;
       const oldScore = previous.recap?.boardScore ?? previous.waiting?.previous?.replay?.boardScore;
+      const native = s.recap?.nativeBoardScore ?? archive?.nativeBoardScore;
+      const oldNative = previous.recap?.nativeBoardScore ?? previous.waiting?.previous?.replay?.nativeBoardScore;
       const frame = s.recap?.replay?.frame ?? archive?.frame ?? s.position?.actual;
       const bar = app.querySelector(".board-evaluation");
-      if (bar && frame && score !== oldScore)
-        bar.outerHTML = archivedEvaluation(frame, score, !!(s.recap?.replay || archive));
+      if (bar && frame && (score !== oldScore || JSON.stringify(native) !== JSON.stringify(oldNative)))
+        bar.outerHTML = archivedEvaluation(frame, score, !!(s.recap?.replay || archive), native);
     }
   }
   if (!operator) {
@@ -917,7 +927,7 @@ async function resnapshot(): Promise<void> {
 }
 if (operator) {
   operatorShell();
-  setInterval(() => { if (connected && latest?.mode === "REAL") void operatorDetails(); }, 3000);
+  setInterval(() => { if (connected && (latest?.mode === "REAL" || controls?.analysisShadow?.configured)) void operatorDetails(); }, 3000);
 }
 resizeProgramme();
 addEventListener("resize", resizeProgramme);

@@ -67,7 +67,7 @@ The review used director `main` at [`de272f3274ddf97c08a137fbbc845c9975b942fe`](
 | [`src/server/providers/stockfish-backup.ts`](../src/server/providers/stockfish-backup.ts) | Sesse first; Lichess cloud lookup; finite local WASM fallback. | Keep this existing preference as a selectable policy. Replace hidden local spawning with the common resource scheduler when the cluster is enabled. |
 | [`scripts/variation-scores.cjs`](../scripts/variation-scores.cjs) | WASM engine, finite `go depth ... movetime ...`, sends a result on `bestmove`. | Do not mistake this for a streaming native worker. Add the native UCI actor; retain a budgeted compatibility fallback only. |
 | [`src/server/variation-scores.ts`](../src/server/variation-scores.ts) | Quick pass then deeper finite searches for candidate child positions and frozen variation frames. | Replace engine spawning with demands to the one local priority runner. Supply full history, not just FEN. |
-| [`src/server/match-recap.ts`](../src/server/match-recap.ts), [`archive-analysis.ts`](../src/server/archive-analysis.ts) | Recap/replay scoring and external historical analysis. | Use the same local priority runner, retain published analysis provenance and avoid live deep-search preemption. |
+| [`src/server/match-recap.ts`](../src/server/match-recap.ts), [`archive-analysis.ts`](../src/server/archive-analysis.ts) | Replay reads a stored score for the matching game, ply and FEN; the archive fetches historical data. Neither path currently spawns an engine. | Retain published evidence and use a local runner demand for missing replay-frame scores without preempting the deep search. |
 | [`src/shared/local-stockfish.ts`](../src/shared/local-stockfish.ts) | Settings are only `{depth, seconds}`, with enforced finite ranges. | Retain finite settings for explicit batch/legacy work; add automatic queue scheduling, versioned cluster configuration and a discriminated search-limit type. |
 | [`src/shared/types.ts`](../src/shared/types.ts) | `EngineId` is `sesse | leela`; fallback source is a narrow string union. | Introduce explicit provider/run provenance. Do not silently call local observations Sesse data. |
 | [`src/server/store.ts`](../src/server/store.ts) | Synchronous SQLite-backed authority/projection journal and saved settings; several queries name `sesse`/`leela`. | Add an explicit schema migration and projection deduplication. Keep raw analysis volume out of these synchronous queries. |
@@ -265,7 +265,7 @@ Pausing a process at operating-system level would stop the only engine from doin
 
 ### 6.6 Existing work and end-of-game policy
 
-Replace engine spawning in the WASM fallback, `VariationScores` and match replay scorer with demands to this scheduler when local execution ownership transfers to `native`. Stop admitting legacy searches, drain/reap their engines, persist the ownership transition, then reconcile the same current presentation needs into the native queue. A failed transfer leaves one explicit owner or `none`, never both. During `.90`-only shadow commissioning, `legacy` ownership preserves the original finite implementation. A native-worker failure must not quietly start an unbudgeted replacement WASM process. Any configured emergency fallback must first release the native allocation and transfer ownership inside the same host budget.
+Replace engine spawning in the WASM fallback and `VariationScores` with demands to this scheduler when local execution ownership transfers to `native`. For a missing replay score, add a demand for the released frame’s full history at the shared programme owner. Preserve the existing immediate archive lookup. Stop admitting legacy searches, drain/reap their engines, persist the ownership transition, then reconcile the same current presentation needs into the native queue. A failed transfer leaves one explicit owner or `none`, never both. During `.90`-only shadow commissioning, `legacy` ownership preserves the original finite implementation. A native-worker failure must not quietly start an unbudgeted replacement WASM process. Any configured emergency fallback must first release the native allocation and transfer ownership inside the same host budget.
 
 An authoritative result stops `.90`'s continuous search and removes the live-alternatives demand on `.78`. The already buffered programme timeline can still release earlier observations. The local runner then prioritises actual recap/replay frames, with optional finite backfill below them. Do not run infinite searches on terminal positions. Selecting a replay frame never redirects `.90` during a live game. A live game without a usable evaluation still advances its board and clocks.
 
@@ -336,9 +336,13 @@ All routes below are **proposed version-one APIs**, require mTLS and return stru
 | `DELETE /v1/leases/{leaseId}` | Release that ownership under a conditional fence. |
 | `PUT /v1/slots/{slotId}/assignment` | Atomically set desired run/paused/idle state, position, options and limit. |
 | `PUT /v1/slots/local/demands` | Atomically replace the versioned `.78` demand set and scheduling policy; the worker selects its active job. |
+| `POST /v1/slots/local/park` | Fenced allocation release after an empty idle demand set and observed child closure. Durably inhibit new demands and release the lease together. |
+| `POST /v1/slots/local/arm` | Explicitly reopen local admission under a current boot and fence after the director has secured native ownership. |
 | `GET /v1/events?journalId=...&after=...` | Ordered SSE from a durable cursor, then live tail. |
 | `GET /v1/history?journalId=...&after=...&limit=...` | Bounded replay pages and available sequence bounds. |
 | `POST /v1/acks` | Acknowledge the highest contiguous durably ingested sequence. |
+
+The local worker advertises `allocationBarrier: 1` for park/arm. Both require the current worker boot, lease guard and expected demand-set revision. A lease DELETE alone can retain a paused process and its hash. It is insufficient evidence to transfer the local resource budget back to legacy. An unclean armed worker boot requires orphan reconciliation before it can certify release.
 
 Do not expose separate unversioned set-position/start operations, shell commands, arbitrary engine paths or network destinations. `capabilities` reports discovered UCI options; reject unsupported settings instead of ignoring them. Major protocol mismatch disables the node with an actionable status. Minor additive fields require explicit compatibility rules; unknown mutation fields are rejected.
 
@@ -516,6 +520,8 @@ Transport delivery is **at least once**. Database insertion is idempotent. At th
 
 Before replay, query the worker's journal ID and available sequence bounds. A normal restart continues the same durable sequence. A reset or supported backup restoration creates a new journal ID; it must not reuse old event identities. If a restored database presents a sequence below an already acknowledged cursor with the same ID, stop reconciliation and require an explicit journal-generation repair. An old journal can be imported as an archive, not silently attached as the current stream.
 
+For a worker-only rollback below the committed receiver cursor, the repair starts a separate, cold journal. The director authorizes provenance against its exact saved cursor and matches the authenticated replacement’s first event before accepting the generation. A repair retains the old cursor and history and records the discontinuity. The repaired local journal refuses finite work until there is an explicit way to reconcile cumulative charges across the missing interval. See [generation repair maintenance](ANALYSIS_JOURNAL_MAINTENANCE.md#repair-a-worker-restored-behind-its-acknowledged-cursor).
+
 SSE includes the journal generation and event sequence in its cursor. Reconnects resume from the **committed** receiver cursor. Deduplicate across bridge/LAN transitions. The worker must not retire unacknowledged records simply because a subscriber read them.
 
 Make replay-to-live delivery gap-free: continuously tail committed journal rows after the last delivered cursor, using commit notifications only to wake the reader. Do not finish a history query and then independently attach a live callback that can miss an intervening commit. A slow client reconnects from its committed cursor rather than requiring an unbounded in-memory buffer.
@@ -531,6 +537,8 @@ Do not assume a transaction spans `analysis.sqlite` and the broadcast database. 
 Projection IDs include source event/set identity and the publication binding. They must distinguish a legitimate rebind under a new authority anchor from a duplicate delivery. Validation happens again at projection time. A projection rejected as superseded is recorded as rejected, not retried forever.
 
 Preserve all meaningful score/PV changes in history, while coalescing ordinary programme projections to roughly two updates per second per source. Root changes and invalidations bypass that display throttle. A slow browser is disconnected/resnapshotted using the existing SSE behavior; it cannot backpressure engine output. Operator charts can downsample from recorded data without deleting it.
+
+If the archive is restored behind a surviving broadcast receipt and its envelope is absent, startup fails closed. Off-air repair may recover the exact envelope from a consistent paired backup, with an explicit incident and approved export digest. Both the backup receipt and the surviving current receipt must agree with the envelope and disposition. This inserts only missing ledger evidence. The startup sweep still owns replay and normal programme eligibility. See [paired evidence repair](ANALYSIS_JOURNAL_MAINTENANCE.md#repair-missing-projection-evidence-from-a-paired-backup).
 
 ### 11.5 Retention, saturation and truthful recording status
 

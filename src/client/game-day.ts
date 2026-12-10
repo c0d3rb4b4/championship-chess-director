@@ -1,4 +1,6 @@
+import { presentedStockfish } from "../shared/live-stockfish.js";
 import { isPortrait } from "./orientation.js";
+import type { LocalScore } from "../shared/local-stockfish.js";
 import type { leelaEvaluation } from "./leela-evaluation.js";
 import type { BoardFrame, RealProgramme, SelectionControls } from "../shared/types.js";
 import { board, escape as e } from "./board.js";
@@ -54,7 +56,7 @@ export function whitePawnShare(pawns: number): number {
   return 50 + Math.max(-5, Math.min(5, pawns)) * 10;
 }
 export function evaluationBar(score: string, pawns: number | undefined, turn: string,
-    scope: "actual position" | "replay position", leela?: ReturnType<typeof leelaEvaluation>): string {
+    scope: "actual position" | "replay position", leela?: ReturnType<typeof leelaEvaluation>, native?: LocalScore): string {
   let share: number | undefined;
   if (pawns !== undefined && Number.isFinite(pawns)) share = whitePawnShare(pawns);
   else if (/^M-?\d+$/.test(score)) {
@@ -64,7 +66,7 @@ export function evaluationBar(score: string, pawns: number | undefined, turn: st
   else if (score === "0–1" || score === "Black wins (TB)") share = 0;
   else if (score === "Draw" || score === "Tablebase draw") share = 50;
   const fallback = share === undefined ? leela : undefined;
-  const source = fallback ? "Leela (LC0)" : "Stockfish";
+  const source = fallback ? "Leela (LC0)" : native ? `Local Stockfish · Cached · depth ${native.depth}` : "Stockfish";
   const metric = fallback?.label ?? "White evaluation";
   const label = fallback?.score ?? (score === "—" ? "Awaiting evaluation" : score);
   const compact = score === "White wins (TB)" ? "TB 1–0" : score === "Black wins (TB)" ? "TB 0–1" : score === "Tablebase draw" ? "Draw" : score;
@@ -72,15 +74,17 @@ export function evaluationBar(score: string, pawns: number | undefined, turn: st
   const fill = fallback?.whitePercent ?? share;
   return `<aside class="board-evaluation" data-label-end="${fill !== undefined && fill >= 50 ? "white" : "black"}" role="img" aria-label="${source} · ${scope} · ${metric}: ${e(label)}">
     ${fill === undefined ? "" : `<i style="height:${fill}%"></i>`}
-    <span class="board-eval-readout" style="--score-length:${boardScore.length}"><span class="board-eval-source">${fallback ? "LC0" : "SF"}</span><b>${e(boardScore)}</b></span></aside>`;
+    <span class="board-eval-readout" style="--score-length:${boardScore.length}"><span class="board-eval-source">${fallback ? "LC0" : native ? "LSF" : "SF"}</span><b>${e(boardScore)}</b></span></aside>`;
 }
-export function archivedEvaluation(frame: BoardFrame, score: string | undefined, replay: boolean) {
+export function archivedEvaluation(frame: BoardFrame, score: string | undefined, replay: boolean, native?: LocalScore) {
+  if (score !== undefined) native = undefined;
+  score ??= native?.score;
   const pawns = score && /^[+−-]?\d+(?:\.\d+)?$/.test(score) ? Number(score.replace("−", "-")) : undefined;
   const label = score?.replace(/^−M(\d+)$/, "M-$1") ?? "—";
-  return evaluationBar(label, pawns, frame.fen.split(" ")[1], replay ? "replay position" : "actual position");
+  return evaluationBar(label, pawns, frame.fen.split(" ")[1], replay ? "replay position" : "actual position", undefined, native);
 }
-export function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean) {
-  return `<div class="board-frame">${board(frame, replay ? "replay" : "actual")}${archivedEvaluation(frame, score, replay)}</div>`;
+export function archivedBoard(frame: BoardFrame, score: string | undefined, replay: boolean, native?: LocalScore) {
+  return `<div class="board-frame">${board(frame, replay ? "replay" : "actual")}${archivedEvaluation(frame, score, replay, native)}</div>`;
 }
 
 export function pawnEstimate(pawns: number, score: string): string {
@@ -103,7 +107,7 @@ function liveGame(s: RealProgramme, connected: boolean) {
   const recap = s.recap;
   const playback = recap?.replay;
   const analysis = (["sesse", "leela"] as const).map(id => {
-    const a = s.analysis?.[id];
+    const a = id === "sesse" ? presentedStockfish(s) : s.analysis?.leela;
     return a ? `<section class="live-engine"><h3>${id === "sesse" ? "Stockfish · " + e(a.stockfishSource ?? "Sesse") : "Leela · LCZero"}</h3>
       <p>Analysis line <b>${e(a.line.slice(0, 5).join(" "))}</b></p>
       ${a.whiteScore && a.pawns !== undefined ? pawnEstimate(a.pawns, a.whiteScore) : a.whiteScore ? `<p>White evaluation <b>${e(a.whiteScore)}</b></p>` : ""}
@@ -117,7 +121,7 @@ function liveGame(s: RealProgramme, connected: boolean) {
       ? (isPortrait() ? "" : '<strong class="replay-tag">REPLAY</strong>')
       : `<strong>${final && recap && recap.page !== "result" ? `Final score · ${e(resultLabel(final))}`
         : final ? "Final result" : "Game in progress"}</strong>`}</header>
-    <div class="live-board-stack">${livePlayer(game, "black", playback ? undefined : position.clocks?.blackMs)}${playback ? archivedBoard(playback.frame, recap?.boardScore, true) : `<div class="final-actual-board">${archivedBoard(position.actual, recap?.boardScore, false)}</div>`}${livePlayer(game, "white", playback ? undefined : position.clocks?.whiteMs)}</div>
+    <div class="live-board-stack">${livePlayer(game, "black", playback ? undefined : position.clocks?.blackMs)}${playback ? archivedBoard(playback.frame, recap?.boardScore, true, recap?.nativeBoardScore) : `<div class="final-actual-board">${archivedBoard(position.actual, recap?.boardScore, false, recap?.nativeBoardScore)}</div>`}${livePlayer(game, "white", playback ? undefined : position.clocks?.whiteMs)}</div>
     <article class="live-sheet"><h1>${e(game.label)}</h1>
       ${recap ? finishedPanel(s, resultLabel, startLabel) : `<section class="live-lead"><p>${final ? "Final result" : "Last move"}</p>
         <h2>${e(final ? resultLabel(final) : lastMoveLabel(summary))}</h2>
@@ -150,7 +154,7 @@ function waitingGame(s: RealProgramme, connected: boolean): string {
       <div class="waiting-replay-heading"><strong class="replay-tag">REPLAY</strong>
         <span>${e(previous.game.label)} · ${e(resultLabel(previous.result))}</span>
         <span class="replay-move">${e(playback.ply ? playback.frame.moveLabel : "Start position")}</span></div>
-      ${livePlayer(previous.game, "black")}${archivedBoard(playback.frame, playback.boardScore, true)}${livePlayer(previous.game, "white")}
+      ${livePlayer(previous.game, "black")}${archivedBoard(playback.frame, playback.boardScore, true, playback.nativeBoardScore)}${livePlayer(previous.game, "white")}
     </section>` : ""}
     <section class="waiting-details">
       <div class="slate-identity">

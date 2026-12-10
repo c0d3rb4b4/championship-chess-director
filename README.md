@@ -44,6 +44,16 @@ npm run dev
 
 The server binds to loopback only. Keep it running while using OBS. `npm run dev` builds both bundles and starts the persistent server; rerun it after code changes. For a built checkout, `npm start` starts without rebuilding. `PORT=3100 npm run dev` selects another port.
 
+## Native Stockfish development
+
+Build the standalone worker and its SQLite writer with `npm run build:analysis-worker`. For a bounded local check of an approved native Stockfish executable, run the following in an isolated development checkout.
+
+```sh
+node dist/analysis-worker.mjs probe "$STOCKFISH_PATH" "$STOCKFISH_SHA256" "$STOCKFISH_UCI_NAME"
+```
+
+The probe searches the position after 1.e4 with one thread, a 16 MiB hash and two candidate lines, then exits. The separate `serve <installation.json>` command runs a worker with mutual TLS. An explicitly enabled local installation accepts fenced demand sets and otherwise starts idle. See the [worker queue contract](docs/ANALYSIS_LOCAL_QUEUE.md) before using it in an isolated rehearsal. The director continues using its existing providers and embedded local scorers. The current interface, verification evidence and remaining integration work are in the [analysis cluster progress record](docs/ANALYSIS_CLUSTER_PROGRESS.md).
+
 ## Programme themes and music
 
 Choose a **Programme theme** in `/operator`. **Pulse**, the default, has a music-reactive background with selectable colours. **Classic** uses silver and graphite, **After Dark** uses violet and lime, and **Meridian** has a slow teal aurora. Changes apply immediately to the preview and all open programme windows, including OBS. The theme, palette and visualizer choices carry across games and server restarts.
@@ -181,3 +191,5 @@ During a variation, the heading pairs the line provider with a White-perspective
 The SF bar at the left of the actual board shows Stockfish’s current White-perspective evaluation. White fills from the bottom and Black from the top, with five pawns filling either half from equality. The bar follows the actual board through spotlight motion. A striped bar and dash indicate that the programme is waiting for an evaluation of the released position.
 
 Finished-game boards and the previous-game replay on the waiting screen also carry the SF bar. The server analyses the released archive with the configured local Stockfish limits, starting with the displayed position, and reuses the per-position scores on subsequent replay loops. The demo includes a recorded Stockfish response for its final position after 10…exd4.
+
+For the isolated compute-worker trial, see [deep-worker shadow recording](docs/ANALYSIS_REMOTE_SHADOW.md). It describes the optional container mount, persisted operator switch, runtime diagnostics and separate analysis archive.
