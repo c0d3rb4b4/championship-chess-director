@@ -119,15 +119,33 @@ test("live-board picks arrive independently and follow the actual board through 
   expect(await arrows.first().evaluate(path => parseFloat(getComputedStyle(path).fillOpacity))).toBeLessThan(.65);
 
   live.panel = "comparison";
+  live.localAnalysis = {candidates: {"O-O-O": {score: "+0.04", depth: 32}}};
   await publish();
   for (const [width, height] of [[1920, 1080], [360, 640]]) {
     await page.setViewportSize({ width, height });
     for (const engine of ["sesse", "leela"]) await expect(page.locator(`.engine-sheet.${engine} tbody tr`)).toHaveCount(2);
     const maia = page.getByRole("region", { name: "Maia human prediction" });
     await expect(maia).toBeInViewport({ ratio: .999 });
-    await expect(maia.locator(".maia-pick")).toContainText("O-O-O53%");
-    await expect(maia).toContainText("88.0%");
+    await expect(maia.locator(".wdl-values strong")).toHaveText(["5.0%", "88.0%", "7.0%"]);
+    await expect(page.locator(".leela .wdl-bar")).toBeInViewport({ratio: .999});
+    await expect(maia.locator(".wdl-bar i")).toHaveCount(3);
+    await expect(maia.getByRole("columnheader", { name: "Stockfish line" })).toBeVisible();
+    await expect(maia.locator("tbody tr > *")).toHaveText(["1", "O-O-O", "Nd4 Nxd4 Bxd4 Rhg8"]);
+    await expect(maia.locator(".move-chance strong")).toHaveText("53%");
+    await page.screenshot({path: `test-results/provider-screenshots/comparison/maia-${width}.png`});
   }
+  delete s.analysis.sesse;
+  await publish();
+  await expect(page.getByRole("columnheader", {name: "Leela line"})).toBeVisible();
+  live.maia = { moves: [{ san: "h5", uci: "h6h5", probability: .3 }] };
+  await publish();
+  const maia = page.getByRole("region", {name: "Maia human prediction"});
+  await expect(maia.locator("tbody tr > *")).toHaveText(["1", "h5", "Unavailable"]);
+  await expect(maia.locator(".move-chance strong")).toHaveText("30%");
+  await expect(maia.locator(".wdl")).toHaveCount(0);
+  s.analysis.sesse = {line: leela.line};
+  live.maia = { moves: [{ san: "O-O-O", uci: "e8c8", probability: .53 }] };
+  await publish();
   live.scene = { kind: "spotlight", instance: "line", source: "leela", title: "Leela line", frames: [s.position!.actual], frameIndex: 0 };
   await publish();
   await expect(page.locator(".mini-actual .prediction-legend")).toBeVisible();
@@ -138,4 +156,40 @@ test("live-board picks arrive independently and follow the actual board through 
   await publish();
   await expect(arrows).toHaveCount(0);
   await expect(legend.locator(".awaiting-pick")).toHaveCount(3);
+});
+
+test("local comparison cards show the released depth, the provider's own lines and Maia's matching continuation", async ({page}) => {
+  const s = gameTwelve(), board = s.live!, leela = s.analysis!.leela!;
+  const candidates = leela.candidates!.slice(0, 2);
+  const native = {profile: "deep", positionKey: board.rootKey, search: "search", journal: "journal",
+    eventSeq: "42", firstReceipt: 1, eligibleAt: 2, depth: 78, freshness: "cached" as const};
+  s.liveStockfish = {version: 1, provider: "local-deep", native, analysis: {stockfishSource: "Native deep",
+    depth: 78, pawns: 0.04, whiteScore: "+0.04", line: candidates[0].moves, candidates: [candidates[0]]}};
+  board.maia = { moves: [{san: "O-O-O", uci: "e8c8", probability: .6}], chances: [.04,.78,.18] };
+  board.localAnalysis = {candidates: {"O-O-O": {score: "+0.02", depth: 32}}};
+  await page.route("**/api/programme", route => route.fulfill({json: s}));
+  await page.emulateMedia({reducedMotion: "reduce"});
+  const send = await programmeStream(page, s);
+  for (const [width, height] of [[1920,1080], [1080,1920]]) {
+    await page.setViewportSize({width,height});
+    await page.goto(width > height ? "/programme" : "/programmevertical");
+    const sf = page.locator(".engine-sheet.sesse"), maia = page.locator(".maia-comparison");
+    await expect(sf.getByRole("heading")).toHaveText("Local Stockfish");
+    await expect(sf.locator("header p")).toHaveText("Deep · depth 78 · Cached");
+    await expect(sf.locator("tbody tr")).toHaveCount(1);
+    await expect(maia.locator("tbody tr")).toBeInViewport({ratio: .999});
+    await expect(page.locator(".leela .wdl")).toBeInViewport({ratio: .999});
+    const maiaTop = (await maia.boundingBox())!.y;
+    for (const card of [sf, page.locator(".engine-sheet.leela")]) {
+      const lastRow = (await card.locator("tbody tr").last().boundingBox())!;
+      expect(lastRow.y + lastRow.height).toBeLessThanOrEqual(maiaTop);
+    }
+    await page.screenshot({path: `test-results/provider-screenshots/comparison/local-${width}.png`});
+  }
+  s.liveStockfish = {...s.liveStockfish, provider: "local-queue", native: {...native, depth: 32},
+    analysis: {...s.liveStockfish.analysis, stockfishSource: "Native queue", depth: 32, candidates}};
+  s.sequence++;
+  await send(s);
+  await expect(page.locator(".sesse header p")).toHaveText("MultiPV · depth 32 · Cached");
+  await expect(page.locator(".sesse tbody tr")).toHaveCount(2);
 });

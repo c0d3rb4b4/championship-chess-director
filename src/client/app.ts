@@ -1,3 +1,4 @@
+import { outcomeEstimate } from "./outcome-estimate.js";
 import { bindShadow, showShadow, shadowPanel } from "./analysis-shadow.js";
 import { maiaComparison, syncBoardPredictions } from "./predictions.js";
 import { createClientId } from "./client-id.js";
@@ -76,15 +77,6 @@ function scoreboardPlayer(s: BoardProgramme, side: "w" | "b"): string {
       <strong data-clock="${side}" aria-label="${colour} clock${running ? ", thinking" : ""}"></strong></div></div>`;
 }
 
-function outcomeEstimate(values: [number, number, number], candidate?: string, paired = false): string {
-  const labels = ["White win", "Draw", "Black win"];
-  return `<div class="wdl" aria-label="Leela outcome estimate${candidate ? ` after ${e(candidate)}` : " for the current position"}">
-    ${paired ? `<div class="outcome-scope">Leela outcomes${candidate ? " · after " + e(candidate) : ""}</div>` : candidate ? `<div class="outcome-scope">After ${e(candidate)}</div>` : ""}
-    <div class="wdl-values">${values.map((value, i) => `<div><span>${labels[i]}</span><strong>${value}%</strong></div>`).join("")}</div>
-    <div class="wdl-bar" aria-hidden="true">${values.map((value) => `<i style="width:${value}%"></i>`).join("")}</div>
-  </div>`;
-}
-
 function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, paired = false): string {
   const local = s.localAnalysis?.candidates;
   const localCell = (san: string) => {
@@ -97,12 +89,20 @@ function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, pair
   const leelaBar = evaluation ? `<div class="leela-eval"><div><span>${evaluation.label}</span><strong>${e(evaluation.score)}</strong></div>
     <div class="eval-track" role="img" aria-label="${evaluation.label} ${e(evaluation.score)}"><i style="width:${evaluation.whitePercent}%"></i></div></div>` : "";
   const stats = engine.id === "leela"
-    ? `<div class="leela-summary">${engine.wdl ? outcomeEstimate(engine.wdl, engine.conditionalSan, portrait && paired) : ""}${leelaBar}</div>`
+    ? `<div class="leela-summary">${engine.wdl ? outcomeEstimate("Leela", engine.wdl, {candidate: engine.conditionalSan, paired: portrait && paired}) : ""}${leelaBar}</div>`
     : engine.pawns !== undefined && Number.isFinite(engine.pawns) ? pawnEstimate(engine.pawns, engine.score) : engine.score && engine.score !== "—"
       ? `<div class="pawn-score"><div><span>White eval</span><strong>${e(engine.score)}</strong></div></div>` : "";
+  const selected = engine.id === "sesse" ? s.real?.liveStockfish : undefined;
+  const released = selected?.native;
+  const localFallback = engine.id === "sesse" && engine.source === "Local Stockfish";
+  const name = released || localFallback ? "Local Stockfish"
+    : portrait ? (engine.id === "leela" ? "Leela" : "Stockfish") : engine.name;
+  const localStatus = released
+    ? `${selected?.provider === "local-queue" ? "MultiPV" : "Deep"} · depth ${released.depth} · Cached`
+    : localFallback ? [engine.depth && `depth ${engine.depth}`, engine.status].filter(Boolean).join(" · ") : undefined;
   if (portrait) {
-    const name = engine.id === "leela" ? "Leela" : "Stockfish";
-    const status = engine.id === "sesse" && engine.source !== "Sesse" && s.real ? engine.status === "Cached" ? engine.source + " · Cached" : engine.source : engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status;
+    const status = localStatus ?? (engine.id === "sesse" && engine.source !== "Sesse" && s.real ? engine.source
+      : engine.status === "Ready" ? "" : engine.status === "Updating for this position" ? "Pending" : engine.status);
     const rows = engine.candidates.slice(0, 2).map((line, i) => {
       const score = line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "Pending";
       const continuation = !paired && (detail || i === 0) ? line.moves.slice(1, detail ? 5 : 3).join(" ") : "";
@@ -111,17 +111,17 @@ function engineSheet(s: BoardProgramme, engine: EngineView, detail = false, pair
     const caption = paired ? (engine.id === "leela" ? "White line eval" : "Candidates")
       : engine.id === "leela" ? "Candidate · signed White eval" : "";
     const leadLine = paired ? engine.candidates[0]?.moves.slice(0, 3) : undefined;
-    return `<section class="engine-sheet ${engine.id} phone-engine${paired ? " paired-engine" : ""}"><header><h2>${name}</h2>
+    return `<section class="engine-sheet ${engine.id} phone-engine${paired ? " paired-engine" : ""}"><header><h2>${e(name)}</h2>
       ${status ? `<p>${e(status)}</p>` : ""}${stats}</header>
-      ${rows ? `<table aria-label="${name} candidates">${caption ? `<caption>${caption}</caption>` : ""}${local ? `<thead><tr><th>Move</th>${paired ? "" : "<th>Line</th>"}<th>Eval</th><th>Local SF</th></tr></thead>` : ""}<tbody>${rows}</tbody></table>` : ""}
+      ${rows ? `<table aria-label="${e(name)} candidates">${caption ? `<caption>${caption}</caption>` : ""}${local ? `<thead><tr><th>Move</th>${paired ? "" : "<th>Line</th>"}<th>Eval</th><th>Local SF</th></tr></thead>` : ""}<tbody>${rows}</tbody></table>` : ""}
       ${leadLine && leadLine.length > 1 ? `<p class="lead-continuation">${e(leadLine.join(" "))}</p>` : ""}</section>`;
   }
   const rows = engine.candidates.slice(0, 2).map((line, i) =>
     `<tr><td>${i + 1}</td><th scope="row">${e(line.moves[0])}</th><td>${e(line.moves.slice(1, 5).join("  "))}</td><td class="provider-score">${e(line.wdl ? leelaWdlScore(line.wdl).score : line.score ?? "—")}</td>${localCell(line.moves[0])}</tr>`
   ).join("");
   return `<section class="engine-sheet ${engine.id}">
-    <header><div><h2>${e(engine.name)}</h2><p>${engine.id === "sesse" ? e(engine.source) + " · " : ""}${e(engine.status)}</p></div>${stats}</header>
-    ${rows ? `<table aria-label="${e(engine.name)} candidates"><thead><tr><th>#</th><th>Move</th><th>Continuation</th><th>Eval</th>${local ? "<th>Local SF</th>" : ""}</tr></thead><tbody>${rows}</tbody></table>` : ""}
+    <header><div><h2>${e(name)}</h2><p>${e(localStatus ?? (engine.id === "sesse" ? engine.source + " · " + engine.status : engine.status))}</p></div>${stats}</header>
+    ${rows ? `<table aria-label="${e(name)} candidates"><thead><tr><th>#</th><th>Move</th><th>Continuation</th><th>Eval</th>${local ? "<th>Local SF</th>" : ""}</tr></thead><tbody>${rows}</tbody></table>` : ""}
   </section>`;
 }
 
@@ -162,7 +162,7 @@ function supportingPanel(s: BoardProgramme): string {
   if (real) return real;
   if (s.panel !== "comparison") return statisticsPanel(s);
   const maia = s.real?.live?.maia;
-  const prediction = maia ? maiaComparison(maia) : "";
+  const prediction = maia ? maiaComparison(maia, s.engines) : "";
   const detail = comparisonDetail(s);
   if (detail) return engineSheet(s, detail, true) + prediction;
   if (isPortrait() && s.real && s.engines.length === 1) {
